@@ -1,0 +1,51 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { z } from "zod";
+import { serverEnv } from "@/lib/env";
+import { ProviderError, type ProviderAdapter, type StructuredRequest } from "../types";
+
+const clients = new Map<string, Anthropic>();
+function client(apiKey: string) {
+  let c = clients.get(apiKey);
+  if (!c) { c = new Anthropic({ apiKey }); clients.set(apiKey, c); }
+  return c;
+}
+
+export const anthropicAdapter: ProviderAdapter = {
+  id: "anthropic",
+  supportsVision: true,
+  async structured<T>(req: StructuredRequest<T>, cfg: { apiKey: string; model?: string | null }) {
+    const model = cfg.model || (req.tier === "complex" ? serverEnv.modelComplex : serverEnv.modelRoutine);
+    const content: Anthropic.ContentBlockParam[] = req.content.map((p) =>
+      p.type === "text"
+        ? { type: "text", text: p.text }
+        : { type: "image", source: { type: "base64", media_type: p.mediaType as "image/jpeg", data: p.data } },
+    );
+    const schema = z.toJSONSchema(req.schema, { target: "draft-7" }) as Record<string, unknown>;
+    delete schema.$schema;
+    try {
+      const res = await client(cfg.apiKey).messages.create({
+        model,
+        max_tokens: req.maxTokens ?? 4000,
+        system: [{ type: "text", text: req.system, cache_control: { type: "ephemeral" } }],
+        messages: [{ role: "user", content }],
+        output_config: {
+          effort: req.tier === "complex" ? "medium" : "low",
+          format: { type: "json_schema", schema },
+        },
+      });
+      if (res.stop_reason === "refusal") throw new ProviderError("model declined", "refused");
+      if (res.stop_reason !== "end_turn") throw new ProviderError(`no usable output: ${res.stop_reason}`, "invalid_output");
+      const text = res.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("");
+      const parsed = req.schema.safeParse(JSON.parse(text));
+      if (!parsed.success) throw new ProviderError("schema validation failed", "invalid_output");
+      return { data: parsed.data, model, inputTokens: res.usage.input_tokens, outputTokens: res.usage.output_tokens };
+    } catch (e) {
+      if (e instanceof ProviderError) throw e;
+      if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) throw new ProviderError(e.message, "auth");
+      if (e instanceof Anthropic.RateLimitError) throw new ProviderError(e.message, "rate_limit");
+      if (e instanceof Anthropic.APIConnectionError || e instanceof Anthropic.InternalServerError) throw new ProviderError((e as Error).message, "unavailable");
+      if (e instanceof SyntaxError) throw new ProviderError("malformed JSON", "invalid_output");
+      throw new ProviderError((e as Error).message, "other");
+    }
+  },
+};

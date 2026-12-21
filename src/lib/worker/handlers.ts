@@ -1,0 +1,82 @@
+import "server-only";
+import { db } from "@/lib/supabase/admin";
+import { usd } from "@/lib/money";
+import { logActivity, notify } from "@/lib/domain/activity";
+import { matchIntent, matchListing, notifyPassiveDemand } from "@/lib/domain/matching";
+import { effectiveAutonomy, expireNegotiation, initiateNegotiation, runTurn } from "@/lib/domain/negotiation/engine";
+import { applyTracking, commitDeal, completeTransaction, processPayment, startFulfillment, cancelTransaction } from "@/lib/domain/transactions";
+import { evaluateUpgrade, resumeMission, runAutoReductions } from "@/lib/domain/missions";
+import { discoverTradeCycles } from "@/lib/domain/trading";
+import { scanOpportunities } from "@/lib/domain/opportunities";
+import { OPEN_NEGOTIATION } from "@/lib/domain/states";
+import type { Agent, Mission, Negotiation } from "@/lib/domain/types";
+
+type Handler = (p: Record<string, unknown>) => Promise<unknown>;
+const s = (v: unknown) => String(v);
+
+/** Buyer agent wake-up for a new match. Deterministic gates first; negotiation only if authorised. */
+async function onMatch(p: Record<string, unknown>) {
+  const { data: m } = await db().from("matches").select("*, buying_intents(*), listings(title, price_cents)").eq("id", s(p.match_id)).single();
+  if (!m || !["new", "notified"].includes(m.status) || !m.listing_id) return;
+  const intent = m.buying_intents;
+  if (intent.status !== "active") return;
+  const agent = (await db().from("agents").select("*").eq("id", intent.agent_id).single()).data as Agent;
+  const mission = intent.mission_id ? ((await db().from("missions").select("*").eq("id", intent.mission_id).single()).data as Mission) : null;
+  if (mission?.kind === "trade") return; // trades never auto-negotiate for cash
+  const mode = effectiveAutonomy(agent, mission);
+  if (mode === "scout" || agent.status !== "active") {
+    if (m.status === "new") {
+      await db().from("matches").update({ status: "notified" }).eq("id", m.id);
+      await logActivity({ userId: intent.user_id, agentId: agent.id, type: "opportunity.match", title: `Found: ${m.listings.title} at ${usd(m.listings.price_cents)}`, detail: "Scout mode — tap Send agent to negotiate.", refs: { listing_id: m.listing_id, match_id: m.id, mission_id: mission?.id } });
+      await notify({ userId: intent.user_id, priority: "info", title: `New match for ${intent.title}`, body: `${m.listings.title}, ${usd(m.listings.price_cents)}`, link: `/marketplace/${m.listing_id}`, groupKey: `match:${intent.id}` });
+    }
+    return;
+  }
+  const r = await initiateNegotiation({ intentId: intent.id, listingId: m.listing_id, matchId: m.id, source: "match" });
+  if (!r.ok && r.code === "parallel_limit") await db().from("matches").update({ status: "notified" }).eq("id", m.id);
+}
+
+/** Periodic housekeeping: expirations, stale holds, auto price reductions, re-matching. */
+async function tick() {
+  const now = new Date().toISOString();
+  const { data: expiredNegs } = await db().from("negotiations").select("*").in("status", OPEN_NEGOTIATION).lt("expires_at", now).limit(50);
+  for (const n of expiredNegs ?? []) await expireNegotiation(n as Negotiation);
+  const { data: stale } = await db().from("reservations").select("id").eq("status", "held").lt("expires_at", now).limit(50);
+  for (const r of stale ?? []) await db().rpc("release_listing", { p_reservation: r.id, p_reason: "expired" });
+  const { data: staleSpend } = await db().from("spending_reservations").select("id").eq("status", "held").lt("expires_at", now).limit(50);
+  for (const r of staleSpend ?? []) await db().rpc("settle_spend", { p_reservation: r.id, p_status: "expired" });
+  const { data: staleApprovals } = await db().from("approvals").select("id, transaction_id").eq("status", "pending").lt("expires_at", now).limit(50);
+  for (const a of staleApprovals ?? []) {
+    await db().from("approvals").update({ status: "expired" }).eq("id", a.id).eq("status", "pending");
+    if (a.transaction_id) await cancelTransaction(a.transaction_id, "Approval window expired.");
+  }
+  const { data: expiredMissions } = await db().from("missions").select("id, user_id, title").in("status", ["ACTIVE", "SEARCHING", "NEGOTIATING", "PAUSED"]).lt("expires_at", now).limit(50);
+  for (const m of expiredMissions ?? []) {
+    await db().from("missions").update({ status: "EXPIRED" }).eq("id", m.id);
+    await db().from("buying_intents").update({ status: "expired" }).eq("mission_id", m.id).eq("status", "active");
+    await notify({ userId: m.user_id, priority: "info", title: `Mission expired: ${m.title}`, link: `/missions/${m.id}` });
+  }
+  const { data: agents } = await db().from("agents").select("id").eq("status", "paused").lt("paused_until", now).limit(50);
+  for (const a of agents ?? []) await db().from("agents").update({ status: "active", paused_until: null }).eq("id", a.id);
+  await runAutoReductions();
+}
+
+export const HANDLERS: Record<string, Handler> = {
+  "listing.created": (p) => matchListing(s(p.listing_id)),
+  "listing.updated": (p) => matchListing(s(p.listing_id)),
+  "buying_intent.created": (p) => matchIntent(s(p.intent_id)),
+  "match.discovered": onMatch,
+  "inventory.discoverable": (p) => notifyPassiveDemand(s(p.match_id)),
+  "negotiation.turn": (p) => runTurn(s(p.negotiation_id), p.side as "buyer" | "seller"),
+  "offer.received": (p) => runTurn(s(p.negotiation_id), p.side as "buyer" | "seller"),
+  "transaction.commit": (p) => commitDeal(s(p.negotiation_id)),
+  "payment.process": (p) => processPayment(s(p.transaction_id)),
+  "fulfillment.start": (p) => startFulfillment(s(p.transaction_id)),
+  "shipment.advance": (p) => applyTracking(s(p.transaction_id), s(p.to)),
+  "transaction.complete": (p) => completeTransaction(s(p.transaction_id)),
+  "mission.resume": (p) => resumeMission(s(p.mission_id)),
+  "upgrade.evaluate": (p) => evaluateUpgrade(s(p.transaction_id)),
+  "trade.discover": () => discoverTradeCycles(),
+  "opportunities.scan": () => scanOpportunities(),
+  "system.tick": tick,
+};

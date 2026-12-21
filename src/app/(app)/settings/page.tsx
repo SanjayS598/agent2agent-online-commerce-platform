@@ -1,0 +1,46 @@
+import { requirePageUser , pageAgent } from "@/lib/server/auth";
+import { db } from "@/lib/supabase/admin";
+import { serverEnv } from "@/lib/env";
+import { PageHeader, TabLinks } from "@/components/ui";
+import { StepUpProvider } from "@/components/settings/step-up";
+import { AgentSettings, MemorySettings, PermissionSettings } from "@/components/settings/agent-settings";
+import { AddressSettings, AiSettings, DataSettings, DeveloperSettings, NotificationSettings } from "@/components/settings/more-settings";
+
+export const metadata = { title: "Settings" };
+const TABS = [["agent", "Agent"], ["permissions", "Spending"], ["memory", "Memory"], ["notifications", "Notifications"], ["addresses", "Addresses"], ["ai", "AI provider"], ["developer", "API keys"], ["data", "Account"]] as const;
+
+export default async function Settings({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+  const user = await requirePageUser();
+  const requested = (await searchParams).tab;
+  const tab = TABS.find(([k]) => k === requested)?.[0] ?? "agent";
+  const agent = await pageAgent(user.id);
+  let body: React.ReactNode = null;
+  switch (tab) {
+    case "agent": body = <AgentSettings agent={agent} />; break;
+    case "permissions": { const { data } = await db().from("agent_permissions").select("version, max_per_transaction_cents, daily_limit_cents, weekly_limit_cents, monthly_limit_cents, max_shipping_cents, approval_threshold_cents, auto_purchase_enabled, auto_sale_enabled").eq("user_id", user.id).single(); body = <PermissionSettings perms={data!} />; break; }
+    case "memory": { const { data } = await db().from("agent_preferences").select("id, kind, value, source").eq("user_id", user.id).order("kind"); body = <MemorySettings prefs={data ?? []} />; break; }
+    case "notifications": {
+      const [{ data: p }, { data: f }] = await Promise.all([db().from("profiles").select("notification_prefs").eq("id", user.id).single(), db().from("fulfillment_preferences").select("preferred_carriers, delivery_speed, local_preference, pickup_radius_miles, max_shipping_cents").eq("user_id", user.id).maybeSingle()]);
+      body = <NotificationSettings notif={p!.notification_prefs} fulfil={f ?? { preferred_carriers: [], delivery_speed: "standard", local_preference: "either", pickup_radius_miles: 15, max_shipping_cents: 3000 }} />; break;
+    }
+    case "addresses": { const { data } = await db().from("user_addresses").select("id, kind, label, name, line1, line2, city, region, postal_code, is_default").eq("user_id", user.id).order("created_at"); body = <AddressSettings addresses={data ?? []} defaultName={user.displayName} />; break; }
+    case "ai": {
+      const since = new Date(); since.setDate(1); since.setHours(0, 0, 0, 0);
+      const [{ data: conns }, { data: usage }] = await Promise.all([
+        db().from("ai_provider_connections").select("id, provider, label, model, credential_hint, status, is_default, fallback_authorized, last_error").eq("user_id", user.id).order("created_at"),
+        db().from("provider_usage").select("connection_id, input_tokens, output_tokens").eq("user_id", user.id).gte("created_at", since.toISOString()),
+      ]);
+      const u: Record<string, number> = {}; for (const r of usage ?? []) if (r.connection_id) u[r.connection_id] = (u[r.connection_id] ?? 0) + r.input_tokens + r.output_tokens;
+      body = <AiSettings conns={conns ?? []} usage={u} platformAi={!!serverEnv.anthropicKey} />; break;
+    }
+    case "developer": { const { data } = await db().from("external_agent_credentials").select("id, name, key_prefix, scopes, last_used_at, expires_at, revoked_at, created_at").eq("user_id", user.id).order("created_at", { ascending: false }); body = <DeveloperSettings keys={data ?? []} />; break; }
+    case "data": body = <DataSettings agentStopped={agent.status !== "active"} />; break;
+  }
+  return (
+    <StepUpProvider>
+      <PageHeader title="Settings" />
+      <TabLinks tabs={TABS.map(([k, l]) => ({ href: k === "agent" ? "/settings" : `/settings?tab=${k}`, label: l }))} active={tab === "agent" ? "/settings" : `/settings?tab=${tab}`} />
+      <div className="max-w-[760px]">{body}</div>
+    </StepUpProvider>
+  );
+}

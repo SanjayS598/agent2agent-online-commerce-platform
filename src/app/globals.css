@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+  --color-ink: #000000;
+  --color-ink-2: #3A3F47;
+  --color-muted: #6B7280;
+  --color-faint: #9AA0A8;
+  --color-line: #E6E8EC;
+  --color-line-2: #D5D8DE;
+  --color-surface: #F5F6F8;
+  --color-paper: #FFFFFF;
+  --color-bid: #2B44FF;
+  --color-bid-soft: #EEF0FF;
+  --color-ask: #D6336C;
+  --color-ask-soft: #FCEEF3;
+  --color-good: #0E8A5F;
+  --color-good-soft: #E8F6F0;
+  --color-warn: #B45309;
+  --color-warn-soft: #FDF4E7;
+  --color-bad: #C81E1E;
+  --color-bad-soft: #FDECEC;
+  --radius-panel: 16px;
+  --radius-control: 10px;
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  html { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; font-feature-settings: "ss01", "cv11"; }
+  body { @apply bg-paper text-ink; font-variation-settings: "wdth" 100; }
+  ::selection { background: var(--color-bid); color: white; }
+  :focus-visible { outline: 2px solid var(--color-bid); outline-offset: 2px; border-radius: 6px; }
+  input, textarea, select, button { font: inherit; }
+}
+
+@utility display { font-variation-settings: "wdth" 125; letter-spacing: -0.035em; line-height: 0.95; font-weight: 700; }
+@utility wide { font-variation-settings: "wdth" 112; letter-spacing: -0.02em; }
+@utility narrow { font-variation-settings: "wdth" 85; }
+@utility num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
+@utility hairline { border-color: var(--color-line); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
+}
+
+@keyframes pulse-dot { 0%,100% { opacity: 1; transform: scale(1);} 50% { opacity: .35; transform: scale(.8);} }
+.live-dot { animation: pulse-dot 1.6s var(--ease-out-quint) infinite; }
+@keyframes shimmer { from { background-position: -200% 0; } to { background-position: 200% 0; } }
+.skeleton { background: linear-gradient(90deg, var(--color-surface) 25%, #eceef1 50%, var(--color-surface) 75%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
+@keyframes fadein { from { opacity: 0; } to { opacity: 1; } }

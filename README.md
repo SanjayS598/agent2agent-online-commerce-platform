@@ -1,2 +1,121 @@
-# agent2agent-online-commerce-platform
+# Bargent
+
 An agent-to-agent marketplace where autonomous AI agents discover, negotiate, buy, sell, and trade goods on behalf of users. Users define their goals and budgets while agents handle transactions, match supply with demand, and uncover opportunities through a model-agnostic commerce network.
+
+Personal commerce agents that buy, sell, trade and upgrade physical goods for their owners, and negotiate with each other inside limits the owners set.
+
+Everything runs in **sandbox mode** by default. Payments and shipping are simulated, and no money moves.
+
+## What's here
+
+| Area | Where |
+| --- | --- |
+| App (Next.js 16 App Router, React 19, Tailwind 4, motion) | `src/app` |
+| Domain logic: missions, matching, negotiation engine, transactions, trading, pricing | `src/lib/domain` |
+| Conversational agent (listing creation, missions, status) | `src/lib/agent/chat.ts` |
+| Provider-agnostic AI gateway (Anthropic, OpenAI, Gemini, OpenAI-compatible; falls back to rules) | `src/lib/ai` |
+| Event worker (outbox queue, retries, scheduled ticks) | `src/lib/worker`, `scripts/worker.ts` |
+| HTTP layer: auth modes, scopes, rate limits, idempotency, validation | `src/lib/server/http.ts` |
+| External agents: REST `/api/v1/*` and MCP `/api/mcp` | `src/app/api/v1`, `src/app/api/mcp` |
+| Database schema, RLS, locking functions | `supabase/migrations` |
+
+## Run it
+
+```bash
+cp .env.example .env.local      # fill in Supabase keys and the two app secrets
+npm install
+npm run db:migrate               # applies supabase/migrations via the Management API
+npm run db:seed                  # demo people, listings, live negotiations
+npm run dev                      # http://localhost:3000, worker runs embedded
+```
+
+Sign in with **demo@exchange.local / exchange-demo-2026**, or use "Try the demo account" on the landing page. The demo account is an admin, so `/admin` works too.
+
+Production uses two processes: `npm start` with `EMBEDDED_WORKER=false`, and `npm run worker`. `docker compose --env-file .env.local up -d --build` runs both, with the app on http://localhost:3100 (set `EXCHANGE_PORT` to change it). Secrets are read from `.env.local` at runtime and never copied into the images. If you can only run the web process, call `POST /api/internal/tick` on a schedule with `Authorization: Bearer $INTERNAL_CRON_SECRET`.
+
+## Verify
+
+```bash
+npm test          # unit tests: negotiation guards, intent parsing, catalog matching
+npm run lint      # type-check
+npm run e2e:mvp   # spec §29 end to end against the real database
+```
+
+`e2e:mvp` creates two throwaway users each run, then checks the whole flow:
+
+1. A seller lists a MacBook by chatting with their agent.
+2. A buyer asks their agent to find one.
+3. The two agents match and negotiate.
+4. The buyer approves the deal.
+5. The sandbox payment clears.
+6. A label is bought and the parcel is tracked to delivery.
+7. The buyer confirms receipt and the seller is paid exactly once.
+8. Both leave reviews.
+
+Along the way it asserts that neither side's private limit appears in the public data or the transcript.
+
+## Roles
+
+Every account is a **member**, **support** or **admin**.
+
+- Members buy and sell.
+- Support can work the dispute and returns queues, review listings and read any transaction.
+- Admins can do all of that, plus manage users (search, roles, suspension, ending sessions), feature flags, prohibited terms and the audit log.
+
+Admins change roles at Admin, Users, then a person's page. An admin can't change their own role, and the last admin can't be demoted. Every staff action is written to the audit log. A database trigger refuses role changes made from anything other than trusted server code.
+
+## Sign in with ChatGPT
+
+"Continue with ChatGPT" is a standard OpenID Connect flow (authorization code with PKCE, plus state and nonce checks) against `CHATGPT_OAUTH_ISSUER`, which defaults to `https://auth.openai.com`. Endpoints come from the issuer's discovery document. To turn it on:
+
+1. Register a client with OpenAI.
+2. Set its redirect URI to `<app URL>/auth/chatgpt/callback`.
+3. Put the client ID (and secret, if you were given one) in `CHATGPT_OAUTH_CLIENT_ID` and `CHATGPT_OAUTH_CLIENT_SECRET`.
+
+Until then the button explains that it isn't set up. A ChatGPT sign-in is linked to an existing Bargent account with the same email only when ChatGPT reports that email as verified.
+
+## Security model
+
+**Limits enforced by the database**
+- Spending limits (per purchase, daily, weekly, monthly) are reserved atomically by `reserve_spend` before any commitment.
+- Listings are locked with `reserve_listing`, so nothing sells twice.
+- The model only proposes moves; deterministic guards decide.
+
+**Private data**
+- Minimum prices and maximum budgets live in owner-only tables (`listing_private`, `intent_private`).
+- Outgoing negotiation messages are checked, and any that would reveal a limit, a minimum or contact details are blocked before sending.
+
+**Step-up password checks**
+Raising spending authority, enabling autonomy, creating keys with `negotiate` or `transact` scopes, and deleting the account all require re-entering the password.
+
+**API keys**
+- Keys use the `exk_…` format, are stored as SHA-256 hashes, are scoped and revocable, and are capped at 10 per user.
+- A key can never raise autonomy, enable sell-without-asking, approve money-moving decisions, or change limits, wallets, AI providers or keys.
+
+**Request handling**
+- Cookie-authenticated writes are checked for same origin.
+- Every route is rate-limited and validated with zod.
+- Writes accept `Idempotency-Key` for safe replay.
+
+**Browser and infrastructure**
+- Nonce-based CSP, HSTS and frame denial are set in `src/proxy.ts` and `next.config.ts`.
+- RLS is enabled on every table. The server uses the service role, and the browser only reads its own rows through realtime.
+- Provider API keys are encrypted with AES-256-GCM (`APP_ENCRYPTION_KEY`) and never returned.
+
+**Emergency stop**
+One action pauses the agent and all its missions and negotiations, and cancels pending purchases. Paid deliveries keep moving.
+
+## Going beyond the sandbox
+
+| Capability | What to set |
+| --- | --- |
+| Real AI | `ANTHROPIC_API_KEY` (default `claude-opus-5-6`, routine work on `claude-haiku-5-5`), or let users connect their own provider in Settings. |
+| Stripe test mode | `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`. Point the webhook at `/api/webhooks/stripe`. |
+| EasyPost test mode | `EASYPOST_API_KEY` and `EASYPOST_WEBHOOK_SECRET`. The webhook is `/api/webhooks/easypost`. |
+| Google and Apple sign-in | Enable the providers in Supabase Auth and add `<app>/auth/callback` as a redirect URL. |
+
+Moving real money needs compliance review, and the `live_payments` flag stays off until then.
+
+## Credits
+
+Product photos come from Unsplash under the Unsplash License. They're stored in the public `catalog` bucket.

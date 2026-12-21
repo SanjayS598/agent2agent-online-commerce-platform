@@ -1,0 +1,57 @@
+/** TypeScript mirror of public.state_transitions (the DB trigger is authoritative). */
+export const MISSION_STATUSES = ["DRAFT","ACTIVE","SEARCHING","NEGOTIATING","AWAITING_APPROVAL","EXECUTING","COMPLETED","PAUSED","EXPIRED","CANCELED","FAILED"] as const;
+export const NEGOTIATION_STATUSES = ["INITIATED","ACTIVE","OFFER_PENDING","CONDITIONALLY_ACCEPTED","ACCEPTED","REJECTED","WITHDRAWN","EXPIRED","CANCELED"] as const;
+export const TRANSACTION_STATUSES = ["PENDING_AUTHORIZATION","PENDING_PAYMENT","PAYMENT_AUTHENTICATION_REQUIRED","PAID","AWAITING_FULFILLMENT","SHIPPED","DELIVERED","COMPLETED","CANCELED","REFUNDED","DISPUTED"] as const;
+export type MissionStatus = (typeof MISSION_STATUSES)[number];
+export type NegotiationStatus = (typeof NEGOTIATION_STATUSES)[number];
+export type TransactionStatus = (typeof TRANSACTION_STATUSES)[number];
+
+export const OPEN_NEGOTIATION: NegotiationStatus[] = ["INITIATED", "ACTIVE", "OFFER_PENDING", "CONDITIONALLY_ACCEPTED"];
+export const LIVE_MISSION: MissionStatus[] = ["ACTIVE", "SEARCHING", "NEGOTIATING", "AWAITING_APPROVAL", "EXECUTING"];
+export const TERMINAL_MISSION: MissionStatus[] = ["COMPLETED", "EXPIRED", "CANCELED", "FAILED"];
+export const OPEN_TRANSACTION: TransactionStatus[] = ["PENDING_AUTHORIZATION","PENDING_PAYMENT","PAYMENT_AUTHENTICATION_REQUIRED","PAID","AWAITING_FULFILLMENT","SHIPPED","DELIVERED","DISPUTED"];
+
+const M: Record<string, string[]> = {
+  DRAFT: ["ACTIVE","CANCELED"],
+  ACTIVE: ["SEARCHING","NEGOTIATING","AWAITING_APPROVAL","EXECUTING","COMPLETED","PAUSED","EXPIRED","CANCELED","FAILED"],
+  SEARCHING: ["ACTIVE","NEGOTIATING","AWAITING_APPROVAL","EXECUTING","COMPLETED","PAUSED","EXPIRED","CANCELED","FAILED"],
+  NEGOTIATING: ["ACTIVE","SEARCHING","AWAITING_APPROVAL","EXECUTING","COMPLETED","PAUSED","EXPIRED","CANCELED","FAILED"],
+  AWAITING_APPROVAL: ["ACTIVE","SEARCHING","NEGOTIATING","EXECUTING","PAUSED","EXPIRED","CANCELED","COMPLETED"],
+  EXECUTING: ["COMPLETED","FAILED","ACTIVE","SEARCHING","NEGOTIATING","AWAITING_APPROVAL"],
+  PAUSED: ["ACTIVE","SEARCHING","NEGOTIATING","CANCELED","EXPIRED"],
+};
+const N: Record<string, string[]> = {
+  INITIATED: ["ACTIVE","OFFER_PENDING","REJECTED","WITHDRAWN","EXPIRED","CANCELED"],
+  ACTIVE: ["OFFER_PENDING","CONDITIONALLY_ACCEPTED","ACCEPTED","REJECTED","WITHDRAWN","EXPIRED","CANCELED"],
+  OFFER_PENDING: ["ACTIVE","CONDITIONALLY_ACCEPTED","ACCEPTED","REJECTED","WITHDRAWN","EXPIRED","CANCELED"],
+  CONDITIONALLY_ACCEPTED: ["ACTIVE","ACCEPTED","REJECTED","WITHDRAWN","EXPIRED","CANCELED"],
+  ACCEPTED: ["CANCELED"],
+};
+const T: Record<string, string[]> = {
+  PENDING_AUTHORIZATION: ["PENDING_PAYMENT","CANCELED"],
+  PENDING_PAYMENT: ["PAYMENT_AUTHENTICATION_REQUIRED","PAID","CANCELED"],
+  PAYMENT_AUTHENTICATION_REQUIRED: ["PENDING_PAYMENT","PAID","CANCELED"],
+  PAID: ["AWAITING_FULFILLMENT","REFUNDED","DISPUTED","CANCELED"],
+  AWAITING_FULFILLMENT: ["SHIPPED","DELIVERED","REFUNDED","DISPUTED","CANCELED"],
+  SHIPPED: ["DELIVERED","DISPUTED","REFUNDED"],
+  DELIVERED: ["COMPLETED","DISPUTED","REFUNDED"],
+  COMPLETED: ["DISPUTED","REFUNDED"],
+  DISPUTED: ["COMPLETED","REFUNDED","DELIVERED"],
+};
+export const MACHINES = { mission: M, negotiation: N, transaction: T } as const;
+export function canTransition(machine: keyof typeof MACHINES, from: string, to: string) {
+  return from === to || (MACHINES[machine][from] ?? []).includes(to);
+}
+/** All states from which `to` is reachable in one step — used for conditional (atomic) updates. */
+export function sourcesOf(machine: keyof typeof MACHINES, to: string): string[] {
+  return Object.entries(MACHINES[machine]).filter(([, tos]) => tos.includes(to)).map(([f]) => f);
+}
+
+export const STATUS_LABEL: Record<string, string> = {
+  DRAFT: "Draft", ACTIVE: "Active", SEARCHING: "Searching", NEGOTIATING: "Negotiating", AWAITING_APPROVAL: "Needs approval",
+  EXECUTING: "Executing", COMPLETED: "Completed", PAUSED: "Paused", EXPIRED: "Expired", CANCELED: "Canceled", FAILED: "Failed",
+  INITIATED: "Starting", OFFER_PENDING: "Offer pending", CONDITIONALLY_ACCEPTED: "Conditionally accepted", ACCEPTED: "Agreed",
+  REJECTED: "No deal", WITHDRAWN: "Withdrawn", PENDING_AUTHORIZATION: "Awaiting authorization", PENDING_PAYMENT: "Processing payment",
+  PAYMENT_AUTHENTICATION_REQUIRED: "Payment needs verification", PAID: "Paid", AWAITING_FULFILLMENT: "Preparing shipment",
+  SHIPPED: "In transit", DELIVERED: "Delivered", REFUNDED: "Refunded", DISPUTED: "In dispute",
+};

@@ -1,0 +1,27 @@
+# Web app plus a dedicated event worker. Secrets come from .env.local at runtime and are never baked
+# into images (see .dockerignore). Run with: docker compose --env-file .env.local up -d --build
+# Host port defaults to 3100; override with EXCHANGE_PORT.
+services:
+  web:
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY}
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+    env_file: .env.local
+    environment:
+      EMBEDDED_WORKER: "false"
+    ports: ["127.0.0.1:${EXCHANGE_PORT:-3100}:3000"]
+    restart: unless-stopped
+  worker:
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY}
+    env_file: .env.local
+    command: ["npm", "run", "worker"]
+    healthcheck:
+      disable: true   # no HTTP server in the worker
+    restart: unless-stopped

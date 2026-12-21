@@ -1,0 +1,10 @@
+# Never send secrets or local build output into the image build context.
+.env*
+!.env.example
+node_modules
+.next
+.git
+coverage
+graphify-out
+.claude
+*.log
