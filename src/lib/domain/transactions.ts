@@ -13,6 +13,7 @@ import { OPEN_NEGOTIATION } from "./states";
 import { estimateShipping, shippingProvider, type Address } from "@/lib/shipping/provider";
 import { paymentProvider } from "@/lib/payments/provider";
 import type { Agent, Listing, Mission, Negotiation, Permissions, Transaction } from "./types";
+import { recordSignal } from "@/lib/recs/engine";
 
 // ──────────────────────────────────────────────────────────────────────────
 // Authorization (deterministic — no model involvement)
@@ -430,6 +431,7 @@ export async function completeTransaction(txId: string) {
   const upd = await db().from("transactions").update({ status: "COMPLETED", completed_at: new Date().toISOString() }).eq("id", txId).eq("status", "DELIVERED").select("*");
   const tx = upd.data?.[0] as Transaction | undefined;
   if (!tx) return;
+  void recordSignal(tx.buyer_user_id, "purchase", { listingId: tx.listing_id });
   const account = (await db().from("payout_accounts").select("*").eq("user_id", tx.seller_user_id).eq("status", "active").order("is_default", { ascending: false }).limit(1).maybeSingle()).data;
   const provider = paymentProvider();
   if (account) {

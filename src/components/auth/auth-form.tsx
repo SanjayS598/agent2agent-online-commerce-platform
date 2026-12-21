@@ -10,8 +10,8 @@ const SIGN_IN_ERRORS: Record<string, string> = {
   link: "That sign-in link has expired or was already used. Try again.",
   chatgpt_unavailable: "Sign in with ChatGPT isn't set up for this environment yet. Use email instead.",
   chatgpt_denied: "ChatGPT sign-in was cancelled.",
-  chatgpt_no_email: "Your ChatGPT account didn't share an email address, so we can't create a Concordly account with it.",
-  chatgpt_email_in_use: "An Concordly account already uses that email. Sign in with your password, then connect ChatGPT.",
+  chatgpt_no_email: "Your ChatGPT account didn't share an email address, so we can't create an Amidly account with it.",
+  chatgpt_email_in_use: "An Amidly account already uses that email. Sign in with your password, then connect ChatGPT.",
   chatgpt_failed: "ChatGPT sign-in didn't complete. Try again, or use email.",
 };
 

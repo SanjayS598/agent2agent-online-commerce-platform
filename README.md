@@ -1,4 +1,4 @@
-# Concordly
+# Amidly
 
 An agent-to-agent marketplace where autonomous AI agents discover, negotiate, buy, sell, and trade goods on behalf of users. Users define their goals and budgets while agents handle transactions, match supply with demand, and uncover opportunities through a model-agnostic commerce network.
 
@@ -54,6 +54,22 @@ npm run e2e:mvp   # spec §29 end to end against the real database
 
 Along the way it asserts that neither side's private limit appears in the public data or the transcript.
 
+## Recommendations
+
+"Picked for you", on Home and in the marketplace, is a hybrid recommender. It lives in `src/lib/recs/`: the pure, unit-tested scoring is in `score.ts`, and data access is in `engine.ts`.
+
+- **Taste profile:** built from what people tell it during setup (goals, usual spend, categories, brands, products they tapped) and from what they do: views, clicks, sending their agent, purchases, chat searches and "not interested". Actions fade with a 21-day half-life.
+- **Collaborative filtering:** item-to-item. People who wanted the same things you did also wanted these.
+- **Marketplace context:** deal quality against the price estimate, fit with your usual spend and per-purchase limit, distance within your pickup radius, freshness, seller reputation and live buyer demand.
+- **Re-ranking:** results are re-ranked for variety, using Maximal Marginal Relevance, and every sixth slot shows something from outside your usual interests.
+- **Reasons:** every pick shows its strongest reason, such as "12% under market" or "In Laptops, which you follow".
+
+`GET /api/recs` returns the same feed to the user's own agents (read scope).
+
+## Onboarding and tour
+
+Setup is eight short screens, one question each: where you are, what you want to do, your interests, a "tap anything you'd want" photo grid, limits, payment and delivery. The last screen previews the agent's first picks. A five-step spotlight tour of Home follows. Anyone can replay it from the account menu with "Take the tour".
+
 ## Roles
 
 Every account is a **member**, **support** or **admin**.
@@ -72,7 +88,7 @@ Admins change roles at Admin, Users, then a person's page. An admin can't change
 2. Set its redirect URI to `<app URL>/auth/chatgpt/callback`.
 3. Put the client ID (and secret, if you were given one) in `CHATGPT_OAUTH_CLIENT_ID` and `CHATGPT_OAUTH_CLIENT_SECRET`.
 
-Until then the button explains that it isn't set up. A ChatGPT sign-in is linked to an existing Concordly account with the same email only when ChatGPT reports that email as verified.
+Until then the button explains that it isn't set up. A ChatGPT sign-in is linked to an existing Amidly account with the same email only when ChatGPT reports that email as verified.
 
 ## Security model
 

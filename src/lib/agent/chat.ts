@@ -10,6 +10,7 @@ import { createBuyMission, createListing, createLiquidationMission, createUpgrad
 import { createTradeMission } from "@/lib/domain/trading";
 import { logActivity } from "@/lib/domain/activity";
 import { LIVE_MISSION, OPEN_NEGOTIATION, STATUS_LABEL } from "@/lib/domain/states";
+import { recordSignal } from "@/lib/recs/engine";
 
 export type Card =
   | { type: "listing"; listingId: string; title: string; priceCents: number; condition: string; image?: string | null; note: string }
@@ -58,7 +59,7 @@ async function route(userId: string, text: string, attachments: { storagePath: s
   const cmd = await interpret(text, userId);
   switch (cmd.intent) {
     case "sell": return startSell(userId, text, attachments, cmd);
-    case "buy": return startBuy(userId, cmd);
+    case "buy": void recordSignal(userId, "search", { productKey: cmd.product_key ?? null, category: cmd.category ?? null, query: cmd.product ?? text }); return startBuy(userId, cmd);
     case "upgrade": return startUpgrade(userId, cmd);
     case "trade": return startTrade(userId, cmd);
     case "liquidate": return startLiquidation(userId, cmd, text);

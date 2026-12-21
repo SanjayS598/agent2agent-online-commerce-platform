@@ -1,27 +1,47 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, CreditCard, Eye, Handshake, Zap } from "lucide-react";
+import { Check, CreditCard, Eye, Handshake, Repeat, ShoppingBag, Sparkles, Tag, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { api, usd } from "@/lib/client/api";
 import { cn } from "@/lib/cn";
 import { Button, Field, Input, MoneyInput, Segmented, Select, Switch } from "@/components/ui";
 import { Wordmark } from "@/components/wordmark";
 import { US_STATES } from "@/lib/geo";
+import { ItemImage } from "@/components/app/item-image";
 
-const STEPS = ["You", "Interests", "Limits", "Payment", "Delivery", "Ready"];
+const STEPS = ["You", "Goals", "Interests", "Taste", "Limits", "Payment", "Delivery", "Ready"];
+const LAST = STEPS.length;
+const GOALS = [
+  ["buy", ShoppingBag, "Buy things", "Find deals and negotiate for me"],
+  ["sell", Tag, "Sell things", "Turn stuff I own into money"],
+  ["trade", Repeat, "Trade up", "Swap or upgrade what I have"],
+  ["browse", Sparkles, "Just browse", "Show me good finds"],
+] as const;
 type Cat = { slug: string; name: string };
+type Product = { key: string; title: string; brand: string; category: string; image: string | null };
+type Pick = { id: string; title: string; image: string | null; reason: string };
 
-export function Onboarding({ start, name, categories }: { start: number; name: string; categories: Cat[] }) {
+export function Onboarding({ start, name, categories, products }: { start: number; name: string; categories: Cat[]; products: Product[] }) {
   const router = useRouter();
-  const [step, setStep] = useState(Math.min(Math.max(start + 1, 1), 6));
+  const [step, setStep] = useState(Math.min(Math.max(start + 1, 1), LAST));
   const [dir, setDir] = useState(1);
   const [busy, setBusy] = useState(false);
   // 1
   const [displayName, setDisplayName] = useState(name); const [city, setCity] = useState(""); const [region, setRegion] = useState("CA"); const [zip, setZip] = useState("");
   // 2
-  const [cats, setCats] = useState<string[]>([]); const [brands, setBrands] = useState(""); const [interests, setInterests] = useState("");
+  const [goals, setGoals] = useState<string[]>(["buy"]); const [band, setBand] = useState<"under_100" | "100_500" | "500_plus">("100_500");
+  // 3
+  const [cats, setCats] = useState<string[]>([]); const [brands, setBrands] = useState(""); const [interests, setInterests] = useState(""); const [pickedBrands, setPickedBrands] = useState<string[]>([]);
+  const inCats = (p: Product) => !cats.length || cats.includes(p.category);
+  const brandSuggestions = [...new Set(products.filter(inCats).map((p) => p.brand))].slice(0, 12);
+  // 4
+  const [liked, setLiked] = useState<string[]>([]);
+  const tasteProducts = (() => { const pool = products.filter((p) => inCats(p) && p.image); const seen = new Map<string, number>(); return pool.filter((p) => { const n = seen.get(p.category) ?? 0; seen.set(p.category, n + 1); return n < Math.max(2, Math.ceil(12 / Math.max(1, cats.length))); }).slice(0, 12); })();
+  // 8
+  const [picks, setPicks] = useState<Pick[] | null>(null);
+  useEffect(() => { if (step === LAST && picks === null) api<{ items: Pick[] }>("/api/recs?limit=3").then((r) => setPicks(r.items)).catch(() => setPicks([])); }, [step, picks]);
   // 3
   const [autonomy, setAutonomy] = useState<"scout" | "negotiate" | "autonomous">("negotiate"); const [perTx, setPerTx] = useState<number | null>(50000); const [monthly, setMonthly] = useState<number | null>(100000);
   const [autoBuy, setAutoBuy] = useState(false); const [autoSell, setAutoSell] = useState(false); const [style, setStyle] = useState<"quick" | "balanced" | "patient">("balanced");
@@ -35,7 +55,7 @@ export function Onboarding({ start, name, categories }: { start: number; name: s
     try {
       if (extra) await extra();
       if (body) await api("/api/onboarding", { body: { step, ...body } });
-      if (step === 6) { router.push("/home"); router.refresh(); return; }
+      if (step === LAST) { router.push("/home?tour=1"); router.refresh(); return; }
       setDir(1); setStep((s) => s + 1);
     } catch { /* toast shown */ } finally { setBusy(false); }
   }
@@ -43,7 +63,7 @@ export function Onboarding({ start, name, categories }: { start: number; name: s
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-[620px] flex-col px-5 py-8">
-      <div className="flex items-center justify-between"><Wordmark /><span className="num text-[13px] text-muted">{step} of 6</span></div>
+      <div className="flex items-center justify-between"><Wordmark /><span className="num text-[13px] text-muted">{step} of {LAST}</span></div>
       <div className="mt-6 flex gap-1.5">{STEPS.map((s, i) => <div key={s} className="h-1 flex-1 overflow-hidden rounded-full bg-line"><motion.div className="h-full bg-ink" initial={false} animate={{ width: i < step ? "100%" : "0%" }} transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }} /></div>)}</div>
       <div className="relative mt-12 flex-1">
         <AnimatePresence mode="wait" custom={dir}>
@@ -61,17 +81,40 @@ export function Onboarding({ start, name, categories }: { start: number; name: s
               </form>
             )}
             {step === 2 && (
-              <form onSubmit={(e) => { e.preventDefault(); next({ categories: cats, brands: brands.split(",").map((b) => b.trim()).filter(Boolean), interests: interests || undefined }); }} className="space-y-5">
-                <H title="What are you into?" body="Your agent watches these for deals and learns from everything you do. You can change it anytime." />
-                <div className="flex flex-wrap gap-2">{categories.map((c) => { const on = cats.includes(c.slug); return (
-                  <button type="button" key={c.slug} onClick={() => setCats((x) => on ? x.filter((y) => y !== c.slug) : [...x, c.slug])} className={cn("inline-flex h-10 items-center gap-1.5 rounded-full border px-4 text-[14px] font-medium transition-all", on ? "border-ink bg-ink text-white" : "border-line-2 hover:border-ink")}>
-                    {on && <Check className="size-3.5" />}{c.name}</button>); })}</div>
-                <Field label="Brands you like" hint="Separate with commas"><Input value={brands} onChange={(e) => setBrands(e.target.value)} placeholder="Apple, Herman Miller, Patagonia" /></Field>
-                <Field label="Anything you're hunting for?" hint="Optional"><Input value={interests} onChange={(e) => setInterests(e.target.value)} placeholder="Vintage film cameras, a standing desk" /></Field>
-                <Nav busy={busy} back={back} />
+              <form onSubmit={(e) => { e.preventDefault(); next({ goals, priceBand: band }); }} className="space-y-6">
+                <H title="What do you want to do?" body="Pick all that fit. Your agent focuses on these first." />
+                <div className="grid gap-2 sm:grid-cols-2">{GOALS.map(([v, Icon, t, b]) => { const on = goals.includes(v); return (
+                  <button type="button" key={v} aria-pressed={on} onClick={() => setGoals((g) => on ? g.filter((x) => x !== v) : [...g, v])} className={cn("flex items-start gap-3 rounded-[14px] border px-4 py-3.5 text-left transition-colors", on ? "border-ink ring-1 ring-ink" : "border-line hover:border-line-2")}>
+                    <Icon className="mt-0.5 size-5 shrink-0" /><span><span className="block text-[15px] font-semibold">{t}</span><span className="text-[13px] text-muted">{b}</span></span></button>); })}</div>
+                <Field label="What do you usually spend on one thing?"><Segmented value={band} onChange={setBand} options={[{ value: "under_100", label: "Under $100" }, { value: "100_500", label: "$100 to $500" }, { value: "500_plus", label: "$500 or more" }]} /></Field>
+                <Nav busy={busy} back={back} disabled={!goals.length} />
               </form>
             )}
             {step === 3 && (
+              <form onSubmit={(e) => { e.preventDefault(); next({ categories: cats, brands: [...new Set([...pickedBrands, ...brands.split(",").map((b) => b.trim()).filter(Boolean)])], interests: interests || undefined }); }} className="space-y-6">
+                <H title="What are you into?" body="Pick a few categories. Your agent also learns from everything you look at." />
+                <div className="flex flex-wrap gap-2">{categories.map((c) => <Chip key={c.slug} on={cats.includes(c.slug)} onClick={() => setCats((x) => x.includes(c.slug) ? x.filter((y) => y !== c.slug) : [...x, c.slug])}>{c.name}</Chip>)}</div>
+                {brandSuggestions.length > 0 && <Field label="Brands you like"><div className="flex flex-wrap gap-2">{brandSuggestions.map((b) => <Chip key={b} small on={pickedBrands.includes(b)} onClick={() => setPickedBrands((x) => x.includes(b) ? x.filter((y) => y !== b) : [...x, b])}>{b}</Chip>)}</div></Field>}
+                <Field label="Other brands" hint="Optional. Separate with commas."><Input value={brands} onChange={(e) => setBrands(e.target.value)} placeholder="Patagonia, Le Creuset" /></Field>
+                <Field label="Hunting for anything specific?" hint="Optional"><Input value={interests} onChange={(e) => setInterests(e.target.value)} placeholder="A standing desk, vintage film cameras" /></Field>
+                <Nav busy={busy} back={back} disabled={!cats.length} />
+              </form>
+            )}
+            {step === 4 && (
+              <form onSubmit={(e) => { e.preventDefault(); next({ likedProducts: liked }); }} className="space-y-6">
+                <H title="Tap anything you'd want" body="This teaches your agent your taste. Pick as many as you like, or skip." />
+                <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">{tasteProducts.map((p) => { const on = liked.includes(p.key); return (
+                  <button type="button" key={p.key} aria-pressed={on} onClick={() => setLiked((x) => on ? x.filter((y) => y !== p.key) : [...x, p.key])} className="group text-left">
+                    <span className={cn("relative block aspect-square overflow-hidden rounded-[12px] bg-surface ring-offset-2 transition", on ? "ring-2 ring-ink" : "")}>
+                      <ItemImage src={p.image} title={p.title} imgClassName={cn("transition duration-300", on ? "scale-[1.04]" : "group-hover:scale-[1.03]")} />
+                      <AnimatePresence>{on && <motion.span initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.4, opacity: 0 }} transition={{ type: "spring", bounce: 0.5, duration: 0.35 }} className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-ink text-white"><Check className="size-3.5" /></motion.span>}</AnimatePresence>
+                    </span>
+                    <span className="mt-1.5 block truncate text-[12.5px] leading-tight">{p.title}</span>
+                  </button>); })}</div>
+                <Nav busy={busy} back={back} label={liked.length ? `Continue with ${liked.length}` : "Skip"} />
+              </form>
+            )}
+            {step === 5 && (
               <form onSubmit={(e) => { e.preventDefault(); next({ autonomy, maxPerTransactionCents: perTx ?? 0, monthlyLimitCents: monthly ?? 0, autoPurchase: autoBuy, autoSale: autoSell, negotiationStyle: style }); }} className="space-y-6">
                 <H title="How much should it do on its own?" body="Start careful. You can raise this later, and every increase asks for your password." />
                 <div className="grid gap-2" role="radiogroup">{([["scout", Eye, "Scout", "Finds deals and tells you. Never negotiates."], ["negotiate", Handshake, "Negotiate", "Bargains for you, asks before any deal. Recommended."], ["autonomous", Zap, "Autonomous", "Closes deals inside your limits without asking."]] as const).map(([v, Icon, t, b]) => (
@@ -83,7 +126,7 @@ export function Onboarding({ start, name, categories }: { start: number; name: s
                 <Nav busy={busy} back={back} />
               </form>
             )}
-            {step === 4 && (
+            {step === 6 && (
               <div className="space-y-5">
                 <H title="Add a way to pay" body="This is a sandbox, so use a test card. Nothing is charged. Your agent can't spend until you add one." />
                 {card ? <div className="flex items-center gap-3 rounded-[14px] bg-ink px-5 py-4 text-white"><CreditCard className="size-5" /><span className="num flex-1">Visa •••• 4242</span><Check className="size-5" /></div>
@@ -91,22 +134,27 @@ export function Onboarding({ start, name, categories }: { start: number; name: s
                 <Nav busy={busy} back={back} onNext={() => next({})} label={card ? "Continue" : "Skip for now"} />
               </div>
             )}
-            {step === 5 && (
+            {step === 7 && (
               <form onSubmit={(e) => { e.preventDefault(); next({ localPreference: local, pickupRadiusMiles: radius, carriers: [] }, line1 ? async () => { await api("/api/addresses", { body: { kind: "shipping", label: "Home", name: displayName || name, line1, city: city || "City", region, postalCode: zip || "94103", isDefault: true } }); } : undefined); }} className="space-y-5">
                 <H title="How do you like to get things?" body="Pickup is faster and free. Shipping reaches more sellers. Your agent weighs both." />
                 <Field label="Prefer"><Segmented value={local} onChange={setLocal} options={[{ value: "either", label: "Either" }, { value: "local", label: "Local pickup" }, { value: "shipped", label: "Shipping" }]} /></Field>
                 <Field label={`Pickup within ${radius} miles`}><input type="range" min={1} max={100} value={radius} onChange={(e) => setRadius(Number(e.target.value))} className="w-full accent-ink" /></Field>
-                <Field label="Delivery street address" hint={`Optional. ${city ? `${city}, ${region} ${zip}` : "City and ZIP from step one"}. Shared only after a deal is paid.`}><Input value={line1} onChange={(e) => setLine1(e.target.value)} autoComplete="address-line1" placeholder="123 Market St" /></Field>
+                <Field label="Delivery street address" hint={`Optional. ${city ? `${city}, ${region} ${zip}` : "City and ZIP from the first step"}. Shared only after a deal is paid.`}><Input value={line1} onChange={(e) => setLine1(e.target.value)} autoComplete="address-line1" placeholder="123 Market St" /></Field>
                 <Nav busy={busy} back={back} />
               </form>
             )}
-            {step === 6 && (
+            {step === 8 && (
               <div className="space-y-6">
                 <motion.div initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", bounce: 0.45, delay: 0.1 }} className="grid size-16 place-items-center rounded-[18px] bg-ink text-white"><Check className="size-7" /></motion.div>
-                <H title="Your agent is ready" body="Tell it what you want in plain words. It searches, negotiates, and checks with you before anything you haven't allowed." />
-                <ul className="space-y-2 text-[15px]">{["“Sell my MacBook Air. Don't go below $700.”", "“Find me a PS5 under $400 all-in.”", "“What is my stuff worth?”"].map((t) => <li key={t} className="rounded-[12px] bg-surface px-4 py-3 text-ink-2">{t}</li>)}</ul>
-                <p className="text-[13px] text-muted">Want your own AI provider? Connect it later in Settings.</p>
-                <Button size="lg" className="w-full" loading={busy} onClick={() => next({})}>Go to my agent</Button>
+                <H title="Your agent is ready" body="It already started looking. Here's what it found for you so far." />
+                {picks === null ? <div className="grid grid-cols-3 gap-2.5">{[0, 1, 2].map((i) => <div key={i} className="skeleton aspect-square rounded-[12px]" />)}</div>
+                  : picks.length > 0 && <div className="grid grid-cols-3 gap-2.5">{picks.map((r, i) => (
+                    <motion.div key={r.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 + i * 0.08 }}>
+                      <div className="aspect-square overflow-hidden rounded-[12px] bg-surface"><ItemImage src={r.image} title={r.title} /></div>
+                      <p className="mt-1.5 truncate text-[12.5px] font-medium">{r.title}</p><p className="truncate text-[12px] text-muted">{r.reason}</p>
+                    </motion.div>))}</div>}
+                <p className="text-[14px] text-ink-2">Next, a quick 30-second tour of your home screen.</p>
+                <Button size="lg" className="w-full" loading={busy} onClick={() => next({})}>Show me around</Button>
               </div>
             )}
           </motion.div>
@@ -116,6 +164,9 @@ export function Onboarding({ start, name, categories }: { start: number; name: s
   );
 }
 function H({ title, body }: { title: string; body: string }) { return <div className="mb-2"><h1 className="display text-[34px] sm:text-[42px]">{title}</h1><p className="mt-3 text-[15.5px] leading-relaxed text-ink-2">{body}</p></div>; }
-function Nav({ busy, back, onNext, label = "Continue" }: { busy: boolean; back?: () => void; onNext?: () => void; label?: string }) {
-  return <div className="flex items-center gap-2 pt-4">{back && <Button type="button" variant="ghost" onClick={back}>Back</Button>}<Button type={onNext ? "button" : "submit"} onClick={onNext} size="lg" className="ml-auto min-w-36" loading={busy}>{label}</Button></div>;
+function Nav({ busy, back, onNext, label = "Continue", disabled }: { busy: boolean; back?: () => void; onNext?: () => void; label?: string; disabled?: boolean }) {
+  return <div className="flex items-center gap-2 pt-4">{back && <Button type="button" variant="ghost" onClick={back}>Back</Button>}<Button type={onNext ? "button" : "submit"} onClick={onNext} size="lg" className="ml-auto min-w-36" loading={busy} disabled={disabled}>{label}</Button></div>;
+}
+function Chip({ on, onClick, children, small }: { on: boolean; onClick: () => void; children: React.ReactNode; small?: boolean }) {
+  return <button type="button" aria-pressed={on} onClick={onClick} className={cn("inline-flex items-center gap-1.5 rounded-full border font-medium transition-all", small ? "h-8 px-3 text-[13px]" : "h-10 px-4 text-[14px]", on ? "border-ink bg-ink text-white" : "border-line-2 hover:border-ink")}>{on && <Check className="size-3.5" />}{children}</button>;
 }

@@ -15,6 +15,7 @@ import { OwnerListingControls } from "@/components/app/owner-listing";
 import { AgentMark, Chip } from "@/components/ui";
 import { NegotiationRow } from "@/components/app/negotiation-row";
 import { negotiationRows } from "@/lib/server/negotiations";
+import { recordSignal } from "@/lib/recs/engine";
 
 const COND: Record<string, string> = { new: "New", like_new: "Like new", good: "Good", fair: "Fair", poor: "Poor" };
 const CONF_TONE = { high: "good", medium: "bid", low: "warn", none: "neutral" } as const;
@@ -37,7 +38,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
     db().from("profiles").select("lat, lng, postal_code").eq("id", user.id).single(),
     mine ? db().from("listing_private").select("min_price_cents, auto_sell").eq("listing_id", l.id).single() : Promise.resolve({ data: null }),
   ]);
-  if (!mine) void db().from("listings").update({ view_count: (l.view_count ?? 0) + 1 }).eq("id", l.id).then(() => {});
+  if (!mine) { void db().from("listings").update({ view_count: (l.view_count ?? 0) + 1 }).eq("id", l.id).then(() => {}); void recordSignal(user.id, "view", { listingId: l.id, productKey: l.product_key, category: l.category, brand: l.brand, priceCents: l.price_cents }); }
   const images = [...(media ?? []).map(mediaUrl).filter(Boolean) as string[]];
   if (!images.length && catalogImage(l.product_key)) images.push(catalogImage(l.product_key)!);
   const dist = miles(me?.lat ?? null, me?.lng ?? null, l.lat, l.lng);

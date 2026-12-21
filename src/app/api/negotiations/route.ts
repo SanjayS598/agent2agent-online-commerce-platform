@@ -3,6 +3,7 @@ import { route, zMoneyCents, zText, notFound, bad, conflict, forbidden } from "@
 import { db } from "@/lib/supabase/admin";
 import { createBuyMission } from "@/lib/domain/missions";
 import { initiateNegotiation } from "@/lib/domain/negotiation/engine";
+import { recordSignal } from "@/lib/recs/engine";
 
 const REASONS: Record<string, string> = {
   listing_unavailable: "That listing is no longer available.", self_dealing: "That's your own listing.",
@@ -20,6 +21,7 @@ export const POST = route({
   if (!l) throw notFound("Listing");
   if (l.seller_user_id === userId) throw bad(REASONS.self_dealing, "self_dealing");
   if (l.status !== "active") throw conflict(REASONS.listing_unavailable, "listing_unavailable");
+  void recordSignal(userId, "negotiate", { listingId: l.id, productKey: l.product_key, category: l.category, priceCents: l.price_cents });
   const { mission, intentId } = await createBuyMission(userId, {
     title: l.title, query: l.title, productKey: l.product_key, category: l.category, maxTotalCents: body.maxTotalCents, targetCents: body.targetCents ?? null,
     instruction: body.instruction, autonomy: body.autonomy ?? null, maxParallel: 1, expiresAt: new Date(Date.now() + 7 * 864e5).toISOString(),

@@ -43,7 +43,7 @@ export default async function AdminTx({ params }: { params: Promise<{ id: string
             {!msgs?.length ? <p className="text-[14px] text-muted">No transcript.</p> : (
               <ol className="space-y-3">{msgs.map((m) => (
                 <li key={m.id} className={`max-w-[85%] rounded-[16px] px-4 py-2.5 text-[14px] ${m.side === "buyer" ? "bg-bid-soft" : m.side === "system" ? "mx-auto bg-surface" : "ml-auto bg-ask-soft"}`}>
-                  <p className="text-[12px] text-muted">{m.side === "buyer" ? "Buyer's agent" : m.side === "seller" ? "Seller's agent" : "Concordly"}, {m.type.replace(/_/g, " ")}, {date(m.created_at)}</p>
+                  <p className="text-[12px] text-muted">{m.side === "buyer" ? "Buyer's agent" : m.side === "seller" ? "Seller's agent" : "Amidly"}, {m.type.replace(/_/g, " ")}, {date(m.created_at)}</p>
                   <p className="mt-0.5">{m.body}</p>
                 </li>))}</ol>)}
           </section>

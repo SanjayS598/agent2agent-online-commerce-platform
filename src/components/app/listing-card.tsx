@@ -11,7 +11,7 @@ export function ListingCard({ l, note }: { l: L; note?: string }) {
       <div className="relative aspect-[4/3.4] overflow-hidden rounded-[14px] bg-surface">
         <ItemImage src={l.image} title={l.title} imgClassName="transition-transform duration-500 ease-[var(--ease-out-quint)] group-hover:scale-[1.035]" />
         {l.status !== "active" && <span className="absolute left-2.5 top-2.5 rounded-full bg-ink px-2 py-0.5 text-[11.5px] font-medium text-white">{l.status === "reserved" ? "In a deal" : l.status}</span>}
-        {l.is_seeded && <span className="absolute right-2.5 top-2.5 rounded-full bg-paper/90 px-1.5 py-px text-[10.5px] font-medium text-muted backdrop-blur">demo</span>}
+        {l.is_seeded && <span className="absolute bottom-2.5 right-2.5 rounded-full bg-paper/90 px-1.5 py-px text-[10.5px] font-medium text-muted backdrop-blur">demo</span>}
       </div>
       <div className="mt-3 flex items-start justify-between gap-3">
         <p className="line-clamp-2 text-[14px] font-medium leading-snug">{l.title}</p>

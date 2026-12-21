@@ -2,11 +2,12 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { requirePageUser } from "@/lib/server/auth";
 import { db } from "@/lib/supabase/admin";
-import { searchListings, demandSummary, listingCardsByIds, imagesFor } from "@/lib/server/queries";
-import { personalizedOpportunities } from "@/lib/domain/opportunities";
+import { searchListings, demandSummary, imagesFor } from "@/lib/server/queries";
 import { CATEGORIES, catalogImage } from "@/lib/catalog";
 import { usd } from "@/lib/money";
 import { ListingCard } from "@/components/app/listing-card";
+import { RecGrid } from "@/components/app/rec-grid";
+import { recommendFor } from "@/lib/recs/engine";
 import { MarketFilters } from "@/components/app/market-filters";
 import { ItemImage } from "@/components/app/item-image";
 import { EmptyState, PageHeader, TabLinks } from "@/components/ui";
@@ -43,26 +44,25 @@ function GridSkeleton() {
 }
 
 async function ForYou({ userId, lat, lng }: { userId: string; lat?: number | null; lng?: number | null }) {
-  // Two independent chains run side by side: opportunities then their cards, and nearby listings.
-  const [[opps, oppListings], { data: prefs }, nearby] = await Promise.all([
-    personalizedOpportunities(userId, 8).then(async (o) => [o, await listingCardsByIds(o.filter((x) => x.listingId).map((x) => x.listingId!))] as const),
+  const [recs, { data: prefs }, nearby] = await Promise.all([
+    recommendFor(userId, 12),
     db().from("agent_preferences").select("kind, value").eq("user_id", userId).in("kind", ["category", "brand"]),
-    searchListings({ lat, lng, limit: 24 }),
+    searchListings({ lat, lng, limit: 36 }),
   ]);
-  const notes = new Map(opps.filter((o) => o.listingId).map((o) => [o.listingId!, o.kind === "underpriced" ? o.title.replace(/^.*listed /, "Listed ") : o.kind === "matches_interest" ? "Matches what you like" : o.detail]));
+  const shown = new Set(recs.map((r) => r.listing.id));
   const cats = (prefs ?? []).filter((p) => p.kind === "category").map((p) => p.value);
-  const near = nearby.filter((l) => l.seller_user_id !== userId && (!cats.length || cats.includes(l.category))).slice(0, 12);
+  const near = nearby.filter((l) => l.seller_user_id !== userId && !shown.has(l.id) && (!cats.length || cats.includes(l.category))).slice(0, 12);
   return (
     <div className="space-y-12">
-      {oppListings.length > 0 && (
+      {recs.length > 0 && (
         <section>
-          <h2 className="wide mb-1 text-[20px] font-semibold">Picked by your agent</h2>
-          <p className="mb-5 text-[14px] text-muted">Priced below what similar items sold for, or matching what you told it you like.</p>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 lg:grid-cols-4">{oppListings.filter((l) => l.seller_user_id !== userId).map((l) => <ListingCard key={l.id} l={l} note={notes.get(l.id)} />)}</div>
+          <h2 className="wide mb-1 text-[20px] font-semibold">Picked for you</h2>
+          <p className="mb-5 text-[14px] text-muted">Based on what you like, what you look at, and what's a good deal right now. Tap the × on anything you don't want.</p>
+          <RecGrid items={recs.map((r) => ({ listing: r.listing, reason: r.reason }))} />
         </section>
       )}
       <section>
-        <h2 className="wide mb-5 text-[20px] font-semibold">{cats.length ? "In the categories you follow" : "Fresh listings"}</h2>
+        <h2 className="wide mb-5 text-[20px] font-semibold">{cats.length ? "More in the categories you follow" : "Fresh listings"}</h2>
         {near.length ? <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 lg:grid-cols-4">{near.map((l) => <ListingCard key={l.id} l={l} />)}</div>
           : <EmptyState title="Nothing new here yet" body="Start a buying mission and your agent will publish your demand so sellers come to you." />}
       </section>

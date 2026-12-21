@@ -31,7 +31,7 @@ export function Sidebar({ counts, isStaff, agent }: { counts: Counts; isStaff: b
           const on = path === it.href || path.startsWith(it.href + "/");
           const c = "count" in it && it.count ? counts[it.count] : 0;
           return (
-            <Link key={it.href} href={it.href} aria-current={on ? "page" : undefined}
+            <Link key={it.href} href={it.href} aria-current={on ? "page" : undefined} data-tour={`nav-${it.href.slice(1)}`}
               className={cn("relative flex h-10 items-center gap-3 rounded-[10px] px-3 text-[14px] font-medium transition-colors", on ? "text-ink" : "text-muted hover:bg-surface hover:text-ink")}>
               {on && <motion.span layoutId="nav-active" className="absolute inset-0 rounded-[10px] bg-surface" transition={{ type: "spring", bounce: 0.12, duration: 0.4 }} />}
               <it.icon className="relative size-[18px]" strokeWidth={on ? 2.1 : 1.75} />

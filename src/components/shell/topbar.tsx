@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import * as Popover from "@radix-ui/react-popover";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { AnimatePresence, motion } from "motion/react";
-import { Bell, LogOut, OctagonX, Play, Search, Settings, Code2 } from "lucide-react";
+import { Compass, Bell, LogOut, OctagonX, Play, Search, Settings, Code2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, timeAgo } from "@/lib/client/api";
 import { Button, Dialog } from "@/components/ui";
@@ -44,7 +44,7 @@ export function Topbar({ unread, agentStatus, userName }: { unread: number; agen
           {paused ? (
             <Button size="sm" variant="primary" onClick={resume} loading={busy}><Play className="size-3.5" />Resume agent</Button>
           ) : (
-            <Button size="sm" variant="ghost" onClick={() => setStopOpen(true)} className="text-bad hover:bg-bad-soft hover:text-bad"><OctagonX className="size-4" /><span className="hidden sm:inline">Emergency stop</span></Button>
+            <Button size="sm" variant="ghost" data-tour="stop" onClick={() => setStopOpen(true)} className="text-bad hover:bg-bad-soft hover:text-bad"><OctagonX className="size-4" /><span className="hidden sm:inline">Emergency stop</span></Button>
           )}
           <Notifications unread={unread} />
           <Dropdown.Root>
@@ -52,7 +52,7 @@ export function Topbar({ unread, agentStatus, userName }: { unread: number; agen
             <Dropdown.Portal>
               <Dropdown.Content align="end" sideOffset={8} className="z-50 min-w-[200px] rounded-[14px] border border-line bg-paper p-1.5 shadow-[0_16px_48px_-12px_rgba(0,0,0,.2)]">
                 <div className="px-2.5 py-2 text-[13px] font-semibold">{userName}</div>
-                {[{ href: "/settings", icon: Settings, label: "Settings" }, { href: "/developers", icon: Code2, label: "Developers" }].map((i) => (
+                {[{ href: "/settings", icon: Settings, label: "Settings" }, { href: "/home?tour=1", icon: Compass, label: "Take the tour" }, { href: "/developers", icon: Code2, label: "Developers" }].map((i) => (
                   <Dropdown.Item key={i.href} asChild><Link href={i.href} className="flex items-center gap-2.5 rounded-[9px] px-2.5 py-2 text-[13.5px] outline-none data-[highlighted]:bg-surface"><i.icon className="size-4 text-muted" />{i.label}</Link></Dropdown.Item>
                 ))}
                 <Dropdown.Separator className="my-1 h-px bg-line" />

@@ -1,8 +1,6 @@
 import Link from "next/link";
-import { Sparkles } from "lucide-react";
 import { requirePageUser , pageAgent } from "@/lib/server/auth";
 import { db } from "@/lib/supabase/admin";
-import { personalizedOpportunities } from "@/lib/domain/opportunities";
 import { negotiationRows } from "@/lib/server/negotiations";
 import { usd } from "@/lib/money";
 import { ApprovalCard, type Approval } from "@/components/app/approval-card";
@@ -10,20 +8,24 @@ import { ActivityFeed } from "@/components/app/activity";
 import { NegotiationRow } from "@/components/app/negotiation-row";
 import { ChatPanel } from "@/components/chat/chat-panel";
 import { Panel } from "@/components/ui";
+import { Suspense } from "react";
+import { RecGrid } from "@/components/app/rec-grid";
+import { recommendFor } from "@/lib/recs/engine";
+import { Tour } from "@/components/tour";
 
 export const metadata = { title: "Home" };
 
 function greeting() { const h = new Date().getHours(); return h < 5 ? "Working late" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; }
 
-export default async function Home() {
+export default async function Home({ searchParams }: { searchParams: Promise<{ tour?: string }> }) {
   const user = await requirePageUser();
+  const sp = await searchParams;
   const agent = await pageAgent(user.id);
   const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
-  const [{ data: approvals }, { data: events }, negs, opps, { count: missions }, { data: sold }, { data: bought }] = await Promise.all([
+  const [{ data: approvals }, { data: events }, negs, { count: missions }, { data: sold }, { data: bought }] = await Promise.all([
     db().from("approvals").select("id, kind, title, summary, payload, transaction_id, negotiation_id, expires_at, created_at").eq("user_id", user.id).eq("status", "pending").order("created_at", { ascending: false }),
     db().from("agent_events").select("id, type, title, detail, tone, refs, created_at").eq("user_id", user.id).order("created_at", { ascending: false }).limit(14),
     negotiationRows(user.id, { open: true, limit: 6 }),
-    personalizedOpportunities(user.id, 4),
     db().from("missions").select("id", { count: "exact", head: true }).eq("user_id", user.id).in("status", ["ACTIVE", "SEARCHING", "NEGOTIATING", "AWAITING_APPROVAL", "EXECUTING"]),
     db().from("transactions").select("seller_net_cents").eq("seller_user_id", user.id).eq("status", "COMPLETED").gte("completed_at", monthStart.toISOString()),
     db().from("transactions").select("total_cents, price_cents, listing_id, listings(price_cents)").eq("buyer_user_id", user.id).in("status", ["PAID", "AWAITING_FULFILLMENT", "SHIPPED", "DELIVERED", "COMPLETED"]).gte("created_at", monthStart.toISOString()),
@@ -38,8 +40,12 @@ export default async function Home() {
     : negs.length ? `${agent.name} is negotiating ${negs.length} deal${negs.length > 1 ? "s" : ""} and watching ${missions ?? 0} mission${missions === 1 ? "" : "s"}.`
     : missions ? `${agent.name} is watching ${missions} mission${missions === 1 ? "" : "s"}. Tell it what else you need.` : `${agent.name} is ready. Tell it what you want to buy, sell or trade.`;
 
+  const { data: tourState } = await db().from("profiles").select("tour_completed_at").eq("id", user.id).single();
+  const showTour = sp.tour === "1" || !tourState?.tour_completed_at;
+
   return (
     <div className="space-y-12">
+      <Tour show={showTour} steps={TOUR} />
       <section>
         <h1 className="display text-[38px] sm:text-[52px]">{greeting()}, {first}.</h1>
         <p className="mt-3 text-[16px] text-ink-2">{status}</p>
@@ -58,11 +64,11 @@ export default async function Home() {
       )}
 
       <section className="grid gap-10 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-        <div className="min-w-0">
+        <div className="min-w-0" data-tour="chat">
           <h2 className="wide mb-4 text-[20px] font-semibold">Talk to your agent</h2>
           <Panel className="p-4"><ChatPanel agentName={agent.name} agentHandle={agent.handle} /></Panel>
         </div>
-        <div className="min-w-0">
+        <div className="min-w-0" data-tour="activity">
           <div className="mb-4 flex items-baseline justify-between"><h2 className="wide text-[20px] font-semibold">What happened</h2><Link href="/missions" className="text-[13px] font-medium text-muted hover:text-ink">All missions</Link></div>
           <ActivityFeed events={(events ?? []) as never} />
         </div>
@@ -74,19 +80,28 @@ export default async function Home() {
           : <p className="text-[14px] text-muted">No open negotiations. When your agent finds a match it starts bargaining here, live.</p>}
       </section>
 
-      {opps.length > 0 && (
-        <section>
-          <h2 className="wide mb-4 text-[20px] font-semibold">Worth a look</h2>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {opps.map((o) => (
-              <Link key={o.title + o.href} href={o.href} className="flex gap-3 rounded-[16px] border border-line p-4 transition-colors hover:border-ink">
-                <Sparkles className="mt-0.5 size-4 shrink-0 text-bid" />
-                <div><p className="text-[14.5px] font-semibold leading-snug">{o.title}</p><p className="mt-1 text-[13px] leading-relaxed text-muted">{o.detail}</p></div>
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
+      <Suspense fallback={<section><h2 className="wide mb-4 text-[20px] font-semibold">Picked for you</h2><div className="grid grid-cols-2 gap-4 lg:grid-cols-4">{Array.from({ length: 4 }, (_, i) => <div key={i} className="skeleton aspect-[4/3.4] rounded-[14px]" />)}</div></section>}>
+        <HomeRecs userId={user.id} />
+      </Suspense>
     </div>
+  );
+}
+
+const TOUR = [
+  { target: "chat", title: "Talk to your agent", body: "Tell it what you want in plain words, like \u201csell my bike\u201d or \u201cfind me a desk under $200\u201d. It handles the searching and haggling." },
+  { target: "activity", title: "See what it did", body: "Every offer, deal and decision shows up here. When it needs your OK, you'll see it at the top of this page." },
+  { target: "recs", title: "Picked for you", body: "Listings chosen from your interests and what you look at. Tap the \u00d7 on anything you don't want and it learns." },
+  { target: "nav-marketplace", title: "Browse yourself", body: "The marketplace has everything listed. Open any item and send your agent to negotiate it." },
+  { target: "stop", title: "You're always in control", body: "Emergency stop pauses your agent instantly. It never spends past the limits you set." },
+];
+
+async function HomeRecs({ userId }: { userId: string }) {
+  const recs = await recommendFor(userId, 4);
+  if (!recs.length) return null;
+  return (
+    <section data-tour="recs">
+      <div className="mb-4 flex items-baseline justify-between"><h2 className="wide text-[20px] font-semibold">Picked for you</h2><Link href="/marketplace" className="text-[13.5px] font-medium text-muted hover:text-ink">See more</Link></div>
+      <RecGrid items={recs.map((r) => ({ listing: r.listing, reason: r.reason }))} cols="grid-cols-2 lg:grid-cols-4" />
+    </section>
   );
 }

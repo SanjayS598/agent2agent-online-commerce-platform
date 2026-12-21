@@ -24,13 +24,11 @@ const median = (xs: number[]) => {
  * Market value estimate. Never fabricates: with no evidence and no reference the
  * estimate is `none` and callers must say a reliable estimate is unavailable.
  */
-export async function estimateValue(productKey: string | null | undefined, condition: Condition = "good"): Promise<Estimate> {
+type Obs = { price_cents: number; condition: string; observed_at: string; source: string };
+
+/** Pure estimate from observations (newest first). */
+export function estimateFromObservations(productKey: string, condition: Condition, obs: Obs[]): Estimate {
   const empty: Estimate = { cents: null, lowCents: null, highCents: null, confidence: "none", sampleSize: 0, basis: "none", recent: [] };
-  if (!productKey) return empty;
-  const since = new Date(Date.now() - 180 * 864e5).toISOString();
-  const { data } = await db().from("market_observations").select("price_cents, condition, observed_at, source")
-    .eq("product_key", productKey).gte("observed_at", since).order("observed_at", { ascending: false }).limit(60);
-  const obs = data ?? [];
   const factor = CONDITION_FACTOR[condition];
   const recent = obs.slice(0, 8).map((o) => ({ priceCents: o.price_cents, condition: o.condition, observedAt: o.observed_at, source: o.source }));
   if (obs.length > 0) {
@@ -53,6 +51,37 @@ export async function estimateValue(productKey: string | null | undefined, condi
     return { cents: roundStep(mid), lowCents: roundStep(mid * 0.85, "down"), highCents: roundStep(mid * 1.12, "up"), confidence: "low", sampleSize: 0, basis: "reference", recent };
   }
   return empty;
+}
+
+/**
+ * Market value estimate. Never fabricates: with no evidence and no reference the
+ * estimate is `none` and callers must say a reliable estimate is unavailable.
+ */
+export async function estimateValue(productKey: string | null | undefined, condition: Condition = "good"): Promise<Estimate> {
+  if (!productKey) return { cents: null, lowCents: null, highCents: null, confidence: "none", sampleSize: 0, basis: "none", recent: [] };
+  const since = new Date(Date.now() - 180 * 864e5).toISOString();
+  const { data } = await db().from("market_observations").select("price_cents, condition, observed_at, source")
+    .eq("product_key", productKey).gte("observed_at", since).order("observed_at", { ascending: false }).limit(60);
+  return estimateFromObservations(productKey, condition, data ?? []);
+}
+
+/** Many estimates with one query: same result as calling estimateValue for each pair. */
+export async function estimateMany(pairs: { productKey: string | null; condition: string }[]): Promise<Estimate[]> {
+  const keys = [...new Set(pairs.map((p) => p.productKey).filter(Boolean) as string[])];
+  const byKey = new Map<string, Obs[]>();
+  if (keys.length) {
+    const since = new Date(Date.now() - 180 * 864e5).toISOString();
+    const { data } = await db().from("market_observations").select("product_key, price_cents, condition, observed_at, source")
+      .in("product_key", keys).gte("observed_at", since).order("observed_at", { ascending: false }).limit(keys.length * 60);
+    for (const o of data ?? []) { const l = byKey.get(o.product_key!) ?? []; if (l.length < 60) l.push(o); byKey.set(o.product_key!, l); }
+  }
+  const memo = new Map<string, Estimate>();
+  return pairs.map(({ productKey, condition }) => {
+    if (!productKey) return { cents: null, lowCents: null, highCents: null, confidence: "none", sampleSize: 0, basis: "none", recent: [] };
+    const k = `${productKey}|${condition}`;
+    if (!memo.has(k)) memo.set(k, estimateFromObservations(productKey, condition as Condition, byKey.get(productKey) ?? []));
+    return memo.get(k)!;
+  });
 }
 
 export async function recordObservation(o: { productKey: string; category: string; title: string; priceCents: number; condition: string; region?: string | null; source: "platform_sale" | "listing_snapshot" }) {
