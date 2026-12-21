@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requirePageAdmin } from "@/lib/server/auth";
 import { db } from "@/lib/supabase/admin";
+import { serverEnv } from "@/lib/env";
 import { usd } from "@/lib/money";
 import { Chip, PageHeader, TabLinks } from "@/components/ui";
 import { DisputeActions, Flags, ListingModeration, Terms } from "@/components/app/admin-client";
@@ -30,6 +31,10 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       db().from("event_queue").select("id", head).eq("status", "dead"),
       db().from("transactions").select("price_cents, platform_fee_cents").eq("status", "COMPLETED"),
     ]);
+    const month = new Date(); month.setUTCDate(1); month.setUTCHours(0, 0, 0, 0);
+    const { data: usage } = await db().from("provider_usage").select("cost_micros, ok").eq("provider", "platform").gte("created_at", month.toISOString());
+    const aiOn = !!serverEnv.anthropicKey;
+    const aiCalls = usage?.length ?? 0, aiCost = (usage ?? []).reduce((s, u) => s + Number(u.cost_micros), 0) / 1e6;
     const stats: [string, string, boolean?][] = [["People", String(users ?? 0)], ["Active listings", String(listings ?? 0)], ["Live negotiations", String(negs ?? 0)], ["Deals today", String(txDay ?? 0)], ["Completed volume", usd((gmv ?? []).reduce((s, t) => s + t.price_cents, 0))], ["Platform fees", usd((gmv ?? []).reduce((s, t) => s + t.platform_fee_cents, 0))], ["Open disputes", String(disputes ?? 0), (disputes ?? 0) > 0], ["Failed jobs", String(dead ?? 0), (dead ?? 0) > 0]];
     const { data: events } = await db().from("event_queue").select("type, status, attempts, last_error, created_at").in("status", ["dead", "failed"]).order("created_at", { ascending: false }).limit(10);
     body = (
@@ -37,6 +42,11 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
         <dl className="num grid grid-cols-2 gap-px overflow-hidden rounded-[16px] border border-line bg-line sm:grid-cols-4">
           {stats.map(([k, v, warn]) => <div key={k} className="bg-paper px-5 py-4"><dt className="text-[12.5px] text-muted">{k}</dt><dd className={`wide mt-1 text-[24px] font-semibold ${warn ? "text-bad" : ""}`}>{v}</dd></div>)}
         </dl>
+        <section className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-[16px] border border-line px-5 py-4">
+          <span className="flex items-center gap-2 text-[14.5px] font-medium"><span className={`size-2 rounded-full ${aiOn ? "bg-good" : "bg-faint"}`} />{aiOn ? "AI on" : "AI off"}</span>
+          <span className="text-[13.5px] text-muted">{aiOn ? `${serverEnv.modelRoutine === serverEnv.modelComplex ? serverEnv.modelRoutine : `${serverEnv.modelRoutine} and ${serverEnv.modelComplex}`}, low effort` : "Agents use built-in rules. Add ANTHROPIC_API_KEY to turn the AI on."}</span>
+          <span className="num ml-auto text-[13.5px] text-muted">{aiCalls.toLocaleString()} calls this month, ${aiCost < 0.01 && aiCost > 0 ? "<0.01" : aiCost.toFixed(2)}</span>
+        </section>
         {!!events?.length && <section><h2 className="wide mb-3 text-[18px] font-semibold">Jobs that failed</h2><ul className="divide-y divide-line border-y border-line text-[13.5px]">{events.map((e, i) => <li key={i} className="grid grid-cols-[200px_80px_1fr] gap-4 py-2.5"><span className="font-medium">{e.type}</span><span className="num text-muted">{e.attempts} tries</span><span className="truncate text-muted">{e.last_error}</span></li>)}</ul></section>}
       </div>
     );

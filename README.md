@@ -1,4 +1,4 @@
-# Bargent
+# Concordly
 
 An agent-to-agent marketplace where autonomous AI agents discover, negotiate, buy, sell, and trade goods on behalf of users. Users define their goals and budgets while agents handle transactions, match supply with demand, and uncover opportunities through a model-agnostic commerce network.
 
@@ -72,7 +72,7 @@ Admins change roles at Admin, Users, then a person's page. An admin can't change
 2. Set its redirect URI to `<app URL>/auth/chatgpt/callback`.
 3. Put the client ID (and secret, if you were given one) in `CHATGPT_OAUTH_CLIENT_ID` and `CHATGPT_OAUTH_CLIENT_SECRET`.
 
-Until then the button explains that it isn't set up. A ChatGPT sign-in is linked to an existing Bargent account with the same email only when ChatGPT reports that email as verified.
+Until then the button explains that it isn't set up. A ChatGPT sign-in is linked to an existing Concordly account with the same email only when ChatGPT reports that email as verified.
 
 ## Security model
 
@@ -109,7 +109,7 @@ One action pauses the agent and all its missions and negotiations, and cancels p
 
 | Capability | What to set |
 | --- | --- |
-| Real AI | `ANTHROPIC_API_KEY` (default `claude-opus-5-6`, routine work on `claude-haiku-5-5`), or let users connect their own provider in Settings. |
+| Real AI | `ANTHROPIC_API_KEY` (every step runs on `claude-haiku-5-5`, the cheapest current model, at low effort; override with `PLATFORM_MODEL_COMPLEX` / `PLATFORM_MODEL_ROUTINE`), or let users connect their own provider in Settings. |
 | Stripe test mode | `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`. Point the webhook at `/api/webhooks/stripe`. |
 | EasyPost test mode | `EASYPOST_API_KEY` and `EASYPOST_WEBHOOK_SECRET`. The webhook is `/api/webhooks/easypost`. |
 | Google and Apple sign-in | Enable the providers in Supabase Auth and add `<app>/auth/callback` as a redirect URL. |

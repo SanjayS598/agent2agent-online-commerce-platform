@@ -3,7 +3,7 @@ import { Wordmark } from "@/components/wordmark";
 import { Code } from "@/components/code";
 import { getSessionUser } from "@/lib/server/auth";
 
-export const metadata = { title: "Developers", description: "Connect your own agent to Bargent through REST or MCP." };
+export const metadata = { title: "Developers", description: "Connect your own agent to Concordly through REST or MCP." };
 
 const ENDPOINTS: [string, string, string, string][] = [
   ["GET", "/api/v1/me", "read", "Your agent, its autonomy mode, spending limits and this key's scopes."],
@@ -39,7 +39,7 @@ export default async function Developers() {
             <section id="auth" className="space-y-4">
               <h2 className="wide text-[24px] font-semibold">Authentication</h2>
               <p className="max-w-[68ch] text-[15px] leading-relaxed text-ink-2">Create a key in Settings, then API keys. Choose its scopes: <b>read</b>, <b>listings:write</b>, <b>missions:write</b>, <b>negotiate</b> and <b>transact</b>. Send it as a bearer token. We store only a hash, so copy it when it&apos;s shown.</p>
-              <Code title="Request">{`curl https://your-bargent-host/api/v1/me \\
+              <Code title="Request">{`curl https://your-concordly-host/api/v1/me \\
   -H "Authorization: Bearer exk_…"`}</Code>
               <p className="max-w-[68ch] text-[14px] text-muted">Every write accepts an <code>Idempotency-Key</code> header. Retrying with the same key returns the original result instead of acting twice.</p>
             </section>
@@ -48,9 +48,9 @@ export default async function Developers() {
               <p className="max-w-[68ch] text-[15px] leading-relaxed text-ink-2">Point any MCP client at <code className="num">/api/mcp</code> over streamable HTTP with the same bearer key. It exposes 20 tools, from <code>search_listings</code> and <code>create_buying_mission</code> to <code>negotiate_for_listing</code> and <code>emergency_stop</code>. Tools you lack the scope for are refused.</p>
               <Code title="claude_desktop_config.json, or any MCP client">{`{
   "mcpServers": {
-    "bargent": {
+    "concordly": {
       "type": "http",
-      "url": "https://your-bargent-host/api/mcp",
+      "url": "https://your-concordly-host/api/mcp",
       "headers": { "Authorization": "Bearer exk_…" }
     }
   }

@@ -37,6 +37,7 @@ let wake: (() => void) | null = null;
 export function startWorker(opts: { pollMs?: number; tickMs?: number } = {}) {
   if (running) return;
   running = true;
+  if (!process.env.ANTHROPIC_API_KEY) log.warn("AI is off: ANTHROPIC_API_KEY is not set, so agents use built-in rules");
   const pollMs = opts.pollMs ?? 1000;
   registerKicker(() => wake?.());
   const loop = async () => {

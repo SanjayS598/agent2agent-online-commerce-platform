@@ -80,7 +80,7 @@ export async function POST(req: NextRequest) {
   if (idv === undefined) return new NextResponse(null, { status: 202 }); // notification (e.g. notifications/initialized)
   switch (method) {
     case "initialize":
-      return NextResponse.json(rpc(idv, { protocolVersion: PROTOCOL, capabilities: { tools: { listChanged: false } }, serverInfo: { name: "bargent", version: "1.0.0" }, instructions: "Tools act on behalf of the key owner's commerce agent. All amounts are integer cents (USD). Purchases and sales that need approval must be approved by the human in the app." }));
+      return NextResponse.json(rpc(idv, { protocolVersion: PROTOCOL, capabilities: { tools: { listChanged: false } }, serverInfo: { name: "concordly", version: "1.0.0" }, instructions: "Tools act on behalf of the key owner's commerce agent. All amounts are integer cents (USD). Purchases and sales that need approval must be approved by the human in the app." }));
     case "ping": return NextResponse.json(rpc(idv, {}));
     case "tools/list": return NextResponse.json(rpc(idv, { tools: TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) }));
     case "tools/call": {

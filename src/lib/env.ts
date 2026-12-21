@@ -27,7 +27,7 @@ export const serverEnv = {
   get negotiationTurnDelayMs() { return Number(opt("NEGOTIATION_TURN_DELAY_MS") ?? 2500); },
   get inspectionWindowMs() { return Number(opt("INSPECTION_WINDOW_MS") ?? 20000); },
   get platformFeeBps() { return Number(opt("PLATFORM_FEE_BPS") ?? 400); },
-  get modelComplex() { return opt("PLATFORM_MODEL_COMPLEX") ?? "claude-opus-5-6"; },
+  get modelComplex() { return opt("PLATFORM_MODEL_COMPLEX") ?? "claude-haiku-5-5"; },
   get modelRoutine() { return opt("PLATFORM_MODEL_ROUTINE") ?? "claude-haiku-5-5"; },
   /** Sign in with ChatGPT (OpenID Connect). Requires a client registered with OpenAI. */
   get chatgptClientId() { return opt("CHATGPT_OAUTH_CLIENT_ID"); },

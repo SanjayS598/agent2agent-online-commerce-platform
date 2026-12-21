@@ -23,13 +23,17 @@ export const anthropicAdapter: ProviderAdapter = {
     const schema = z.toJSONSchema(req.schema, { target: "draft-7" }) as Record<string, unknown>;
     delete schema.$schema;
     try {
+      // Cost-first: low effort everywhere. On Haiku 5.5, routine steps also skip thinking (allowed at
+      // effort high or below); complex steps (photos, big negotiations) keep a little adaptive thinking.
+      const haiku = model.startsWith("claude-haiku-5");
       const res = await client(cfg.apiKey).messages.create({
         model,
-        max_tokens: req.maxTokens ?? 4000,
+        max_tokens: req.maxTokens ?? 2000,
+        ...(haiku && req.tier === "routine" ? { thinking: { type: "disabled" as const } } : {}),
         system: [{ type: "text", text: req.system, cache_control: { type: "ephemeral" } }],
         messages: [{ role: "user", content }],
         output_config: {
-          effort: req.tier === "complex" ? "medium" : "low",
+          effort: "low",
           format: { type: "json_schema", schema },
         },
       });

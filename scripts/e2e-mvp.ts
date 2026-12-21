@@ -62,7 +62,7 @@ async function converse(userId: string, opener: string, want: string, answers: [
   return reply;
 }
 
-console.log(`\nBargent MVP scenario, run ${run}\n`);
+console.log(`\nConcordly MVP scenario, run ${run}\n`);
 console.log("1. Two people with agents");
 const seller = await makeUser("seller");
 const buyer = await makeUser("buyer");

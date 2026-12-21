@@ -142,7 +142,7 @@ export async function publishListing(listingId: string, userId: string) {
 /** Prohibited-product enforcement (category flags + admin-managed terms). */
 export async function assertAllowed(text: string, category: string) {
   const { data: cat } = await db().from("categories").select("is_prohibited").eq("slug", category).maybeSingle();
-  if (cat?.is_prohibited) throw Object.assign(new Error("This category can't be sold on Bargent."), { status: 422 });
+  if (cat?.is_prohibited) throw Object.assign(new Error("This category can't be sold on Concordly."), { status: 422 });
   const { data: terms } = await db().from("prohibited_terms").select("term, reason");
   const t = text.toLowerCase();
   const hit = (terms ?? []).find((x) => new RegExp(`\\b${x.term.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(t));

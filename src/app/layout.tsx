@@ -7,7 +7,7 @@ import "./globals.css";
 const archivo = Archivo({ subsets: ["latin"], axes: ["wdth"], variable: "--font-archivo", display: "swap" });
 
 export const metadata: Metadata = {
-  title: { default: "Bargent — your agent buys and sells for you", template: "%s · Bargent" },
+  title: { default: "Concordly — your agent buys and sells for you", template: "%s · Concordly" },
   description: "A marketplace where personal commerce agents find, negotiate and complete deals on physical goods — inside the limits you set.",
   icons: { icon: "/icon.svg" },
 };

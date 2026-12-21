@@ -95,11 +95,11 @@ export function AddressSettings({ addresses, defaultName }: { addresses: Addr[];
 
 /* ---------------- AI providers ---------------- */
 type Conn = { id: string; provider: string; label: string; model: string | null; credential_hint: string | null; status: string; is_default: boolean; fallback_authorized: boolean; last_error: string | null };
-const PROVIDERS = { anthropic: { name: "Anthropic", model: "claude-opus-5-6" }, openai: { name: "OpenAI", model: "" }, gemini: { name: "Google Gemini", model: "" }, openai_compatible: { name: "OpenAI-compatible", model: "" } } as const;
+const PROVIDERS = { anthropic: { name: "Anthropic", model: "claude-haiku-5-5" }, openai: { name: "OpenAI", model: "" }, gemini: { name: "Google Gemini", model: "" }, openai_compatible: { name: "OpenAI-compatible", model: "" } } as const;
 export function AiSettings({ conns, usage, platformAi }: { conns: Conn[]; usage: Record<string, number>; platformAi: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [c, setC] = useState({ provider: "anthropic" as keyof typeof PROVIDERS, label: "", model: "claude-opus-5-6", baseUrl: "", apiKey: "" });
+  const [c, setC] = useState({ provider: "anthropic" as keyof typeof PROVIDERS, label: "", model: "claude-haiku-5-5", baseUrl: "", apiKey: "" });
   const [busy, setBusy] = useState(false);
   async function add(e: React.FormEvent) {
     e.preventDefault(); setBusy(true);
@@ -110,7 +110,7 @@ export function AiSettings({ conns, usage, platformAi }: { conns: Conn[]; usage:
   async function remove(id: string) { await api(`/api/ai/connections/${id}`, { method: "DELETE" }); toast.success("Disconnected"); router.refresh(); }
   return (
     <div className="space-y-5">
-      <p className="max-w-[64ch] text-[14px] text-muted">Your agent uses {platformAi ? "Bargent's model" : "built-in rules"} by default. Connect your own provider to use your preferred model and pay for it directly. Keys are encrypted and never shown again.</p>
+      <p className="max-w-[64ch] text-[14px] text-muted">Your agent uses {platformAi ? "Concordly's model" : "built-in rules"} by default. Connect your own provider to use your preferred model and pay for it directly. Keys are encrypted and never shown again.</p>
       {conns.map((x) => (
         <div key={x.id} className="flex flex-wrap items-center gap-4 rounded-[14px] border border-line p-4">
           <div className="min-w-0 flex-1">
@@ -155,7 +155,7 @@ export function DeveloperSettings({ keys }: { keys: Key[] }) {
   const live = keys.filter((k) => !k.revoked_at);
   return (
     <div className="space-y-5">
-      <p className="max-w-[64ch] text-[14px] text-muted">Let an agent you run elsewhere use Bargent through the REST API or MCP. Keys can never raise spending limits, approve purchases or change your settings. <a href="/developers" className="font-medium text-ink underline">Read the docs</a></p>
+      <p className="max-w-[64ch] text-[14px] text-muted">Let an agent you run elsewhere use Concordly through the REST API or MCP. Keys can never raise spending limits, approve purchases or change your settings. <a href="/developers" className="font-medium text-ink underline">Read the docs</a></p>
       {secret && (
         <div className="rounded-[16px] bg-ink p-5 text-white">
           <p className="text-[13px] text-white/60">Copy your key now. You won&apos;t see it again.</p>

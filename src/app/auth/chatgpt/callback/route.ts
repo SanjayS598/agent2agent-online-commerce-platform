@@ -6,7 +6,7 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { log } from "@/lib/log";
 
 /**
- * Finishes Sign in with ChatGPT: verifies state/PKCE/nonce, finds or creates the Bargent account,
+ * Finishes Sign in with ChatGPT: verifies state/PKCE/nonce, finds or creates the Concordly account,
  * then mints a normal Supabase session (one-time magic-link token, verified server-side).
  * An existing email account is only linked when ChatGPT says the email is verified.
  */

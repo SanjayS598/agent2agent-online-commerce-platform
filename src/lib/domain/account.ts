@@ -142,7 +142,7 @@ const EXPORT_TABLES: [string, string][] = [
 ];
 
 export async function exportAccount(userId: string) {
-  const out: Record<string, unknown> = { exported_at: new Date().toISOString(), format: "bargent-export-v1" };
+  const out: Record<string, unknown> = { exported_at: new Date().toISOString(), format: "concordly-export-v1" };
   for (const [t, col] of EXPORT_TABLES) out[t] = (await db().from(t).select("*").eq(col, userId).limit(5000)).data ?? [];
   out.negotiations = (await db().from("negotiations").select("*").or(`buyer_user_id.eq.${userId},seller_user_id.eq.${userId}`)).data ?? [];
   out.transactions = (await db().from("transactions").select("*").or(`buyer_user_id.eq.${userId},seller_user_id.eq.${userId}`)).data ?? [];
