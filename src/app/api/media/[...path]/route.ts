@@ -12,6 +12,11 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ path: stri
   const user = await getSessionUser();
   let allowed = !!user && path.startsWith(`${user.id}/`);
   if (!allowed) {
+    // Profile photos are public, like on any marketplace.
+    const { data: prof } = await db().from("profiles").select("id").eq("avatar_path", path).is("deleted_at", null).limit(1).maybeSingle();
+    allowed = !!prof;
+  }
+  if (!allowed) {
     const { data: media } = await db().from("inventory_media").select("item_id").eq("storage_path", path).limit(1).maybeSingle();
     if (media) {
       const { data: l } = await db().from("listings").select("id").eq("item_id", media.item_id).in("status", ["active", "reserved", "sold"]).limit(1);

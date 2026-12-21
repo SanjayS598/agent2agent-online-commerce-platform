@@ -6,7 +6,7 @@ import { db } from "@/lib/supabase/admin";
 import { sha256 } from "@/lib/security/crypto";
 
 export type Role = "user" | "support" | "admin";
-export interface SessionUser { id: string; email: string | null; role: Role; displayName: string; onboarded: boolean; suspended: boolean }
+export interface SessionUser { id: string; email: string | null; role: Role; displayName: string; onboarded: boolean; suspended: boolean; avatarUrl: string | null }
 
 /**
  * Verified session user. getClaims() checks the access token's ES256 signature and expiry against the
@@ -18,9 +18,9 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   const { data, error } = await sb.auth.getClaims();
   const sub = data?.claims?.sub;
   if (error || !sub) return null;
-  const { data: p } = await db().from("profiles").select("role, display_name, onboarding_completed_at, suspended_at").eq("id", sub).maybeSingle();
+  const { data: p } = await db().from("profiles").select("role, display_name, onboarding_completed_at, suspended_at, avatar_path").eq("id", sub).maybeSingle();
   if (!p) return null;
-  return { id: sub, email: (data.claims.email as string | undefined) ?? null, role: p.role as Role, displayName: p.display_name ?? "", onboarded: !!p.onboarding_completed_at, suspended: !!p.suspended_at };
+  return { id: sub, email: (data.claims.email as string | undefined) ?? null, role: p.role as Role, displayName: p.display_name ?? "", onboarded: !!p.onboarding_completed_at, suspended: !!p.suspended_at, avatarUrl: p.avatar_path ? `/api/media/${p.avatar_path}` : null };
 });
 
 /** For server components / pages. */

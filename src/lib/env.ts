@@ -18,6 +18,8 @@ export const serverEnv = {
   get encryptionKey() { return req("APP_ENCRYPTION_KEY"); },
   get cronSecret() { return req("INTERNAL_CRON_SECRET"); },
   get anthropicKey() { return opt("ANTHROPIC_API_KEY"); },
+  /** Lets people connect models on private networks (Ollama, LM Studio). Off by default: it widens SSRF reach. */
+  get aiAllowLocalEndpoints() { return opt("AI_ALLOW_LOCAL_ENDPOINTS") === "1"; },
   get stripeSecretKey() { return opt("STRIPE_SECRET_KEY"); },
   get stripeWebhookSecret() { return opt("STRIPE_WEBHOOK_SECRET"); },
   get easypostKey() { return opt("EASYPOST_API_KEY"); },

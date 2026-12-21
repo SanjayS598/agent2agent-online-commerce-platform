@@ -17,8 +17,8 @@ const { createListing, createBuyMission } = await import("../src/lib/domain/miss
 const { processBatch } = await import("../src/lib/worker/run");
 const { decideApproval } = await import("../src/lib/domain/transactions");
 
-const DEMO_EMAIL = process.env.DEMO_EMAIL ?? "demo@exchange.local";
-const DEMO_PASSWORD = process.env.DEMO_PASSWORD ?? "exchange-demo-2026";
+// The busiest sample seller. Like every seeded person it has a random password: nobody signs in as it.
+const DEMO_EMAIL = "demo@exchange.local";
 
 async function drain(label: string, maxMs = 120_000) {
   const t0 = Date.now();
@@ -66,7 +66,7 @@ await db().from("market_observations").insert(obs);
 // ── people ─────────────────────────────────────────────────────────────────
 interface Person { email: string; name: string; city: string; region: string; zip: string; lat: number; lng: number; street: string; autonomous?: boolean; demo?: boolean }
 const PEOPLE: Person[] = [
-  { email: DEMO_EMAIL, name: "Sanjay Shankar", city: "Brooklyn", region: "NY", zip: "11215", lat: 40.6681, lng: -73.9806, street: "418 7th Ave", demo: true },
+  { email: DEMO_EMAIL, name: "Alex Morgan", city: "Brooklyn", region: "NY", zip: "11215", lat: 40.6681, lng: -73.9806, street: "418 7th Ave", demo: true },
   { email: "maya.chen@seed.exchange.local", name: "Maya Chen", city: "Brooklyn", region: "NY", zip: "11211", lat: 40.7128, lng: -73.9573, street: "88 N 6th St", autonomous: true },
   { email: "jordan.rivera@seed.exchange.local", name: "Jordan Rivera", city: "Jersey City", region: "NJ", zip: "07302", lat: 40.7196, lng: -74.0431, street: "250 Washington St", autonomous: true },
   { email: "priya.patel@seed.exchange.local", name: "Priya Patel", city: "Austin", region: "TX", zip: "78704", lat: 30.2457, lng: -97.7682, street: "1600 S Congress Ave", autonomous: true },
@@ -84,7 +84,7 @@ console.log("→ users, agents, wallets, addresses");
 for (const p of PEOPLE) {
   let u = existingUsers.users.find((x) => x.email === p.email);
   if (!u) {
-    const r = await db().auth.admin.createUser({ email: p.email, password: p.demo ? DEMO_PASSWORD : crypto.randomUUID(), email_confirm: true, user_metadata: { full_name: p.name, seeded: true } });
+    const r = await db().auth.admin.createUser({ email: p.email, password: crypto.randomUUID(), email_confirm: true, user_metadata: { full_name: p.name, seeded: true } });
     if (r.error) throw r.error;
     u = r.data.user;
   } else {
@@ -96,7 +96,7 @@ for (const p of PEOPLE) {
   }
   ids[p.email] = u!.id;
   const id = u!.id;
-  await db().from("profiles").update({ display_name: p.name, city: p.city, region: p.region, postal_code: p.zip, lat: p.lat, lng: p.lng, onboarding_step: 6, onboarding_completed_at: new Date().toISOString(), is_seeded: true, role: p.demo ? "admin" : "user" }).eq("id", id);
+  await db().from("profiles").update({ display_name: p.name, city: p.city, region: p.region, postal_code: p.zip, lat: p.lat, lng: p.lng, onboarding_step: 6, onboarding_completed_at: new Date().toISOString(), is_seeded: true, role: "user" }).eq("id", id);
   await db().from("agents").update({ autonomy_mode: p.autonomous ? "autonomous" : "negotiate", is_seeded: true, reputation_score: p.demo ? 4.9 : Number(rand(4.4, 5).toFixed(2)), completed_transactions: Math.floor(rand(3, 40)) }).eq("user_id", id);
   await addAddresses(id, p);
   await seedPersonRest(id, p);
@@ -232,5 +232,4 @@ await drain("post-approval", 60_000);
 
 const counts = await Promise.all(["listings", "negotiations", "transactions", "missions", "approvals", "agent_events"].map(async (t) => `${t}=${(await db().from(t).select("id", { count: "exact", head: true })).count}`));
 console.log("✓ seed complete:", counts.join(" "));
-console.log(`  Demo login: ${DEMO_EMAIL} / ${DEMO_PASSWORD} (admin)`);
 process.exit(0);

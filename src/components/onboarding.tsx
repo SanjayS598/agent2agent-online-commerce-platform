@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import { Check, CreditCard, Eye, Handshake, Repeat, ShoppingBag, Sparkles, Tag, Zap } from "lucide-react";
@@ -50,26 +50,31 @@ export function Onboarding({ start, name, categories, products }: { start: numbe
   // 5
   const [local, setLocal] = useState<"either" | "local" | "shipped">("either"); const [radius, setRadius] = useState(15); const [line1, setLine1] = useState("");
 
+  // One save at a time: a second click (or a stray submit) while a step is saving is ignored,
+  // so the step can never advance twice.
+  const saving = useRef(false);
   async function next(body?: Record<string, unknown>, extra?: () => Promise<void>) {
-    setBusy(true);
+    if (saving.current) return;
+    saving.current = true; setBusy(true);
+    const current = step;
     try {
       if (extra) await extra();
-      if (body) await api("/api/onboarding", { body: { step, ...body } });
-      if (step === LAST) { router.push("/home?tour=1"); router.refresh(); return; }
-      setDir(1); setStep((s) => s + 1);
-    } catch { /* toast shown */ } finally { setBusy(false); }
+      if (body) await api("/api/onboarding", { body: { step: current, ...body } });
+      if (current >= LAST) { router.push("/home?tour=1"); router.refresh(); return; }
+      setDir(1); setStep(Math.min(LAST, current + 1));
+    } catch { /* toast shown */ } finally { saving.current = false; setBusy(false); }
   }
   const back = () => { setDir(-1); setStep((s) => Math.max(1, s - 1)); };
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-[620px] flex-col px-5 py-8">
-      <div className="flex items-center justify-between"><Wordmark /><span className="num text-[13px] text-muted">{step} of {LAST}</span></div>
+      <div className="flex items-center justify-between"><Wordmark /><span className="num text-[13px] text-muted">{Math.min(step, LAST)} of {LAST}</span></div>
       <div className="mt-6 flex gap-1.5">{STEPS.map((s, i) => <div key={s} className="h-1 flex-1 overflow-hidden rounded-full bg-line"><motion.div className="h-full bg-ink" initial={false} animate={{ width: i < step ? "100%" : "0%" }} transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }} /></div>)}</div>
       <div className="relative mt-12 flex-1">
         <AnimatePresence mode="wait" custom={dir}>
           <motion.div key={step} custom={dir} initial={{ opacity: 0, x: dir * 24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: dir * -24 }} transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}>
             {step === 1 && (
-              <form onSubmit={(e) => { e.preventDefault(); next({ displayName, city, region, postalCode: zip }); }} className="space-y-5">
+              <form onKeyDown={noEnterSubmit} onSubmit={(e) => { e.preventDefault(); next({ displayName, city, region, postalCode: zip }); }} className="space-y-5">
                 <H title="Let's set up your agent" body="It buys, sells and trades for you. First, where are you? This is how it finds local deals. Your exact address stays private." />
                 <Field label="Your name"><Input value={displayName} onChange={(e) => setDisplayName(e.target.value)} required autoComplete="name" /></Field>
                 <div className="grid grid-cols-[1fr_90px_110px] gap-3">
@@ -81,7 +86,7 @@ export function Onboarding({ start, name, categories, products }: { start: numbe
               </form>
             )}
             {step === 2 && (
-              <form onSubmit={(e) => { e.preventDefault(); next({ goals, priceBand: band }); }} className="space-y-6">
+              <form onKeyDown={noEnterSubmit} onSubmit={(e) => { e.preventDefault(); next({ goals, priceBand: band }); }} className="space-y-6">
                 <H title="What do you want to do?" body="Pick all that fit. Your agent focuses on these first." />
                 <div className="grid gap-2 sm:grid-cols-2">{GOALS.map(([v, Icon, t, b]) => { const on = goals.includes(v); return (
                   <button type="button" key={v} aria-pressed={on} onClick={() => setGoals((g) => on ? g.filter((x) => x !== v) : [...g, v])} className={cn("flex items-start gap-3 rounded-[14px] border px-4 py-3.5 text-left transition-colors", on ? "border-ink ring-1 ring-ink" : "border-line hover:border-line-2")}>
@@ -91,7 +96,7 @@ export function Onboarding({ start, name, categories, products }: { start: numbe
               </form>
             )}
             {step === 3 && (
-              <form onSubmit={(e) => { e.preventDefault(); next({ categories: cats, brands: [...new Set([...pickedBrands, ...brands.split(",").map((b) => b.trim()).filter(Boolean)])], interests: interests || undefined }); }} className="space-y-6">
+              <form onKeyDown={noEnterSubmit} onSubmit={(e) => { e.preventDefault(); next({ categories: cats, brands: [...new Set([...pickedBrands, ...brands.split(",").map((b) => b.trim()).filter(Boolean)])], interests: interests || undefined }); }} className="space-y-6">
                 <H title="What are you into?" body="Pick a few categories. Your agent also learns from everything you look at." />
                 <div className="flex flex-wrap gap-2">{categories.map((c) => <Chip key={c.slug} on={cats.includes(c.slug)} onClick={() => setCats((x) => x.includes(c.slug) ? x.filter((y) => y !== c.slug) : [...x, c.slug])}>{c.name}</Chip>)}</div>
                 {brandSuggestions.length > 0 && <Field label="Brands you like"><div className="flex flex-wrap gap-2">{brandSuggestions.map((b) => <Chip key={b} small on={pickedBrands.includes(b)} onClick={() => setPickedBrands((x) => x.includes(b) ? x.filter((y) => y !== b) : [...x, b])}>{b}</Chip>)}</div></Field>}
@@ -101,7 +106,7 @@ export function Onboarding({ start, name, categories, products }: { start: numbe
               </form>
             )}
             {step === 4 && (
-              <form onSubmit={(e) => { e.preventDefault(); next({ likedProducts: liked }); }} className="space-y-6">
+              <form onKeyDown={noEnterSubmit} onSubmit={(e) => { e.preventDefault(); next({ likedProducts: liked }); }} className="space-y-6">
                 <H title="Tap anything you'd want" body="This teaches your agent your taste. Pick as many as you like, or skip." />
                 <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">{tasteProducts.map((p) => { const on = liked.includes(p.key); return (
                   <button type="button" key={p.key} aria-pressed={on} onClick={() => setLiked((x) => on ? x.filter((y) => y !== p.key) : [...x, p.key])} className="group text-left">
@@ -115,7 +120,7 @@ export function Onboarding({ start, name, categories, products }: { start: numbe
               </form>
             )}
             {step === 5 && (
-              <form onSubmit={(e) => { e.preventDefault(); next({ autonomy, maxPerTransactionCents: perTx ?? 0, monthlyLimitCents: monthly ?? 0, autoPurchase: autoBuy, autoSale: autoSell, negotiationStyle: style }); }} className="space-y-6">
+              <form onKeyDown={noEnterSubmit} onSubmit={(e) => { e.preventDefault(); next({ autonomy, maxPerTransactionCents: perTx ?? 0, monthlyLimitCents: monthly ?? 0, autoPurchase: autoBuy, autoSale: autoSell, negotiationStyle: style }); }} className="space-y-6">
                 <H title="How much should it do on its own?" body="Start careful. You can raise this later, and every increase asks for your password." />
                 <div className="grid gap-2" role="radiogroup">{([["scout", Eye, "Scout", "Finds deals and tells you. Never negotiates."], ["negotiate", Handshake, "Negotiate", "Bargains for you, asks before any deal. Recommended."], ["autonomous", Zap, "Autonomous", "Closes deals inside your limits without asking."]] as const).map(([v, Icon, t, b]) => (
                   <button type="button" role="radio" aria-checked={autonomy === v} key={v} onClick={() => setAutonomy(v)} className={cn("flex items-center gap-4 rounded-[14px] border px-4 py-3.5 text-left transition-colors", autonomy === v ? "border-ink ring-1 ring-ink" : "border-line hover:border-line-2")}>
@@ -135,7 +140,7 @@ export function Onboarding({ start, name, categories, products }: { start: numbe
               </div>
             )}
             {step === 7 && (
-              <form onSubmit={(e) => { e.preventDefault(); next({ localPreference: local, pickupRadiusMiles: radius, carriers: [] }, line1 ? async () => { await api("/api/addresses", { body: { kind: "shipping", label: "Home", name: displayName || name, line1, city: city || "City", region, postalCode: zip || "94103", isDefault: true } }); } : undefined); }} className="space-y-5">
+              <form onKeyDown={noEnterSubmit} onSubmit={(e) => { e.preventDefault(); next({ localPreference: local, pickupRadiusMiles: radius, carriers: [] }, line1 ? async () => { await api("/api/addresses", { body: { kind: "shipping", label: "Home", name: displayName || name, line1, city: city || "City", region, postalCode: zip || "94103", isDefault: true } }); } : undefined); }} className="space-y-5">
                 <H title="How do you like to get things?" body="Pickup is faster and free. Shipping reaches more sellers. Your agent weighs both." />
                 <Field label="Prefer"><Segmented value={local} onChange={setLocal} options={[{ value: "either", label: "Either" }, { value: "local", label: "Local pickup" }, { value: "shipped", label: "Shipping" }]} /></Field>
                 <Field label={`Pickup within ${radius} miles`}><input type="range" min={1} max={100} value={radius} onChange={(e) => setRadius(Number(e.target.value))} className="w-full accent-ink" /></Field>
@@ -162,6 +167,10 @@ export function Onboarding({ start, name, categories, products }: { start: numbe
       </div>
     </div>
   );
+}
+function noEnterSubmit(e: React.KeyboardEvent<HTMLFormElement>) {
+  const t = e.target as HTMLElement;
+  if (e.key === "Enter" && t.tagName === "INPUT") e.preventDefault();
 }
 function H({ title, body }: { title: string; body: string }) { return <div className="mb-2"><h1 className="display text-[34px] sm:text-[42px]">{title}</h1><p className="mt-3 text-[15.5px] leading-relaxed text-ink-2">{body}</p></div>; }
 function Nav({ busy, back, onNext, label = "Continue", disabled }: { busy: boolean; back?: () => void; onNext?: () => void; label?: string; disabled?: boolean }) {

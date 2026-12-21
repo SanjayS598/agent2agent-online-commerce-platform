@@ -25,11 +25,11 @@ Everything runs in **sandbox mode** by default. Payments and shipping are simula
 cp .env.example .env.local      # fill in Supabase keys and the two app secrets
 npm install
 npm run db:migrate               # applies supabase/migrations via the Management API
-npm run db:seed                  # demo people, listings, live negotiations
+npm run db:seed                  # sample people, listings, live negotiations
 npm run dev                      # http://localhost:3000, worker runs embedded
 ```
 
-Sign in with **demo@exchange.local / exchange-demo-2026**, or use "Try the demo account" on the landing page. The demo account is an admin, so `/admin` works too.
+Create an account at `/signup`. Sample sellers from the seed have random passwords and can't sign in. To make yourself an admin, set `role = 'admin'` on your row in `profiles` (an existing admin can also do it from Admin, Users).
 
 Production uses two processes: `npm start` with `EMBEDDED_WORKER=false`, and `npm run worker`. `docker compose --env-file .env.local up -d --build` runs both, with the app on http://localhost:3100 (set `EXCHANGE_PORT` to change it). Secrets are read from `.env.local` at runtime and never copied into the images. If you can only run the web process, call `POST /api/internal/tick` on a schedule with `Authorization: Bearer $INTERNAL_CRON_SECRET`.
 

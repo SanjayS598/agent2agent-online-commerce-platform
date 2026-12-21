@@ -7,6 +7,7 @@ export const PATCH = route({ body: z.object({ makeDefault: z.boolean().optional(
   const { data } = await db().from("ai_provider_connections").select("id").eq("id", params.id).eq("user_id", userId).maybeSingle();
   if (!data) throw notFound("Connection");
   if (body.makeDefault) await setDefaultAi(userId, params.id);
+  if (body.makeDefault === false) await db().from("ai_provider_connections").update({ is_default: false }).eq("id", params.id);
   const p: Record<string, unknown> = {};
   if (body.fallbackAuthorized !== undefined) p.fallback_authorized = body.fallbackAuthorized;
   if (body.monthlyTokenBudget !== undefined) p.monthly_token_budget = body.monthlyTokenBudget;

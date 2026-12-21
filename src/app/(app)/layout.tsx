@@ -19,7 +19,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <div className="min-h-dvh lg:pl-[248px]">
       <Sidebar counts={counts} isStaff={isStaff} agent={{ name: agent.name, handle: agent.handle, status: agent.status, mode: agent.autonomy_mode }} />
       <div className="flex min-h-dvh flex-col">
-        <Topbar unread={unread.count ?? 0} agentStatus={agent.status} userName={user.displayName} />
+        <Topbar unread={unread.count ?? 0} agentStatus={agent.status} userName={user.displayName} avatarUrl={user.avatarUrl} />
         <main className="mx-auto w-full max-w-[1180px] flex-1 px-4 pb-36 pt-6 sm:px-8 lg:pb-24">{children}</main>
       </div>
       <MobileNav counts={counts} />

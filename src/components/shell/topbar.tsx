@@ -9,13 +9,13 @@ import { AnimatePresence, motion } from "motion/react";
 import { Compass, Bell, LogOut, OctagonX, Play, Search, Settings, Code2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, timeAgo } from "@/lib/client/api";
-import { Button, Dialog } from "@/components/ui";
+import { Button, Dialog, UserAvatar } from "@/components/ui";
 import { Wordmark } from "@/components/wordmark";
 import { cn } from "@/lib/cn";
 
 type Notif = { id: string; priority: "action" | "important" | "info"; title: string; body: string; link: string | null; read_at: string | null; created_at: string };
 
-export function Topbar({ unread, agentStatus, userName }: { unread: number; agentStatus: string; userName: string }) {
+export function Topbar({ unread, agentStatus, userName, avatarUrl }: { unread: number; agentStatus: string; userName: string; avatarUrl: string | null }) {
   const router = useRouter();
   const [q, setQ] = useState("");
   const [stopOpen, setStopOpen] = useState(false);
@@ -48,10 +48,11 @@ export function Topbar({ unread, agentStatus, userName }: { unread: number; agen
           )}
           <Notifications unread={unread} />
           <Dropdown.Root>
-            <Dropdown.Trigger className="grid size-9 place-items-center rounded-full bg-ink text-[13px] font-semibold text-white" aria-label="Account menu">{(userName || "?").slice(0, 1).toUpperCase()}</Dropdown.Trigger>
+            <Dropdown.Trigger className="rounded-full outline-none ring-offset-2 focus-visible:ring-2 focus-visible:ring-ink" aria-label="Account menu"><UserAvatar name={userName} src={avatarUrl} size={36} /></Dropdown.Trigger>
             <Dropdown.Portal>
               <Dropdown.Content align="end" sideOffset={8} className="z-50 min-w-[200px] rounded-[14px] border border-line bg-paper p-1.5 shadow-[0_16px_48px_-12px_rgba(0,0,0,.2)]">
-                <div className="px-2.5 py-2 text-[13px] font-semibold">{userName}</div>
+                <Dropdown.Item asChild><Link href="/profile" className="flex items-center gap-2.5 rounded-[9px] px-2.5 py-2 outline-none data-[highlighted]:bg-surface"><UserAvatar name={userName} src={avatarUrl} size={32} /><span className="min-w-0"><span className="block truncate text-[13.5px] font-semibold">{userName}</span><span className="block text-[12px] text-muted">View your profile</span></span></Link></Dropdown.Item>
+                <Dropdown.Separator className="my-1 h-px bg-line" />
                 {[{ href: "/settings", icon: Settings, label: "Settings" }, { href: "/home?tour=1", icon: Compass, label: "Take the tour" }, { href: "/developers", icon: Code2, label: "Developers" }].map((i) => (
                   <Dropdown.Item key={i.href} asChild><Link href={i.href} className="flex items-center gap-2.5 rounded-[9px] px-2.5 py-2 text-[13.5px] outline-none data-[highlighted]:bg-surface"><i.icon className="size-4 text-muted" />{i.label}</Link></Dropdown.Item>
                 ))}

@@ -7,6 +7,7 @@ import { api, ApiError, usd } from "@/lib/client/api";
 import { Button, Chip, Dialog, Field, Input, MoneyInput, Segmented, Select, Switch } from "@/components/ui";
 import { useStepUp } from "./step-up";
 import { US_STATES } from "@/lib/geo";
+import { cn } from "@/lib/cn";
 
 /* ---------------- Notifications & delivery ---------------- */
 type Notif = { email_digest: "off" | "daily" | "weekly"; push: boolean; quiet_hours: { enabled: boolean; start: string; end: string }; immediate: ("action" | "important" | "info")[] };
@@ -94,41 +95,97 @@ export function AddressSettings({ addresses, defaultName }: { addresses: Addr[];
 }
 
 /* ---------------- AI providers ---------------- */
-type Conn = { id: string; provider: string; label: string; model: string | null; credential_hint: string | null; status: string; is_default: boolean; fallback_authorized: boolean; last_error: string | null };
-const PROVIDERS = { anthropic: { name: "Anthropic", model: "claude-haiku-5-5" }, openai: { name: "OpenAI", model: "" }, gemini: { name: "Google Gemini", model: "" }, openai_compatible: { name: "OpenAI-compatible", model: "" } } as const;
-export function AiSettings({ conns, usage, platformAi }: { conns: Conn[]; usage: Record<string, number>; platformAi: boolean }) {
+type Conn = { id: string; provider: string; label: string; model: string | null; base_url?: string | null; credential_hint: string | null; status: string; is_default: boolean; fallback_authorized: boolean; last_error: string | null };
+type Wire = "anthropic" | "openai" | "gemini" | "openai_compatible";
+type Preset = { id: string; name: string; wire: Wire; base?: string; keyUrl?: string; model?: string; suggest?: string[]; note: string; keyless?: boolean; customBase?: boolean; local?: boolean };
+/** Any model behind one of four wire formats. Most hosts speak the OpenAI format. */
+const PRESETS: Preset[] = [
+  { id: "anthropic", name: "Anthropic", wire: "anthropic", keyUrl: "https://platform.claude.com/settings/keys", model: "claude-haiku-5-5", note: "Claude models" },
+  { id: "openai", name: "OpenAI", wire: "openai", keyUrl: "https://platform.openai.com/api-keys", model: "gpt-5-mini", note: "GPT models" },
+  { id: "gemini", name: "Google Gemini", wire: "gemini", keyUrl: "https://aistudio.google.com/apikey", model: "gemini-2.5-flash", note: "Gemini models" },
+  { id: "openrouter", name: "OpenRouter", wire: "openai_compatible", base: "https://openrouter.ai/api/v1", keyUrl: "https://openrouter.ai/keys", suggest: ["openai/gpt-5-mini", "google/gemini-2.5-flash", "anthropic/claude-haiku-5.5"], note: "Many models, one key" },
+  { id: "groq", name: "Groq", wire: "openai_compatible", base: "https://api.groq.com/openai/v1", keyUrl: "https://console.groq.com/keys", suggest: ["llama-3.3-70b-versatile", "openai/gpt-oss-120b"], note: "Fast open models" },
+  { id: "mistral", name: "Mistral", wire: "openai_compatible", base: "https://api.mistral.ai/v1", keyUrl: "https://console.mistral.ai/api-keys", suggest: ["mistral-small-latest", "mistral-medium-latest"], note: "Mistral models" },
+  { id: "deepseek", name: "DeepSeek", wire: "openai_compatible", base: "https://api.deepseek.com/v1", keyUrl: "https://platform.deepseek.com/api_keys", suggest: ["deepseek-chat"], note: "DeepSeek models" },
+  { id: "xai", name: "xAI", wire: "openai_compatible", base: "https://api.x.ai/v1", keyUrl: "https://console.x.ai", suggest: ["grok-3-mini", "grok-4-fast"], note: "Grok models" },
+  { id: "together", name: "Together AI", wire: "openai_compatible", base: "https://api.together.xyz/v1", keyUrl: "https://api.together.ai/settings/api-keys", suggest: ["meta-llama/Llama-3.3-70B-Instruct-Turbo"], note: "Open models" },
+  { id: "local", name: "On this computer", wire: "openai_compatible", base: "http://host.docker.internal:11434/v1", keyless: true, customBase: true, local: true, note: "Ollama or LM Studio" },
+  { id: "custom", name: "Other", wire: "openai_compatible", customBase: true, note: "Any OpenAI-compatible API" },
+];
+const WIRE_NAME: Record<string, string> = { anthropic: "Anthropic", openai: "OpenAI", gemini: "Google Gemini", openai_compatible: "OpenAI-compatible" };
+const host = (u?: string | null) => { try { return u ? new URL(u).host : ""; } catch { return ""; } };
+
+export function AiSettings({ conns, usage, platformAi, localAllowed }: { conns: Conn[]; usage: Record<string, number>; platformAi: boolean; localAllowed: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [c, setC] = useState({ provider: "anthropic" as keyof typeof PROVIDERS, label: "", model: "claude-haiku-5-5", baseUrl: "", apiKey: "" });
+  const presets = PRESETS.filter((p) => !p.local || localAllowed);
+  const [preset, setPreset] = useState<Preset>(PRESETS[0]);
+  const [apiKey, setApiKey] = useState(""); const [baseUrl, setBaseUrl] = useState(""); const [model, setModel] = useState(PRESETS[0].model ?? "");
+  const [models, setModels] = useState<string[] | null>(null); const [loadingModels, setLoadingModels] = useState(false);
   const [busy, setBusy] = useState(false);
+  const pick = (p: Preset) => { setPreset(p); setBaseUrl(p.base ?? ""); setModel(p.model ?? ""); setModels(null); };
+  const payload = () => ({ provider: preset.wire, apiKey, baseUrl: preset.wire === "openai_compatible" ? baseUrl || preset.base || null : null });
+  async function loadModels() {
+    setLoadingModels(true);
+    try { const r = await api<{ models: string[] }>("/api/ai/models", { body: payload() }); setModels(r.models); if (!r.models.length) toast("No models listed. Type the model ID instead."); else if (!model || !r.models.includes(model)) setModel([...(preset.suggest ?? []), preset.model ?? ""].find((m) => m && r.models.includes(m)) ?? ""); }
+    finally { setLoadingModels(false); }
+  }
   async function add(e: React.FormEvent) {
     e.preventDefault(); setBusy(true);
-    try { await api("/api/ai/connections", { body: { provider: c.provider, label: c.label || PROVIDERS[c.provider].name, model: c.model || null, baseUrl: c.baseUrl || null, apiKey: c.apiKey, makeDefault: true } }); toast.success("Connected. Your agent uses it from now on."); setOpen(false); setC({ ...c, apiKey: "" }); router.refresh(); }
-    finally { setBusy(false); }
+    try {
+      const r = await api<{ model: string }>("/api/ai/connections", { body: { ...payload(), label: preset.name, model: model.trim() || null, makeDefault: true } });
+      toast.success(`Connected. Your agent now uses ${r.model}.`); setOpen(false); setApiKey(""); router.refresh();
+    } catch { /* the error toast is already shown */ } finally { setBusy(false); }
   }
   async function patch(id: string, body: Record<string, unknown>) { await api(`/api/ai/connections/${id}`, { method: "PATCH", body }); router.refresh(); }
   async function remove(id: string) { await api(`/api/ai/connections/${id}`, { method: "DELETE" }); toast.success("Disconnected"); router.refresh(); }
+  const needsKey = !preset.keyless;
   return (
     <div className="space-y-5">
-      <p className="max-w-[64ch] text-[14px] text-muted">Your agent uses {platformAi ? "Amidly's model" : "built-in rules"} by default. Connect your own provider to use your preferred model and pay for it directly. Keys are encrypted and never shown again.</p>
-      {conns.map((x) => (
+      <p className="max-w-[64ch] text-[14px] text-muted">Your agent thinks with the option marked In use. Connect any model you like and pay the provider directly. Keys are encrypted and never shown again.</p>
+      {conns.map((x) => x.provider === "platform" ? (
         <div key={x.id} className="flex flex-wrap items-center gap-4 rounded-[14px] border border-line p-4">
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2"><p className="text-[15px] font-semibold">{x.label}</p>{x.is_default && <Chip tone="ink" className="h-5 text-[11px]">In use</Chip>}{x.status !== "active" && <Chip tone="warn" className="h-5 text-[11px]">{x.status}</Chip>}</div>
-            <p className="num text-[13px] text-muted">{PROVIDERS[x.provider as keyof typeof PROVIDERS]?.name}, {x.model ?? "default model"}, key {x.credential_hint}{usage[x.id] ? `, ${usage[x.id].toLocaleString()} tokens this month` : ""}</p>
+            <div className="flex items-center gap-2"><p className="text-[15px] font-semibold">Amidly built-in</p>{(x.is_default || !conns.some((c) => c.is_default)) && <Chip tone="ink" className="h-5 text-[11px]">In use</Chip>}</div>
+            <p className="text-[13px] text-muted">{platformAi ? "Included. No key needed." : "AI is off on this server, so your agent follows its built-in rules."}</p>
+          </div>
+          {!x.is_default && conns.some((c) => c.is_default) && <Button size="sm" variant="secondary" onClick={() => patch(x.id, { makeDefault: true })}>Use this</Button>}
+        </div>
+      ) : (
+        <div key={x.id} className="flex flex-wrap items-center gap-4 rounded-[14px] border border-line p-4">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2"><p className="text-[15px] font-semibold">{x.label}</p>{x.is_default && <Chip tone="ink" className="h-5 text-[11px]">In use</Chip>}{x.status !== "active" && <Chip tone="warn" className="h-5 text-[11px]">{x.status === "error" ? "Needs attention" : x.status}</Chip>}</div>
+            <p className="num truncate text-[13px] text-muted">{x.model ?? "Default model"}{x.provider === "openai_compatible" && x.base_url ? `, ${host(x.base_url)}` : `, ${WIRE_NAME[x.provider] ?? x.provider}`}{x.credential_hint && x.credential_hint !== "none" ? `, key ${x.credential_hint}` : ""}{usage[x.id] ? `, ${usage[x.id].toLocaleString()} tokens this month` : ""}</p>
             {x.last_error && <p className="mt-1 text-[12.5px] text-bad">{x.last_error}</p>}
           </div>
-          {!x.is_default && <Button size="sm" variant="secondary" onClick={() => patch(x.id, { makeDefault: true })}>Use this</Button>}
+          {x.is_default ? <Button size="sm" variant="ghost" onClick={() => patch(x.id, { makeDefault: false })}>Stop using</Button> : <Button size="sm" variant="secondary" onClick={() => patch(x.id, { makeDefault: true })}>Use this</Button>}
           <Button size="sm" variant="ghost" onClick={() => remove(x.id)}>Disconnect</Button>
         </div>
       ))}
-      <Button variant="secondary" onClick={() => setOpen(true)}>Connect a provider</Button>
-      <Dialog open={open} onOpenChange={setOpen} title="Connect an AI provider" description="We check the key with a tiny test request before saving it.">
-        <form onSubmit={add} className="space-y-4">
-          <Field label="Provider"><Select value={c.provider} onChange={(e) => { const p = e.target.value as keyof typeof PROVIDERS; setC({ ...c, provider: p, model: PROVIDERS[p].model }); }}>{Object.entries(PROVIDERS).map(([k, v]) => <option key={k} value={k}>{v.name}</option>)}</Select></Field>
-          <Field label="Model" hint="Leave blank for the provider's default"><Input value={c.model} onChange={(e) => setC({ ...c, model: e.target.value })} className="num" /></Field>
-          {c.provider === "openai_compatible" && <Field label="Base URL"><Input type="url" value={c.baseUrl} onChange={(e) => setC({ ...c, baseUrl: e.target.value })} placeholder="https://…/v1" required /></Field>}
-          <Field label="API key"><Input type="password" value={c.apiKey} onChange={(e) => setC({ ...c, apiKey: e.target.value })} required minLength={8} autoComplete="off" className="num" /></Field>
+      <Button variant="secondary" onClick={() => { pick(PRESETS[0]); setOpen(true); }}>Connect a provider</Button>
+      <Dialog open={open} onOpenChange={setOpen} title="Connect an AI provider" description="Pick where your model runs. We check it with a tiny test request before saving.">
+        <form onSubmit={add} onKeyDown={(e) => { if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") e.preventDefault(); }} className="space-y-4">
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3" role="radiogroup" aria-label="Provider">
+            {presets.map((p) => (
+              <button type="button" role="radio" aria-checked={preset.id === p.id} key={p.id} onClick={() => pick(p)}
+                className={cn("rounded-[12px] border px-3 py-2.5 text-left transition-colors", preset.id === p.id ? "border-ink ring-1 ring-ink" : "border-line hover:border-line-2")}>
+                <span className="block text-[13.5px] font-semibold">{p.name}</span><span className="block truncate text-[12px] text-muted">{p.note}</span>
+              </button>
+            ))}
+          </div>
+          {preset.customBase && <Field label="Base URL" hint={preset.local ? "Ollama's default. LM Studio uses port 1234." : "The address that ends in /v1"}><Input type="url" value={baseUrl} onChange={(e) => { setBaseUrl(e.target.value); setModels(null); }} placeholder="https://api.example.com/v1" required className="num" /></Field>}
+          {needsKey && <Field label="API key" hint={preset.keyUrl ? undefined : "If the endpoint needs one"}>
+            <Input type="password" value={apiKey} onChange={(e) => { setApiKey(e.target.value); setModels(null); }} required={preset.wire !== "openai_compatible" || !preset.customBase} autoComplete="off" className="num" />
+            {preset.keyUrl && <a href={preset.keyUrl} target="_blank" rel="noreferrer" className="mt-1.5 inline-block text-[12.5px] text-bid hover:underline">Get a {preset.name} key</a>}
+          </Field>}
+          <Field label="Model">
+            <div className="flex gap-2">
+              <Input value={model} onChange={(e) => setModel(e.target.value)} list="ai-models" placeholder={preset.wire === "openai_compatible" ? "Load the list or type a model ID" : "Default"} className="num flex-1" required={preset.wire === "openai_compatible"} />
+              <Button type="button" variant="secondary" loading={loadingModels} disabled={needsKey && apiKey.length < 8 && !preset.customBase} onClick={loadModels}>{models ? "Reload" : "Load models"}</Button>
+            </div>
+            <datalist id="ai-models">{(models ?? []).map((m) => <option key={m} value={m} />)}</datalist>
+            {models && models.length > 0 && <p className="mt-1.5 text-[12.5px] text-muted">{models.length} models available. Start typing to filter.</p>}
+          </Field>
           <Button type="submit" className="w-full" loading={busy}>Test and connect</Button>
         </form>
       </Dialog>

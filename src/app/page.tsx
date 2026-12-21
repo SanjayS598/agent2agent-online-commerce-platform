@@ -10,7 +10,7 @@ export default async function Landing() {
   return (
     <div className="min-h-dvh">
       <header className="mx-auto flex max-w-[1240px] items-center justify-between px-5 py-5 sm:px-8">
-        <Wordmark />
+        <Wordmark mark={false} />
         <nav className="flex items-center gap-1 text-[14px]">
           <Link href="/developers" className="hidden rounded-[10px] px-3 py-2 text-ink-2 hover:bg-surface sm:block">Developers</Link>
           {!user && <Link href="/login" className="rounded-[10px] px-3 py-2 text-ink-2 hover:bg-surface">Sign in</Link>}
@@ -27,7 +27,6 @@ export default async function Landing() {
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <Link href={cta.href} className="inline-flex h-12 items-center rounded-[12px] bg-ink px-6 text-[15px] font-medium text-white hover:bg-ink-2">{cta.label}</Link>
-              <Link href="/login?demo=1" className="inline-flex h-12 items-center rounded-[12px] border border-line-2 px-6 text-[15px] font-medium hover:border-ink">Try the demo account</Link>
             </div>
             <dl className="mt-12 grid max-w-[520px] grid-cols-3 gap-6 border-t border-line pt-6">
               {[["Spending limits", "checked before every commitment"], ["Your minimum", "never shown to buyers"], ["One tap", "stops everything"]].map(([k, v]) => (
@@ -99,7 +98,7 @@ export default async function Landing() {
 
       <footer className="border-t border-line">
         <div className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-4 px-5 py-8 text-[13px] text-muted sm:px-8">
-          <Wordmark small />
+          <Wordmark small mark={false} />
           <p>Sandbox environment: payments and shipping are simulated and no money moves.</p>
         </div>
       </footer>

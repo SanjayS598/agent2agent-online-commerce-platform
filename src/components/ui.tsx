@@ -130,16 +130,35 @@ export function EmptyState({ title, body, action, icon }: { title: string; body:
 }
 
 /** Deterministic agent mark: a two-bar spread glyph on a hue derived from the handle. */
+/** An agent's icon: the Amidly mark in the agent's own colours, so every agent is recognisable at a glance. */
 export function AgentMark({ handle, size = 32, className }: { handle: string; size?: number; className?: string }) {
   let h = 0; for (const c of handle) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  const hue = (h % 12) * 30 + 8;
-  const off = 2 + (h >> 5) % 5;
+  const hue = (h % 24) * 15;
+  const hue2 = (hue + 120 + ((h >> 7) % 4) * 20) % 360;
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" className={cn("shrink-0", className)} aria-hidden>
-      <rect width="32" height="32" rx="9" fill={`hsl(${hue} 72% 52%)`} />
-      <rect x={7 + off} y="10" width={14 - off} height="4.5" rx="2.25" fill="white" />
-      <rect x="11" y="17.5" width={14 - off} height="4.5" rx="2.25" fill="white" fillOpacity=".75" />
+    <svg width={size} height={size} viewBox="0 0 32 32" className={cn("shrink-0", className)} aria-hidden fill="none">
+      <circle cx="16" cy="16" r="16" fill={`hsl(${hue} 90% 96%)`} />
+      <g transform="translate(5.6 5.4) scale(.65)">
+        <path d="M6.5 26.5 16 5.5" stroke={`hsl(${hue} 72% 46%)`} strokeWidth="4.6" strokeLinecap="round" />
+        <path d="M25.5 26.5 16 5.5" stroke={`hsl(${hue2} 70% 50%)`} strokeWidth="4.6" strokeLinecap="round" />
+        <circle cx="16" cy="19.6" r="2.9" fill="#111" />
+      </g>
     </svg>
+  );
+}
+
+/** A person's photo, or their initial on a soft colour when they haven't added one. */
+export function UserAvatar({ name, src, size = 36, className }: { name: string; src?: string | null; size?: number; className?: string }) {
+  let h = 0; for (const c of name || "?") h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const hue = (h % 12) * 30 + 8;
+  return src ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={src} alt="" width={size} height={size} className={cn("shrink-0 rounded-full bg-surface object-cover", className)} style={{ width: size, height: size }} />
+  ) : (
+    <span aria-hidden className={cn("grid shrink-0 place-items-center rounded-full font-semibold", className)}
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.4), background: `hsl(${hue} 80% 94%)`, color: `hsl(${hue} 60% 32%)` }}>
+      {(name || "?").trim().slice(0, 1).toUpperCase()}
+    </span>
   );
 }
 

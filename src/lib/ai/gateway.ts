@@ -30,10 +30,13 @@ const ADAPTERS: Record<string, ProviderAdapter> = {
 // USD per million tokens [input, output]
 const PRICES: [RegExp, number, number][] = [
   [/^claude-opus-5/, 4, 20], [/^claude-sonnet-5/, 2, 10], [/^claude-haiku-5/, 0.1, 0.5], [/^claude-fable/, 8, 40],
-  [/^gpt-5-mini/, 0.25, 2], [/^gpt-5/, 1.25, 10], [/^gemini-2\.5-flash/, 0.3, 2.5], [/^gemini-2\.5-pro/, 1.25, 10],
+  [/^claude-3-5-haiku|^claude-haiku-4/, 1, 5], [/^claude-sonnet-4|^claude-3-7/, 3, 15], [/^claude-opus-4/, 5, 25],
+  [/^gpt-5-nano/, 0.05, 0.4], [/^gpt-5-mini/, 0.25, 2], [/^gpt-5/, 1.25, 10], [/^gpt-4\.1-mini/, 0.4, 1.6], [/^gpt-4o-mini/, 0.15, 0.6], [/^gpt-4o/, 2.5, 10],
+  [/^gemini-2\.5-flash-lite/, 0.1, 0.4], [/^gemini-2\.5-flash/, 0.3, 2.5], [/^gemini-2\.5-pro/, 1.25, 10],
 ];
 const costMicros = (model: string, i: number, o: number) => {
-  const p = PRICES.find(([re]) => re.test(model));
+  const id = model.replace(/^[^/]+\//, ""); // OpenRouter-style "vendor/model"
+  const p = PRICES.find(([re]) => re.test(id));
   return p ? Math.round(i * p[1] + o * p[2]) : 0;
 };
 
@@ -54,9 +57,10 @@ async function resolve(userId?: string | null): Promise<Resolved | null> {
   const { data } = await db().from("ai_provider_connections").select("*").eq("user_id", userId).eq("is_default", true).maybeSingle();
   if (!data || data.provider === "platform" || data.status !== "active") return platform();
   const adapter = ADAPTERS[data.provider];
-  if (!adapter || !data.credential_ciphertext) return platform();
+  // Local OpenAI-compatible servers (Ollama) may need no key at all.
+  if (!adapter || (!data.credential_ciphertext && data.provider !== "openai_compatible")) return platform();
   return {
-    adapter, apiKey: decryptSecret(data.credential_ciphertext), model: data.model, baseUrl: data.base_url,
+    adapter, apiKey: data.credential_ciphertext ? decryptSecret(data.credential_ciphertext) : "", model: data.model, baseUrl: data.base_url,
     provider: data.provider, connectionId: data.id, fallbackAuthorized: data.fallback_authorized,
   };
 }

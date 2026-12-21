@@ -110,7 +110,7 @@ export async function saveAiConnection(userId: string, c: { provider: string; la
   if (c.makeDefault) await db().from("ai_provider_connections").update({ is_default: false }).eq("user_id", userId);
   const row = must(await db().from("ai_provider_connections").insert({
     user_id: userId, provider: c.provider, label: c.label, model: c.model ?? null, base_url: c.baseUrl ?? null,
-    credential_ciphertext: encryptSecret(c.apiKey), credential_hint: hint(c.apiKey), status: "active", is_default: c.makeDefault,
+    credential_ciphertext: c.apiKey ? encryptSecret(c.apiKey) : null, credential_hint: c.apiKey ? hint(c.apiKey) : "none", status: "active", is_default: c.makeDefault,
     fallback_authorized: c.fallbackAuthorized, monthly_token_budget: c.monthlyTokenBudget ?? null,
   }).select("id, provider, label, model, credential_hint, status, is_default").single(), "connection");
   await logActivity({ userId, type: "ai.connected", title: `Connected ${c.label}`, detail: c.makeDefault ? "Now your agent's default reasoning provider." : undefined });

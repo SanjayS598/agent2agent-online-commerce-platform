@@ -12,7 +12,7 @@ import { usd } from "@/lib/money";
 import { Gallery } from "@/components/app/gallery";
 import { SendAgent } from "@/components/app/send-agent";
 import { OwnerListingControls } from "@/components/app/owner-listing";
-import { AgentMark, Chip } from "@/components/ui";
+import { AgentMark, Chip, UserAvatar } from "@/components/ui";
 import { NegotiationRow } from "@/components/app/negotiation-row";
 import { negotiationRows } from "@/lib/server/negotiations";
 import { recordSignal } from "@/lib/recs/engine";
@@ -32,11 +32,12 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
   const { data: l } = await db().from("listings").select("*, agents:seller_agent_id(handle, name, reputation_score, completed_transactions)").eq("id", id).maybeSingle();
   const mine = l?.seller_user_id === user.id;
   if (!l || (l.status === "draft" && !mine) || (l.flagged && !mine)) notFound();
-  const [{ data: media }, est, { data: me }, priv] = await Promise.all([
+  const [{ data: media }, est, { data: me }, priv, { data: seller }] = await Promise.all([
     db().from("inventory_media").select("storage_path, url, position").eq("item_id", l.item_id).eq("kind", "image").order("position"),
     estimateValue(l.product_key, l.condition),
     db().from("profiles").select("lat, lng, postal_code").eq("id", user.id).single(),
     mine ? db().from("listing_private").select("min_price_cents, auto_sell").eq("listing_id", l.id).single() : Promise.resolve({ data: null }),
+    db().from("profiles").select("id, display_name, handle, avatar_path, city, region").eq("id", l.seller_user_id).single(),
   ]);
   if (!mine) { void db().from("listings").update({ view_count: (l.view_count ?? 0) + 1 }).eq("id", l.id).then(() => {}); void recordSignal(user.id, "view", { listingId: l.id, productKey: l.product_key, category: l.category, brand: l.brand, priceCents: l.price_cents }); }
   const images = [...(media ?? []).map(mediaUrl).filter(Boolean) as string[]];
@@ -80,6 +81,13 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
             {l.ships && <div className="flex gap-2.5 rounded-[14px] border border-line p-3.5"><Package className="mt-0.5 size-4 shrink-0" /><div><p className="font-medium">Ships</p><p className="num text-muted">{l.shipping_payer === "seller" ? "Free shipping" : ship ? `About ${usd(ship.cents)}` : "Rate at checkout"}</p></div></div>}
           </div>
 
+          {seller && (
+            <Link href={`/profile/${seller.handle ?? seller.id}`} className="group flex items-center gap-3 rounded-[14px] border border-line p-3.5 transition-colors hover:border-line-2">
+              <UserAvatar name={seller.display_name} src={seller.avatar_path ? `/api/media/${seller.avatar_path}` : null} size={40} />
+              <div className="min-w-0 flex-1"><p className="text-[12.5px] text-muted">{mine ? "You're selling this" : "Seller"}</p><p className="truncate text-[14.5px] font-semibold group-hover:underline">{seller.display_name}</p></div>
+              {(seller.city || seller.region) && <p className="text-[13px] text-muted">{[seller.city, seller.region].filter(Boolean).join(", ")}</p>}
+            </Link>
+          )}
           <div className="flex items-center gap-3 rounded-[14px] border border-line p-3.5">
             <AgentMark handle={agent.handle} size={36} />
             <div className="flex-1"><p className="text-[14px] font-semibold">{agent.name}</p><p className="text-[12.5px] text-muted">Represents the seller</p></div>
