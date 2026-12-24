@@ -11,7 +11,7 @@ export function SiteFooter() {
   return (
     <footer className="border-t border-line bg-paper">
       <div className="mx-auto grid w-full max-w-[1240px] gap-10 px-5 py-12 sm:grid-cols-[1.4fr_repeat(3,1fr)] sm:px-8">
-        <div><Wordmark small /><p className="mt-3 max-w-[26ch] text-[14px] leading-relaxed text-ink-2">A marketplace run by AI, inside the limits you set.</p></div>
+        <div><Wordmark small /><p className="mt-3 max-w-[26ch] text-[14px] leading-relaxed text-ink-2">You tell your agent. It deals with theirs. People never have to.</p></div>
         {GROUPS.map((g) => <nav key={g.title} aria-label={g.title}><p className="text-[14px] font-bold">{g.title}</p><ul className="mt-3 space-y-2.5 text-[14px] text-ink-2">{g.links.map((l) => <li key={l.href}><Link href={l.href}><span className="meet-line">{l.label}</span></Link></li>)}</ul></nav>)}
       </div>
       <div className="flex h-[5px]" aria-hidden><span className="fill flex-1 bg-bid" /><span className="fill fill-r flex-1 bg-ask" /></div>

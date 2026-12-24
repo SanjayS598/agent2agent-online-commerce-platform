@@ -103,6 +103,10 @@ export async function recordSignal(userId: string, kind: SignalKind, ref: { list
       const { count } = await db().from("user_signals").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("listing_id", ref.listingId).eq("kind", "view").gte("created_at", new Date(Date.now() - 3600e3).toISOString());
       if (count) return;
     }
+    if (kind === "search" && ref.query) {
+      const { count } = await db().from("user_signals").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("kind", "search").eq("query", ref.query.slice(0, 200)).gte("created_at", new Date(Date.now() - 864e5).toISOString());
+      if (count) return;
+    }
     await db().from("user_signals").insert({ user_id: userId, kind, listing_id: ref.listingId ?? null, product_key: productKey, category, brand, price_cents: priceCents, query: ref.query?.slice(0, 200) ?? null });
   } catch (e) {
     log.warn("recordSignal failed", { err: String(e), kind });

@@ -26,7 +26,7 @@ export default async function Connections({ searchParams }: { searchParams: Prom
   const note = RESULT[sp.ebay ?? ""];
   return (
     <>
-      <PageHeader title="Marketplaces" description="Sell the same item in more places. When it sells in one, Amidly gets it off the others, or tells you to." />
+      <PageHeader title="Marketplaces" description="Sell the same item in more places and let your agent handle the offers there too. When it sells in one, Amidly gets it off the others, or tells you to." />
       {note && <p role="status" className={`mb-8 rounded-[12px] px-4 py-3 text-[14.5px] font-semibold ${note.bad ? "bg-bad-soft text-bad" : "bg-good-soft text-good"}`}>{note.text}</p>}
       <ConnectionList conns={(conns ?? []) as never} ebayReady={ebaySellingEnabled()} />
       <section className="mt-12">

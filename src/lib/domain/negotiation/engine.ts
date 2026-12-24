@@ -551,10 +551,10 @@ export async function setManual(negotiationId: string, userId: string, on: boole
   if (!on && n.turn === side) await emit("negotiation.turn", { negotiation_id: n.id, side, round: n.round }, { delayMs: 400 });
 }
 
-const CONTACT = /([\w.+-]+@[\w-]+\.\w{2,}|https?:\/\/|www\.|(?:\+?\d[\s().-]?){10,}|\b(venmo|cash ?app|zelle|paypal|whatsapp|telegram)\b)/i;
 
 /** A move made by the person. Their own saved limits still apply: to go past them, they change the limit first. */
-export async function manualMove(negotiationId: string, userId: string, m: { move: "offer" | "accept" | "reject"; priceCents?: number; message?: string }) {
+/** The owner picks the price. The agent still does the talking, so people never write to each other. */
+export async function manualMove(negotiationId: string, userId: string, m: { move: "offer" | "accept" | "reject"; priceCents?: number }) {
   const { n, side } = await mySide(negotiationId, userId);
   const stop = (message: string, status = 400) => { throw Object.assign(new Error(message), { status }); };
   if (!(side === "buyer" ? n.buyer_manual : n.seller_manual)) stop("Take over this negotiation first.", 409);
@@ -566,8 +566,6 @@ export async function manualMove(negotiationId: string, userId: string, m: { mov
   const theirs = side === "buyer" ? n.last_seller_cents : n.last_buyer_cents;
   const outside = (p: number) => (side === "buyer" ? p > ctx.limits.limitCents : p < ctx.limits.limitCents);
   const blocked = side === "buyer" ? "With shipping and tax, that's over this mission's budget. Raise the budget first if you mean it." : "That would leave you with less than your minimum payout. Lower the minimum first if you mean it.";
-  const text = m.message?.trim().slice(0, 400);
-  if (text && CONTACT.test(text)) stop("Keep contact details, links and outside payments out of messages. Deals are only protected on Amidly.");
   let move: Move;
   if (m.move === "accept") {
     if (theirs === null) stop("There's no offer to accept yet.");
@@ -579,7 +577,6 @@ export async function manualMove(negotiationId: string, userId: string, m: { mov
     if (outside(m.priceCents!)) stop(blocked);
     move = theirs !== null && (side === "buyer" ? m.priceCents! >= theirs : m.priceCents! <= theirs) ? { action: "accept", priceCents: theirs, tactic: "manual" } : { action: "offer", priceCents: m.priceCents!, tactic: "manual" };
   }
-  if (text && leaksLimit(text, ctx.limits.limitCents, "priceCents" in move ? move.priceCents : undefined)) stop("That message gives away your private limit. Reword it, or leave it out.");
   if (move.action === "offer" && n.round + 1 >= n.max_rounds) await db().from("negotiations").update({ max_rounds: n.max_rounds + 2 }).eq("id", n.id);
-  await applyMove(n, l, side, move, text || templateMessage(side, move, l, ctx, n), "You made this move yourself.", userId, side === "buyer" ? n.buyer_agent_id : n.seller_agent_id, { human: true });
+  await applyMove(n, l, side, move, templateMessage(side, move, l, ctx, n), "You made this move yourself.", userId, side === "buyer" ? n.buyer_agent_id : n.seller_agent_id, { human: true });
 }

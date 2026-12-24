@@ -17,7 +17,7 @@ export const POST = route({
     z.object({ action: z.literal("sold"), marketplace: zSite }),
     z.object({ action: z.literal("price"), marketplace: zSite }),
     z.object({ action: z.literal("ebay_prepare"), title: zText(80).min(3), categoryId: z.string().regex(/^\d{1,12}$/).optional() }),
-    z.object({ action: z.literal("ebay_publish"), title: zText(80).min(3), categoryId: z.string().regex(/^\d{1,12}$/), conditionId: z.string().refine((c) => c in EBAY_CONDITION, "Pick a condition"), aspects: z.record(zText(65).min(1), z.array(zText(65).min(1)).min(1).max(30)) }),
+    z.object({ action: z.literal("ebay_publish"), title: zText(80).min(3), categoryId: z.string().regex(/^\d{1,12}$/), conditionId: z.string().refine((c) => c in EBAY_CONDITION, "Pick a condition"), aspects: z.record(zText(65).min(1), z.array(zText(65).min(1)).min(1).max(30)), takeOffers: z.boolean().optional() }),
     z.object({ action: z.literal("ebay_put_back") }),
   ]),
 }, async ({ userId, params, body }) => {

@@ -8,6 +8,7 @@ import { CATEGORY_BY_SLUG } from "@/lib/catalog";
 import { usd } from "@/lib/money";
 import { emit } from "./events";
 import { logActivity, notify } from "./activity";
+import { bindingOfferOut } from "./outside";
 import { quoteDeal, splitShipping } from "./fees";
 import { recordObservation } from "./pricing";
 import { effectiveAutonomy, resumeBuyerMission } from "./negotiation/engine";
@@ -25,12 +26,15 @@ export type PurchaseDecision = { mode: "autonomous" } | { mode: "approval"; reas
 
 export function evaluatePurchase(input: {
   autonomy: "scout" | "negotiate" | "autonomous"; perms: Permissions; category: string; totalCents: number; shippingCents: number; sellerReputation?: number;
+  /** Another marketplace where this mission already has an offer that binds if the seller accepts. */
+  offerOutOn?: string | null;
 }): PurchaseDecision {
   const { perms } = input;
   if (perms.purchasing_paused_until && new Date(perms.purchasing_paused_until) > new Date()) return { mode: "blocked", reason: "Purchasing is paused" };
   if (perms.restricted_categories.includes(input.category)) return { mode: "blocked", reason: `${input.category} is a restricted category` };
   if (input.autonomy !== "autonomous") return { mode: "approval", reason: "Your agent is set to negotiate and ask before buying" };
   if (!perms.auto_purchase_enabled) return { mode: "approval", reason: "Automatic purchases are turned off" };
+  if (input.offerOutOn) return { mode: "approval", reason: `You also have an offer out on ${input.offerOutOn}, so this could be a second one` };
   if (perms.auto_purchase_categories.length && !perms.auto_purchase_categories.includes(input.category)) return { mode: "approval", reason: `Automatic purchases aren't enabled for ${input.category}` };
   if (perms.min_seller_reputation > 0 && input.sellerReputation !== undefined && input.sellerReputation < Number(perms.min_seller_reputation)) return { mode: "approval", reason: `This seller is rated ${input.sellerReputation.toFixed(1)}, below your ${Number(perms.min_seller_reputation).toFixed(1)} minimum` };
   if (input.totalCents > perms.max_per_transaction_cents) return { mode: "approval", reason: `Total ${usd(input.totalCents)} is above your ${usd(perms.max_per_transaction_cents)} per-purchase limit` };
@@ -120,7 +124,7 @@ export async function commitDeal(negotiationId: string) {
   }
 
   // 4. Authorization (both sides), then spending reservation.
-  const buyerDecision = evaluatePurchase({ autonomy: effectiveAutonomy(buyerAgent, buyerMission), perms: buyerPerms, category: l.category, totalCents: quote.totalCents, shippingCents: splitShipping(shipping, payer).buyer, sellerReputation: Number(sellerAgent.reputation_score) });
+  const buyerDecision = evaluatePurchase({ autonomy: effectiveAutonomy(buyerAgent, buyerMission), perms: buyerPerms, category: l.category, totalCents: quote.totalCents, shippingCents: splitShipping(shipping, payer).buyer, sellerReputation: Number(sellerAgent.reputation_score), offerOutOn: await bindingOfferOut(n.buyer_mission_id) });
   if (buyerDecision.mode === "blocked") {
     await db().rpc("release_listing", { p_reservation: res.reservation_id, p_reason: "released" });
     return abort(`Purchase blocked: ${buyerDecision.reason}.`);
@@ -699,11 +703,11 @@ async function pickupFor(txId: string, userId: string) {
   const { data: s } = await db().from("shipments").select("*").eq("transaction_id", txId).maybeSingle();
   return { tx, role, s: tx.delivery_method === "pickup" && tx.status === "AWAITING_FULFILLMENT" ? s : null, other: role === "buyer" ? tx.seller_user_id : tx.buyer_user_id };
 }
-export async function proposePickup(txId: string, userId: string, p: { at: string; place?: string; note?: string }) {
+export async function proposePickup(txId: string, userId: string, p: { at: string; place?: string }) {
   const { tx, role, s, other } = await pickupFor(txId, userId);
   if (!s) return { ok: false, code: "not_pickup" };
   if (new Date(p.at).getTime() < Date.now() + 30 * 60e3) return { ok: false, code: "too_soon" };
-  await db().from("shipments").update({ pickup_proposal: { by: role, at: p.at, place: p.place || null, note: p.note || null } }).eq("id", s.id);
+  await db().from("shipments").update({ pickup_proposal: { by: role, at: p.at, place: p.place || null } }).eq("id", s.id);
   await notify({ userId: other, priority: "action", title: `New pickup time for ${tx.item_title}`, body: `The ${role} suggests ${when(p.at)}${p.place ? ` at ${p.place}` : ""}. Confirm or suggest another.`, link: `/transactions/${tx.id}` });
   return { ok: true };
 }

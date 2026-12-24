@@ -1,62 +1,61 @@
 import "server-only";
 import { db } from "@/lib/supabase/admin";
-import { serverEnv } from "@/lib/env";
-import { ebayAppToken as ebayToken, ebayHosts } from "@/lib/marketplaces/ebay";
-import { log } from "@/lib/log";
 import { usd } from "@/lib/money";
-import { CATALOG_BY_KEY } from "@/lib/catalog";
+import { CATALOG_BY_KEY, type Condition } from "@/lib/catalog";
+import { fits, landed, plausibleFrom } from "@/lib/marketplaces/fit";
+import { searchableMarkets, searchOutside, SOURCE_NAME, type OutsideResult } from "@/lib/marketplaces/search";
+import { searchListings } from "@/lib/server/queries";
 import { LIVE_MISSION } from "./states";
 import { PLAN_LIMITS, planFor } from "./plans";
-import { notify } from "./activity";
+import { logActivity, notify } from "./activity";
+import { negotiateElsewhere } from "./outside";
+import type { Mission } from "./types";
 
-export interface ExternalOffer { source: string; externalId: string; title: string; priceCents: number; shippingCents: number | null; condition: string | null; sellerRating: number | null; url: string }
-/** A marketplace reached through its official API. Discovery and referral only: people check out on that site. */
-interface Marketplace { id: string; name: string; enabled(): boolean; search(q: { text: string; maxCents: number; conditions: string }): Promise<ExternalOffer[]> }
+/**
+ * Amidly first, then everywhere else. When no real listing here fits what someone wants, their agent asks the
+ * other marketplaces by itself. Demo listings don't count: nobody can receive one.
+ */
+export interface Want { text: string; productKey?: string | null; maxCents?: number | null; minCondition?: Condition; /** They named this budget for this thing, rather than it being a general spending cap. */ budgeted?: boolean }
 
-interface EbayItem { itemId: string; title: string; price?: { value: string; currency: string }; shippingOptions?: { shippingCost?: { value: string } }[]; condition?: string; seller?: { feedbackPercentage?: string }; itemWebUrl: string; itemAffiliateWebUrl?: string }
-const cents = (v?: string) => (v === undefined ? null : Math.round(Number(v) * 100));
-
-const ebay: Marketplace = {
-  id: "ebay", name: "eBay", enabled: () => !!(serverEnv.ebayClientId && serverEnv.ebayClientSecret),
-  async search({ text, maxCents, conditions }) {
-    const url = new URL(`${ebayHosts().api}/buy/browse/v1/item_summary/search`);
-    url.search = new URLSearchParams({ q: text.slice(0, 100), limit: "12", filter: `price:[..${(maxCents / 100).toFixed(2)}],priceCurrency:USD,buyingOptions:{FIXED_PRICE},conditions:{${conditions}}` }).toString();
-    const r = await fetch(url, { signal: AbortSignal.timeout(10_000), headers: { authorization: `Bearer ${await ebayToken()}`, "x-ebay-c-marketplace-id": "EBAY_US", ...(serverEnv.ebayCampaignId ? { "x-ebay-c-enduserctx": `affiliateCampaignId=${serverEnv.ebayCampaignId}` } : {}) } });
-    if (!r.ok) throw new Error(`eBay search failed (${r.status})`);
-    const { itemSummaries = [] } = (await r.json()) as { itemSummaries?: EbayItem[] };
-    return itemSummaries.filter((i) => i.price?.currency === "USD" && /^https:\/\/([\w-]+\.)*ebay\.com\//.test(i.itemAffiliateWebUrl ?? i.itemWebUrl)).map((i) => ({
-      source: "ebay", externalId: i.itemId, title: i.title.slice(0, 200), priceCents: cents(i.price!.value)!, shippingCents: cents(i.shippingOptions?.[0]?.shippingCost?.value), condition: i.condition ?? null,
-      sellerRating: i.seller?.feedbackPercentage ? Number(i.seller.feedbackPercentage) : null, url: i.itemAffiliateWebUrl ?? i.itemWebUrl,
-    }));
-  },
-};
-const MARKETPLACES = [ebay];
-export const connectedMarketplaces = () => MARKETPLACES.filter((m) => m.enabled()).map((m) => ({ id: m.id, name: m.name }));
+export async function onAmidly(userId: string, w: Want) {
+  const [rows, same] = await Promise.all([
+    searchListings({ q: w.text, maxCents: w.maxCents ?? null, limit: 24 }),
+    w.productKey ? db().from("listings").select("id").eq("product_key", w.productKey).eq("status", "active").eq("flagged", false).eq("is_seeded", false).neq("seller_user_id", userId).lte("price_cents", w.maxCents ?? 1e9).limit(5) : Promise.resolve({ data: [] as { id: string }[] }),
+  ]);
+  return [...new Set([...(same.data ?? []).map((l) => l.id as string), ...rows.filter((l) => !l.is_seeded && l.seller_user_id !== userId && fits(w.text, l.title)).map((l) => l.id)])];
+}
+export async function lookElsewhere(userId: string, w: Want): Promise<(OutsideResult & { here: number }) | null> {
+  const here = (await onAmidly(userId, w)).length;
+  if (here || !searchableMarkets().length) return here ? { key: "", offers: [], sources: [], fetchedAt: "", here } : null;
+  return { ...(await searchOutside({ text: w.text, maxCents: w.maxCents ?? null, minCents: plausibleFrom({ usualCents: w.productKey ? CATALOG_BY_KEY[w.productKey]?.refCents : null, budgetCents: w.budgeted ? w.maxCents : null }), minCondition: w.minCondition ?? "fair" })), here };
+}
+export const nameList = (ids: string[]) => { const n = ids.map((s) => SOURCE_NAME[s] ?? s); return n.length < 2 ? n.join("") : `${n.slice(0, -1).join(", ")} and ${n.at(-1)}`; };
 
 export async function scanExternal(missionId: string) {
-  const live = MARKETPLACES.filter((m) => m.enabled());
-  if (!live.length) return;
-  const { data: m } = await db().from("missions").select("id, user_id, title, status, budget_cents, params").eq("id", missionId).maybeSingle();
+  if (!searchableMarkets().length) return;
+  const { data } = await db().from("missions").select("*").eq("id", missionId).maybeSingle();
+  const m = data as Mission | null;
   if (!m || !LIVE_MISSION.includes(m.status as never) || !m.budget_cents) return;
   const { data: intent } = await db().from("buying_intents").select("query, title, product_key, min_condition, is_public_demand").eq("mission_id", m.id).maybeSingle();
   if (!intent?.is_public_demand) return; // aimed at one Amidly listing
   const text = intent.product_key ? CATALOG_BY_KEY[intent.product_key]?.title ?? intent.title : intent.title;
+  const r = await lookElsewhere(m.user_id, { text, productKey: intent.product_key, maxCents: m.budget_cents, minCondition: intent.min_condition, budgeted: true });
+  if (!r || r.here || !r.sources.length) return;
   const { count: before } = await db().from("external_offers").select("id", { count: "exact", head: true }).eq("mission_id", m.id);
-  let best: ExternalOffer | null = null;
-  for (const market of live) {
-    try {
-      const found = (await market.search({ text, maxCents: m.budget_cents, conditions: intent.min_condition === "new" ? "NEW" : "NEW|USED" })).filter((o) => o.priceCents + (o.shippingCents ?? 0) <= m.budget_cents!);
-      if (found.length) await db().from("external_offers").upsert(found.map((o) => ({ user_id: m.user_id, mission_id: m.id, source: o.source, external_id: o.externalId, title: o.title, price_cents: o.priceCents, shipping_cents: o.shippingCents, condition: o.condition, seller_rating: o.sellerRating, url: o.url, fetched_at: new Date().toISOString() })), { onConflict: "mission_id,source,external_id" });
-      for (const o of found) if (!best || o.priceCents + (o.shippingCents ?? 0) < best.priceCents + (best.shippingCents ?? 0)) best = o;
-    } catch (e) { log.warn("external search failed", { market: market.id, error: (e as Error).message }); }
-  }
+  if (r.offers.length) await db().from("external_offers").upsert(r.offers.slice(0, 12).map((o) => ({ user_id: m.user_id, mission_id: m.id, source: o.source, external_id: o.externalId, title: o.title, price_cents: o.priceCents, shipping_cents: o.shippingCents, condition: o.condition, seller_rating: o.sellerRating, url: o.url, image_url: o.image, takes_offers: o.takesOffers, fetched_at: new Date().toISOString() })), { onConflict: "mission_id,source,external_id" });
   await db().from("external_offers").delete().eq("mission_id", m.id).lt("fetched_at", new Date(Date.now() - 2 * 864e5).toISOString());
-  if (best && !before) await notify({ userId: m.user_id, priority: "info", category: "opportunity", title: `Also found elsewhere: ${m.title}`, body: `From ${usd(best.priceCents + (best.shippingCents ?? 0))} on another marketplace. You'd buy it there, not through Amidly.`, link: `/missions/${m.id}`, groupKey: `ext:${m.id}` });
+  const names = nameList(r.sources), checked = !!m.params.checked_elsewhere;
+  // Said once per mission, and again the first time something turns up.
+  if (!checked) await db().from("missions").update({ params: { ...m.params, checked_elsewhere: true } }).eq("id", m.id);
+  if (!checked || (r.offers.length && !before)) await logActivity({ userId: m.user_id, agentId: m.agent_id, type: "outside.searched", title: `Nothing on Amidly fits yet, so your agent checked ${names}`, detail: r.offers.length ? `${r.offers.length} fit ${m.title}, from ${usd(landed(r.offers[0]))}.` : `Nothing there fits ${m.title} either. It keeps checking.`, refs: { mission_id: m.id } });
+  if (!r.offers.length) return;
+  const talk = await negotiateElsewhere(m, r.offers);
+  if (!talk && !before) await notify({ userId: m.user_id, priority: "info", category: "opportunity", title: `Found on ${nameList([...new Set(r.offers.map((o) => o.source))])}: ${m.title}`, body: `From ${usd(Math.min(...r.offers.map(landed)))}. Nothing on Amidly fits yet.`, link: `/missions/${m.id}`, groupKey: `external:${m.id}` });
 }
 
 /** Queues missions whose turn has come, more often on Pro. */
 export async function dueExternalScans() {
-  if (!connectedMarketplaces().length) return [];
+  if (!searchableMarkets().length) return [];
   const { data } = await db().from("missions").select("id, user_id").eq("kind", "buy").in("status", ["ACTIVE", "SEARCHING", "NEGOTIATING"]).limit(300);
   const out: { id: string; bucket: number }[] = [];
   const minutes = new Map<string, number>();

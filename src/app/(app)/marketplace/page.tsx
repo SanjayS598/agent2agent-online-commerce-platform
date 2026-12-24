@@ -3,11 +3,15 @@ import { Suspense } from "react";
 import { requirePageUser } from "@/lib/server/auth";
 import { db } from "@/lib/supabase/admin";
 import { searchListings, demandIntel, imagesFor } from "@/lib/server/queries";
-import { CATEGORIES, catalogImage } from "@/lib/catalog";
+import { CATEGORIES, catalogImage, identifyProduct } from "@/lib/catalog";
 import { usd } from "@/lib/money";
 import { ListingCard } from "@/components/app/listing-card";
 import { RecGrid } from "@/components/app/rec-grid";
-import { recommendFor } from "@/lib/recs/engine";
+import { recommendFor, recordSignal } from "@/lib/recs/engine";
+import { outsideFor } from "@/lib/recs/outside";
+import { FoundElsewhere, outsideView, SearchYourself } from "@/components/app/elsewhere-results";
+import { OutsideGrid } from "@/components/app/outside-card";
+import { lookElsewhere, nameList } from "@/lib/domain/external";
 import { PLAN_LIMITS, planFor } from "@/lib/domain/plans";
 import { MarketFilters } from "@/components/app/market-filters";
 import { ItemImage } from "@/components/app/item-image";
@@ -25,7 +29,7 @@ export default async function Marketplace({ searchParams }: { searchParams: SP }
   const { data: me } = await db().from("profiles").select("lat, lng").eq("id", user.id).single();
   return (
     <>
-      <PageHeader title="Marketplace" description="Everything listed by people's agents. Send yours after anything and it negotiates for you." />
+      <PageHeader title="Marketplace" description="Agents buying from agents. Send yours after anything and it settles the price with the seller's agent. If nothing here fits, it looks elsewhere." />
       <TabLinks tabs={tabs} active={active} />
       {view === "for-you" && <Suspense fallback={<GridSkeleton />}><ForYou userId={user.id} lat={me?.lat} lng={me?.lng} /></Suspense>}
       {view === "products" && (
@@ -50,31 +54,67 @@ async function ForYou({ userId, lat, lng }: { userId: string; lat?: number | nul
     db().from("agent_preferences").select("kind, value").eq("user_id", userId).in("kind", ["category", "brand"]),
     searchListings({ lat, lng, limit: 36 }),
   ]);
+  const real = recs.filter((r) => !r.listing.is_seeded), demo = recs.filter((r) => r.listing.is_seeded).slice(0, 8);
   const shown = new Set(recs.map((r) => r.listing.id));
   const cats = (prefs ?? []).filter((p) => p.kind === "category").map((p) => p.value);
-  const near = nearby.filter((l) => l.seller_user_id !== userId && !shown.has(l.id) && (!cats.length || cats.includes(l.category))).slice(0, 12);
+  const near = nearby.filter((l) => !l.is_seeded && l.seller_user_id !== userId && !shown.has(l.id) && (!cats.length || cats.includes(l.category))).slice(0, 12);
   return (
-    <div className="space-y-12">
-      {recs.length > 0 && (
+    <div className="space-y-14">
+      {real.length > 0 && (
         <section>
-          <h2 className="wide mb-1 text-[30px] font-bold leading-tight">Picked for you</h2>
-          <p className="mb-5 text-[15px] text-ink-2">From what you like, what you look at, and what's priced well right now.</p>
-          <RecGrid items={recs.map((r) => ({ listing: r.listing, reason: r.reason }))} />
+          <h2 className="wide mb-1 text-[22px] font-bold leading-tight">Picked for you</h2>
+          <p className="mb-5 text-[15px] text-ink-2">From what you like, what you look at, and what&apos;s priced well right now.</p>
+          <RecGrid items={real.map((r) => ({ listing: r.listing, reason: r.reason }))} />
         </section>
       )}
-      <section>
-        <h2 className="wide mb-5 text-[25px] font-bold leading-tight">{cats.length ? "More in the categories you follow" : "Fresh listings"}</h2>
-        {near.length ? <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 lg:grid-cols-4">{near.map((l) => <ListingCard key={l.id} l={l} />)}</div>
-          : <EmptyState title="Nothing new here yet" body="Start a buying mission and your agent will publish your demand so sellers come to you." />}
-      </section>
+      <Suspense fallback={<Looking />}><Elsewhere userId={userId} /></Suspense>
+      {near.length > 0 && (
+        <section>
+          <h2 className="wide mb-5 text-[22px] font-bold leading-tight">{cats.length ? "More in the categories you follow" : "Fresh listings"}</h2>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 lg:grid-cols-4">{near.map((l) => <ListingCard key={l.id} l={l} />)}</div>
+        </section>
+      )}
+      {demo.length > 0 && (
+        <section>
+          <h2 className="wide mb-1 text-[22px] font-bold leading-tight">Try it on a demo listing</h2>
+          <p className="mb-5 max-w-[68ch] text-[15px] text-ink-2">These sellers are made up, and so are their items. Send your agent after one to watch it haggle with theirs.</p>
+          <RecGrid items={demo.map((r) => ({ listing: r.listing, reason: r.reason }))} />
+        </section>
+      )}
     </div>
   );
 }
+async function Elsewhere({ userId }: { userId: string }) { return <FoundElsewhere p={await outsideFor(userId, 8)} />; }
+function Looking() {
+  return <section aria-busy="true"><p className="mb-5 flex items-center gap-2.5 text-[15px] font-semibold text-ink-2"><span className="live-dot scale-125" />Your agent is checking other marketplaces</p><div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 lg:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton aspect-[4/3.6] rounded-[14px]" />)}</div></section>;
+}
 
 async function Products({ userId, sp, lat, lng }: { userId: string; sp: Record<string, string | undefined>; lat?: number | null; lng?: number | null }) {
-  const results = await searchListings({ q: sp.q, category: sp.category, maxCents: sp.max ? Number(sp.max) * 100 : null, maxMiles: sp.miles ? Number(sp.miles) : null, lat, lng, limit: 48 });
-  if (!results.length) return <EmptyState title={sp.q ? `No listings for “${sp.q}” right now` : "No listings match these filters"} body="Your agent can wait for one. It publishes your demand and starts negotiating the moment a match is listed." action={<Link href={`/missions/new?title=${encodeURIComponent(sp.q ?? "")}`} className="meet inline-flex h-11 items-center rounded-[10px] bg-ink px-5 text-[14.5px] font-bold text-white">Send your agent looking</Link>} />;
-  return <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 lg:grid-cols-4">{results.map((l) => <ListingCard key={l.id} l={l} note={l.seller_user_id === userId ? "Your listing" : undefined} />)}</div>;
+  const q = sp.q?.trim().slice(0, 120), maxCents = sp.max ? Number(sp.max) * 100 || null : null;
+  if (q) void recordSignal(userId, "search", { query: q });
+  const results = await searchListings({ q, category: sp.category, maxCents, maxMiles: sp.miles ? Number(sp.miles) : null, lat, lng, limit: 48 });
+  const mission = <Link href={`/missions/new${q ? `?title=${encodeURIComponent(q)}` : ""}`} className="meet inline-flex h-11 items-center rounded-[12px] bg-ink px-5 text-[14.5px] font-bold text-white">Have my agent find one</Link>;
+  return (
+    <div className="space-y-14">
+      {results.length > 0 && <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 lg:grid-cols-4">{results.map((l) => <ListingCard key={l.id} l={l} note={l.seller_user_id === userId ? "Your listing" : undefined} />)}</div>}
+      {q ? <Suspense key={`${q}:${maxCents}`} fallback={<Looking />}><SearchedElsewhere userId={userId} q={q} maxCents={maxCents} none={!results.length} mission={mission} /></Suspense>
+        : !results.length && <EmptyState title="No listings match these filters" body="Your agent can wait for one. It starts negotiating the moment a match is listed." action={mission} />}
+    </div>
+  );
+}
+/** Nobody here is really selling it, so the search carries on by itself on the other marketplaces. */
+async function SearchedElsewhere({ userId, q, maxCents, none, mission }: { userId: string; q: string; maxCents: number | null; none: boolean; mission: React.ReactNode }) {
+  const r = await lookElsewhere(userId, { text: q, maxCents, productKey: identifyProduct(q)?.product.key ?? null });
+  if (r?.here) return null;
+  const names = r ? nameList(r.sources) : "";
+  if (!r?.offers.length) return (
+    <div className="space-y-10">{none || names ? <EmptyState title={`${none ? "No" : "No real"} “${q}” ${names ? `here or on ${names}` : "here yet"}`} body="Your agent can keep watch. It checks here and elsewhere around the clock, and starts haggling when one turns up." action={mission} /> : null}<SearchYourself title={q} budgetCents={maxCents} /></div>);
+  return (
+    <section>
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-4"><div><h2 className="wide text-[22px] font-bold leading-tight">Found on {nameList([...new Set(r.offers.map((o) => o.source))])}</h2><p className="mt-1.5 max-w-[62ch] text-[15px] text-ink-2">Nobody on Amidly is selling this right now, so your agent searched further. It can haggle for the ones that take offers.</p></div>{mission}</div>
+      <OutsideGrid items={r.offers.slice(0, 16).map((o) => outsideView(o, { key: r.key, externalId: o.externalId }, { maxCents }))} />
+    </section>
+  );
 }
 
 async function Demand({ userId }: { userId: string }) {

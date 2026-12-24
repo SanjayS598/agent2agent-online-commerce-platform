@@ -1,4 +1,3 @@
-import { MARKETPLACES } from "@/lib/marketplaces/catalog";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requirePageUser } from "@/lib/server/auth";
@@ -16,33 +15,14 @@ import { ApprovalCard, type Approval } from "@/components/app/approval-card";
 import { Race } from "@/components/app/race";
 import { Swell } from "@/components/swell";
 import { StepUpProvider } from "@/components/settings/step-up";
-import { connectedMarketplaces } from "@/lib/domain/external";
+import { searchableMarkets, SOURCE_NAME } from "@/lib/marketplaces/search";
+import { nameList } from "@/lib/domain/external";
+import { SearchYourself } from "@/components/app/elsewhere-results";
+import { OutsideGrid } from "@/components/app/outside-card";
+import { TalkRow, talksFor } from "@/components/app/talk-row";
 import { MISSION_KIND, MISSION_STATUS } from "@/components/app/mission-status";
 
 const STYLE: Record<string, string> = { quick: "Fast", patient: "Patient", aggressive: "Aggressive", deadline: "Deadline", fixed: "Fixed price", max_price: "Maximize value", balanced: "Balanced" };
-const SOURCE: Record<string, string> = { ebay: "eBay" };
-type Ext = { id: string; source: string; title: string; price_cents: number; shipping_cents: number | null; condition: string | null; url: string; fetched_at: string };
-function External({ rows }: { rows: Ext[] }) {
-  return (
-    <section>
-      <h2 className="wide text-[20px] font-bold leading-tight">Found elsewhere</h2>
-      <p className="mb-4 mt-1 text-[14.5px] text-ink-2">Your agent can&apos;t haggle on these. They open on the other site, where its own prices and protections apply.</p>
-      <ul className="snap space-y-1">{rows.map((o) => <li key={o.id}><a href={o.url} target="_blank" rel="noopener noreferrer nofollow" className="group -mx-3 flex items-center gap-4 rounded-[16px] px-3 py-3 hover:bg-surface"><span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-bold">{o.title}</span><span className="text-[13.5px] text-ink-2">{SOURCE[o.source] ?? o.source}{o.condition ? `, ${o.condition}` : ""}{o.shipping_cents === 0 ? ", free shipping" : o.shipping_cents ? `, plus ${usd(o.shipping_cents)} shipping` : ""}</span></span><span className="num wide text-[18px] font-bold">{usd(o.price_cents)}</span></a></li>)}</ul>
-    </section>
-  );
-}
-
-/** Sites we can't search for them. The links open with the search already filled in. */
-function SearchElsewhere({ title, budgetCents }: { title: string; budgetCents: number | null }) {
-  return (
-    <section>
-      <h2 className="wide text-[20px] font-bold leading-tight">Look elsewhere yourself</h2>
-      <p className="mb-4 mt-1 text-[14.5px] text-ink-2">Your agent can&apos;t search or haggle on these. Each one opens with your search filled in.</p>
-      <ul className="flex flex-wrap gap-2">{MARKETPLACES.flatMap((x) => x.search ? [<li key={x.id}><a href={x.search(title, budgetCents ? budgetCents / 100 : null)} target="_blank" rel="noopener noreferrer" className="inline-flex h-10 items-center rounded-[10px] border-2 border-line-2 px-4 text-[14px] font-bold hover:border-ink">{x.name}</a></li>] : [])}</ul>
-    </section>
-  );
-}
-
 export default async function MissionPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requirePageUser();
   const { id } = await params;
@@ -65,7 +45,9 @@ export default async function MissionPage({ params }: { params: Promise<{ id: st
   const status = approvals?.length ? "AWAITING_APPROVAL" : negs.some((n) => ["INITIATED", "ACTIVE", "OFFER_PENDING"].includes(n.status)) && ["ACTIVE", "SEARCHING"].includes(m.status) ? "NEGOTIATING" : m.status;
   const s = MISSION_STATUS[status] ?? { label: status, tone: "neutral" as const };
   const mp = (m.params ?? {}) as Record<string, unknown>;
-  const [{ data: externals }, markets] = [m.kind === "buy" ? await db().from("external_offers").select("id, source, title, price_cents, shipping_cents, condition, url, fetched_at").eq("mission_id", m.id).order("price_cents").limit(6) : { data: [] }, connectedMarketplaces()];
+  const [{ data: externals }, markets] = [m.kind === "buy" ? await db().from("external_offers").select("*").eq("mission_id", m.id).order("price_cents").limit(8) : { data: [] }, searchableMarkets()];
+  const talks = await talksFor(user.id, { missionId: m.id }), talking = new Set(talks.map((t) => `${t.marketplace}:${t.external_ref}`));
+  const outside = (externals ?? []).filter((o) => !talking.has(`${o.source}:${o.external_id}`)), names = nameList(markets.map((x) => x.id)), seeking = ["ACTIVE", "SEARCHING", "NEGOTIATING", "PAUSED"].includes(m.status);
   const facts: [string, string][] = [];
   if (m.budget_cents) facts.push([m.kind === "upgrade" ? "Net spend limit" : m.kind === "trade" ? "Cash limit" : "Limit, all-in", usd(m.budget_cents)]);
   if (m.target_cents) facts.push(["Hoping for", usd(m.target_cents)]);
@@ -100,11 +82,13 @@ export default async function MissionPage({ params }: { params: Promise<{ id: st
               <ol className="space-y-2">{children.map((c, i) => { const cs = MISSION_STATUS[c.status] ?? { label: c.status, tone: "neutral" as const }; return (
                 <li key={c.id}><Link href={`/missions/${c.id}`} className="flex items-center gap-4 rounded-[14px] border border-line px-4 py-3.5 hover:border-ink"><span className="num grid size-7 place-items-center rounded-full bg-surface text-[13px] font-semibold">{i + 1}</span><span className="flex-1"><span className="block text-[14.5px] font-medium">{c.title}</span>{c.status_reason && <span className="text-[12.5px] text-muted">{c.status_reason}</span>}</span><Chip tone={cs.tone} live={cs.live}>{cs.label}</Chip></Link></li>); })}</ol></section>
           )}
-          {externals && externals.length > 0 && <External rows={externals} />}
+          {talks.length > 0 && <section><h2 className="wide text-[20px] font-bold leading-tight">Haggling on other marketplaces</h2><p className="mb-2 mt-1 text-[14.5px] text-ink-2">Nothing real on Amidly fit, so your agent went further. It writes each message and you press send.</p><div className="snap -mx-3">{talks.map((t) => <TalkRow key={t.id} t={t} />)}</div></section>}
           <section><h2 className="wide mb-4 text-[20px] font-bold leading-tight">{m.kind === "buy" ? "Who's in the running" : "Negotiations"}</h2>
             {negs.length && m.kind === "buy" && m.budget_cents ? <Race rows={negs} limitCents={m.budget_cents} /> : negs.length ? <div className="snap -mx-3">{negs.map((n) => <NegotiationRow key={n.id} n={n} />)}</div> : <p className="text-[14px] text-muted">{["COMPLETED", "CANCELED", "EXPIRED"].includes(m.status) ? "No negotiations." : `Nobody yet. Your agent starts talking the moment something fits.${m.kind === "buy" && markets.length ? ` It also checks ${markets.map((x) => x.name).join(", ")}.` : ""}`}</p>}
           </section>
-          {m.kind === "buy" && ["ACTIVE", "SEARCHING", "NEGOTIATING", "PAUSED"].includes(m.status) && <SearchElsewhere title={m.title.replace(/^(buy|find|get)\s+(me\s+)?(an?\s+)?/i, "")} budgetCents={m.budget_cents} />}
+          {seeking && outside.length > 0 && <section><h2 className="wide text-[20px] font-bold leading-tight">Found on {nameList([...new Set(outside.map((o) => o.source as string))])}</h2><p className="mb-5 mt-1 text-[14.5px] text-ink-2">Your agent keeps checking there while nothing on Amidly fits.</p>
+            <OutsideGrid cols="grid-cols-2 md:grid-cols-3" items={outside.slice(0, 6).map((o) => ({ ref: { offerId: o.id }, id: o.external_id, site: SOURCE_NAME[o.source] ?? o.source, title: o.title, priceCents: o.price_cents, shippingCents: o.shipping_cents, condition: o.condition, takesOffers: o.takes_offers, image: o.image_url, url: o.url, maxCents: m.budget_cents }))} /></section>}
+          {m.kind === "buy" && seeking && <SearchYourself title={m.title.replace(/^(buy|find|get)\s+(me\s+)?(an?\s+)?/i, "")} budgetCents={m.budget_cents} />}
           {!!txs?.length && (
             <section><h2 className="wide mb-3 text-[20px] font-bold leading-tight">Deals</h2>
               <ul className="divide-y divide-line border-y border-line">{txs.map((t) => <li key={t.id}><Link href={`/transactions/${t.id}`} className="flex justify-between gap-4 py-3 text-[14.5px] hover:underline"><span>{t.item_title}</span><span className="num font-medium">{t.buyer_user_id === user.id ? usd(t.total_cents) : `+${usd(t.seller_net_cents)}`}</span></Link></li>)}</ul></section>

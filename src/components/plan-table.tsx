@@ -1,5 +1,5 @@
 import { Check, Minus } from "lucide-react";
-import { connectedMarketplaces } from "@/lib/domain/external";
+import { searchableMarkets } from "@/lib/marketplaces/search";
 import { feeBpsForPlan, PLAN_LIMITS } from "@/lib/domain/plans";
 
 const every = (m: number) => (m >= 60 ? (m === 60 ? "Every hour" : `Every ${m / 60} hours`) : `Every ${m} minutes`);
@@ -12,7 +12,7 @@ export function PlanTable() {
     ["Listings", "No limit", "No limit"],
     ["Posting to other marketplaces", true, true],
     ["Buying missions at once", String(free.buyingMissions), String(pro.buyingMissions)],
-    ...(connectedMarketplaces().length ? [["Checking other marketplaces for you", every(free.crossMarketScanMinutes), every(pro.crossMarketScanMinutes)] as [string, string, string]] : []),
+    ...(searchableMarkets().length ? [["Checking other marketplaces for you", every(free.crossMarketScanMinutes), every(pro.crossMarketScanMinutes)] as [string, string, string]] : []),
     ["Selling several things toward a goal", false, true],
     ["Upgrades that repeat", false, true],
     ["Sales speed and recent prices", false, true],

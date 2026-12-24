@@ -43,7 +43,7 @@ export function Onboarding({ start, name, categories, products }: { start: numbe
   const tasteProducts = (() => { const pool = products.filter((p) => inCats(p) && p.image); const seen = new Map<string, number>(); return pool.filter((p) => { const n = seen.get(p.category) ?? 0; seen.set(p.category, n + 1); return n < Math.max(2, Math.ceil(12 / Math.max(1, cats.length))); }).slice(0, 12); })();
   // 8
   const [picks, setPicks] = useState<Pick[] | null>(null);
-  useEffect(() => { if (step === LAST && picks === null) api<{ items: Pick[] }>("/api/recs?limit=3").then((r) => setPicks(r.items)).catch(() => setPicks([])); }, [step, picks]);
+  useEffect(() => { if (step === LAST && picks === null) api<{ items: Pick[]; elsewhere: Pick[] }>("/api/recs?limit=3&elsewhere=1").then((r) => setPicks([...r.items, ...r.elsewhere].slice(0, 3))).catch(() => setPicks([])); }, [step, picks]);
   // 3
   const [autonomy, setAutonomy] = useState<"scout" | "negotiate" | "autonomous">("negotiate"); const [perTx, setPerTx] = useState<number | null>(50000); const [monthly, setMonthly] = useState<number | null>(100000);
   const [autoBuy, setAutoBuy] = useState(false); const [autoSell, setAutoSell] = useState(false); const [style, setStyle] = useState<"quick" | "balanced" | "patient">("balanced");
@@ -82,7 +82,7 @@ export function Onboarding({ start, name, categories, products }: { start: numbe
           <motion.div key={step} custom={dir} initial={reduce ? false : { opacity: 0, x: dir * 110, skewX: dir * -7 }} animate={{ opacity: 1, x: 0, skewX: 0 }} exit={reduce ? { opacity: 0 } : { opacity: 0, x: dir * -110, skewX: dir * 7 }} transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}>
             {step === 1 && (
               <form onKeyDown={noEnterSubmit} onSubmit={(e) => { e.preventDefault(); next({ displayName, city, region, postalCode: zip }); }} className="space-y-5">
-                <H title="Let's set up your agent" body="It buys, sells and trades for you. First, where are you? This is how it finds local deals. Your exact address stays private." />
+                <H title="Let's set up your agent" body="Tell it what to buy or sell and it deals with other people's agents. You never message anyone yourself. First, where are you? That's how it finds local deals. Your exact address stays private." />
                 <Field label="Your name"><Input value={displayName} onChange={(e) => setDisplayName(e.target.value)} required autoComplete="name" /></Field>
                 <div className="grid grid-cols-[1fr_90px_110px] gap-3">
                   <Field label="City"><Input value={city} onChange={(e) => setCity(e.target.value)} required minLength={2} autoComplete="address-level2" /></Field>
@@ -129,7 +129,7 @@ export function Onboarding({ start, name, categories, products }: { start: numbe
             {step === 5 && (
               <form onKeyDown={noEnterSubmit} onSubmit={(e) => { e.preventDefault(); next({ autonomy, maxPerTransactionCents: perTx ?? 0, monthlyLimitCents: monthly ?? 0, autoPurchase: autoBuy, autoSale: autoSell, negotiationStyle: style }); }} className="space-y-6">
                 <H title="How much should it do on its own?" body="Start careful. You can raise this later, and every increase asks for your password." />
-                <div className="grid gap-2" role="radiogroup">{([["scout", Eye, "Scout", "Finds deals and tells you. Never negotiates."], ["negotiate", Handshake, "Negotiate", "Bargains for you, asks before any deal. Recommended."], ["autonomous", Zap, "Autonomous", "Closes deals inside your limits without asking."]] as const).map(([v, Icon, t, b]) => (
+                <div className="grid gap-2" role="radiogroup">{([["scout", Eye, "Scout", "Finds deals and tells you. Never negotiates."], ["negotiate", Handshake, "Negotiate", "Bargains with other agents, asks you before any deal. Recommended."], ["autonomous", Zap, "Autonomous", "Closes deals inside your limits without asking."]] as const).map(([v, Icon, t, b]) => (
                   <button type="button" role="radio" aria-checked={autonomy === v} key={v} onClick={() => setAutonomy(v)} className={cn("flex items-center gap-4 group rounded-[20px] border-2 px-5 py-4 text-left transition-[background,border,color,scale] duration-300 active:scale-[.97]", autonomy === v ? "border-ink bg-ink text-white" : "border-transparent bg-surface hover:border-line-2")}>
                     <Icon className="size-7 shrink-0 transition-transform duration-500 ease-[var(--ease-snap)] group-hover:-rotate-12" strokeWidth={2.5} /><span><span className="block text-[17px] font-bold">{t}</span><span className="text-[14px] opacity-80">{b}</span></span></button>))}</div>
                 <div className="grid grid-cols-2 gap-3"><Field label="Most per purchase"><MoneyInput cents={perTx} onCents={setPerTx} /></Field><Field label="Most per month"><MoneyInput cents={monthly} onCents={setMonthly} /></Field></div>
@@ -158,7 +158,7 @@ export function Onboarding({ start, name, categories, products }: { start: numbe
             {step === 8 && (
               <div className="space-y-6">
                 <motion.div initial={{ scale: 0, rotate: -120 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", bounce: 0.55, delay: 0.2 }} className="grid size-16 place-items-center rounded-[18px] bg-ink text-white"><Check className="size-7" /></motion.div>
-                <H title="Your agent is ready" body="It already started looking. Here's what it found for you so far." />
+                <H title="Your agent is ready" body="It already started looking, here and on other marketplaces." />
                 {picks === null ? <div className="grid grid-cols-3 gap-2.5">{[0, 1, 2].map((i) => <div key={i} className="skeleton aspect-square rounded-[12px]" />)}</div>
                   : picks.length > 0 && <div className="grid grid-cols-3 gap-2.5">{picks.map((r, i) => (
                     <motion.div key={r.id} initial={{ opacity: 0, x: (i - 1) * 140 }} animate={{ opacity: 1, x: 0 }} transition={{ type: "spring", bounce: 0.3, delay: 0.25 + i * 0.07 }}>

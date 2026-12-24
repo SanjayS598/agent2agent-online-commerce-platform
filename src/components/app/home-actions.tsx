@@ -16,8 +16,8 @@ export function Greeting({ name }: { name: string }) {
 }
 
 const SIDES = [
-  { href: "/missions/new", title: "Find something to buy", body: "Say what you want and the most you'd pay. Your agent searches, haggles and buys the best one.", icon: Search, cls: "bg-bid", from: "-60%" },
-  { href: "/listings/new", title: "Sell something", body: "Add your photos and details. Your agent finds buyers and handles every offer.", icon: Tag, cls: "bg-ask", from: "60%" },
+  { href: "/missions/new", title: "Find something to buy", body: "Say what you want and the most you'd pay. Your agent finds it and haggles with the seller's agent.", icon: Search, cls: "bg-bid", from: "-60%" },
+  { href: "/listings/new", title: "Sell something", body: "Add your photos and details. Your agent answers buyers' agents and handles every offer.", icon: Tag, cls: "bg-ask", from: "60%" },
 ];
 /** Buyer on the left, seller on the right. They slide in and meet; the one you're over pushes the other back. */
 export function TwoSides() {
@@ -41,7 +41,7 @@ export function AskBar({ agentName }: { agentName: string }) {
   const [t, setT] = useState("");
   return (
     <form onSubmit={(e) => { e.preventDefault(); askAgent(t.trim() || undefined); setT(""); }} className="flex items-center gap-2 rounded-[14px] border-2 border-line-2 bg-paper p-1.5 pl-4 transition-[border,box-shadow] duration-300 focus-within:border-ink focus-within:shadow-[-8px_0_0_-2px_var(--color-bid),8px_0_0_-2px_var(--color-ask)]">
-      <input value={t} onChange={(e) => setT(e.target.value)} aria-label={`Ask ${agentName}`} placeholder="Or just say it: find me a PS5 under $400" className="h-10 min-w-0 flex-1 bg-transparent text-[16px] font-medium placeholder:font-normal placeholder:text-muted focus:outline-none" />
+      <input value={t} onChange={(e) => setT(e.target.value)} aria-label={`Ask ${agentName}`} placeholder="Or just tell it: find me a PS5 under $400" className="h-10 min-w-0 flex-1 bg-transparent text-[16px] font-medium placeholder:font-normal placeholder:text-muted focus:outline-none" />
       <button className="meet grid size-10 shrink-0 place-items-center rounded-[12px] bg-ink text-white" aria-label="Ask"><ArrowUp className="size-5" strokeWidth={2.8} /></button>
     </form>
   );
