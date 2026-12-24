@@ -11,7 +11,8 @@ export const PATCH = route({
     handle: z.string().trim().toLowerCase().regex(/^[a-z0-9_.]{3,24}$/, "Usernames are 3 to 24 letters, numbers, dots or underscores.").optional(),
     avatarPath: z.string().regex(/^[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png|webp)$/).nullish(), city: zText(80).nullish(), region: zText(40).nullish(), postalCode: zText(12).nullish(),
     lat: z.number().min(-90).max(90).nullish(), lng: z.number().min(-180).max(180).nullish(), theme: z.enum(["light", "dark", "system"]).optional(),
-    notifications: z.object({ email_digest: z.enum(["off", "daily", "weekly"]), push: z.boolean(), quiet_hours: z.object({ enabled: z.boolean(), start: hhmm, end: hhmm }), immediate: z.array(z.enum(["action", "important", "info"])).max(3) }).optional(),
+    notifications: z.object({ email_digest: z.enum(["off", "daily", "weekly"]), push: z.boolean(), quiet_hours: z.object({ enabled: z.boolean(), start: hhmm, end: hhmm }), immediate: z.array(z.enum(["action", "important", "info"])).max(3), timezone: z.string().max(60).optional() }).optional(),
+    autoAddPurchases: z.boolean().optional(),
     fulfillment: z.object({ preferred_carriers: z.array(z.enum(["USPS", "UPS", "FedEx", "DHL"])).max(4), delivery_speed: z.enum(["economy", "standard", "express"]), local_preference: z.enum(["local", "shipped", "either"]), pickup_radius_miles: z.number().int().min(1).max(200), max_shipping_cents: z.number().int().min(0).max(100000), packaging_notes: zText(300).nullish() }).partial().optional(),
   }),
 }, async ({ userId, body }) => {
@@ -34,6 +35,7 @@ export const PATCH = route({
   // A new state without coordinates: place the person at the state's centre until they share a location.
   if (body.region && body.lat === undefined) { const c = STATE_CENTROIDS[body.region]; if (c) { p.lat = c[0]; p.lng = c[1]; } }
   for (const [k, col] of [["city", "city"], ["region", "region"], ["postalCode", "postal_code"], ["lat", "lat"], ["lng", "lng"], ["theme", "theme"]] as const) if (body[k] !== undefined) p[col] = body[k];
+  if (body.autoAddPurchases !== undefined) p.auto_add_purchases = body.autoAddPurchases;
   if (body.notifications) p.notification_prefs = body.notifications;
   if (Object.keys(p).length) {
     const { error } = await db().from("profiles").update(p).eq("id", userId);

@@ -1,6 +1,7 @@
 import "server-only";
 import { NextResponse, type NextRequest } from "next/server";
 import { z, ZodError } from "zod";
+import { HttpError, conflict } from "@/lib/errors";
 import { isSameOrigin } from "./origin";
 import { db } from "@/lib/supabase/admin";
 import { publicEnv, serverEnv } from "@/lib/env";
@@ -8,13 +9,10 @@ import { log } from "@/lib/log";
 import { safeEqual } from "@/lib/security/crypto";
 import { authenticateApiKey, getSessionUser, type Scope, type SessionUser } from "./auth";
 
-export class HttpError extends Error {
-  constructor(public status: number, public code: string, message: string, public details?: unknown) { super(message); }
-}
+export { HttpError, conflict };
 export const bad = (message: string, code = "bad_request", details?: unknown) => new HttpError(400, code, message, details);
 export const notFound = (what = "Resource") => new HttpError(404, "not_found", `${what} not found`);
 export const forbidden = (message = "You don't have access to this") => new HttpError(403, "forbidden", message);
-export const conflict = (message: string, code = "conflict") => new HttpError(409, code, message);
 
 type AuthMode = "user" | "admin" | "public" | "cron" | "user_or_key";
 export interface Ctx<B> {

@@ -1,12 +1,10 @@
 import "server-only";
-import { z } from "zod";
 import { db, must } from "@/lib/supabase/admin";
-import { CATALOG_BY_KEY, CATEGORY_BY_SLUG, CONDITION_LABEL, detectCondition, detectDefects, extractSpecs, guessCategory, identifyProduct, type Condition, type SpecQuestion, specQuestion } from "@/lib/catalog";
-import { usd, roundStep } from "@/lib/money";
+import { CATALOG_BY_KEY, CONDITION_LABEL, identifyProduct, type Condition } from "@/lib/catalog";
+import { usd } from "@/lib/money";
 import { interpret, interpretRules, parseDate, type Command } from "@/lib/ai/interpret";
-import { structured, aiAvailable, INJECTION_GUARD } from "@/lib/ai/gateway";
 import { estimateValue } from "@/lib/domain/pricing";
-import { createBuyMission, createListing, createLiquidationMission, createUpgradeMission, agentFor } from "@/lib/domain/missions";
+import { createBuyMission, createUpgradeMission, agentFor } from "@/lib/domain/missions";
 import { createTradeMission } from "@/lib/domain/trading";
 import { logActivity } from "@/lib/domain/activity";
 import { LIVE_MISSION, OPEN_NEGOTIATION, STATUS_LABEL } from "@/lib/domain/states";
@@ -17,19 +15,14 @@ export type Card =
   | { type: "mission"; missionId: string; title: string; kind: string; budgetCents?: number | null; note: string }
   | { type: "estimate"; title: string; cents: number | null; lowCents: number | null; highCents: number | null; confidence: string; sampleSize: number }
   | { type: "upgrade"; sellTitle: string; sellCents: number | null; buyTitle: string; buyCents: number | null; maxNetCents: number; missionId: string }
+  | { type: "link"; title: string; note: string; href: string }
   | { type: "suggestions"; items: string[] }
   | { type: "status"; rows: { label: string; value: string; href?: string }[] };
 
-interface SellDraft {
-  title?: string; brand?: string | null; productKey?: string | null; category?: string; specs: Record<string, string | number>;
-  condition?: Condition; defects: string[]; notes: string[]; media: { storagePath: string }[]; asked: string[]; unknown: string[];
-  priceCents?: number; estimate?: { cents: number | null; confidence: string };
-}
-type ChatState = { flow: "sell"; stage: "identify" | "details" | "price" | "minimum"; draft: SellDraft } | { flow: "buy"; stage: "budget" | "product"; cmd: Command } | null;
+type ChatState = { flow: "buy"; stage: "budget" | "product"; cmd: Command } | null;
 
 export interface Reply { content: string; cards: Card[]; state: ChatState }
 
-const SELL_STATE = (draft: SellDraft, stage: "identify" | "details" | "price" | "minimum"): ChatState => ({ flow: "sell", stage, draft });
 
 // ──────────────────────────────────────────────────────────────────────────
 
@@ -51,21 +44,20 @@ export async function handleChat(userId: string, text: string, attachments: { st
 
 async function route(userId: string, text: string, attachments: { storagePath: string; mediaType: string }[], state: ChatState): Promise<Reply> {
   const t = text.toLowerCase().trim();
-  if (/^(cancel|never ?mind|stop that|start over)\b/.test(t) && state) return { content: "No problem — I've dropped that. What else can I do?", cards: [], state: null };
-  if (state?.flow === "sell") return continueSell(userId, text, attachments, state.draft, state.stage);
+  if (/^(cancel|never ?mind|stop that|start over)\b/.test(t) && state) return { content: "Dropped. What else can I do?", cards: [], state: null };
   if (state?.flow === "buy") return continueBuy(userId, text, state.cmd, state.stage);
-  if (attachments.length && !/\b(find|buy|looking for)\b/.test(t)) return startSell(userId, text, attachments);
+  if (attachments.length && !/\b(find|buy|looking for)\b/.test(t)) return startSell(userId, text);
 
   const cmd = await interpret(text, userId);
   switch (cmd.intent) {
-    case "sell": return startSell(userId, text, attachments, cmd);
+    case "sell": return startSell(userId, text, cmd);
     case "buy": void recordSignal(userId, "search", { productKey: cmd.product_key ?? null, category: cmd.category ?? null, query: cmd.product ?? text }); return startBuy(userId, cmd);
     case "upgrade": return startUpgrade(userId, cmd);
     case "trade": return startTrade(userId, cmd);
-    case "liquidate": return startLiquidation(userId, cmd, text);
+    case "liquidate": return startBulkSale(userId, cmd, text);
     case "pause_purchasing": return pausePurchasing(userId, cmd);
     case "resume": return resumeAgent(userId);
-    case "set_autonomy": return { content: `Changing autonomy affects what I can do with your money, so please confirm it in Settings → Agent. I've opened the way for you.`, cards: [{ type: "suggestions", items: ["Show my agent settings"] }], state: null };
+    case "set_autonomy": return { content: `Changing autonomy affects what I can do with your money, so so only you can change it, in Agent settings.`, cards: [{ type: "link", title: "Open agent settings", note: "Autonomy and limits", href: "/settings?tab=agent" }], state: null };
     case "status": return status(userId);
     case "valuation": return valuation(userId, cmd);
     default: return help();
@@ -85,7 +77,7 @@ async function valuation(userId: string, cmd: Command): Promise<Reply> {
     };
   }
   const { data: items } = await db().from("inventory_items").select("id, title, product_key, condition, estimated_value_cents, visibility").eq("user_id", userId).is("archived_at", null).order("estimated_value_cents", { ascending: false, nullsFirst: false }).limit(25);
-  if (!items?.length) return { content: "You haven't added anything yet. Tell me what you own, like \"what's my iPhone 15 Pro worth?\", or snap a photo and I'll price it.", cards: [{ type: "suggestions", items: ["What's my MacBook Air M2 worth?", "Sell something"] }], state: null };
+  if (!items?.length) return { content: "You haven't added anything yet. Tell me what you own, like \"what's my iPhone 15 Pro worth?\", or add it to your inventory and I'll track its value.", cards: [{ type: "suggestions", items: ["What's my MacBook Air M2 worth?", "Sell something"] }], state: null };
   const fresh = await Promise.all(items.map(async (i) => i.product_key ? { ...i, est: await estimateValue(i.product_key, i.condition as Condition) } : { ...i, est: null }));
   const keys = fresh.map((i) => i.product_key).filter(Boolean) as string[];
   const { data: demand } = keys.length ? await db().from("buying_intents").select("product_key").in("product_key", keys).eq("status", "active").neq("user_id", userId) : { data: [] };
@@ -96,192 +88,36 @@ async function valuation(userId: string, cmd: Command): Promise<Reply> {
   const rows = fresh.slice(0, 8).map((i) => ({ label: i.title, value: `${value(i) ? usd(value(i)) : "Not enough data"}${i.est?.confidence && i.est.confidence !== "none" ? `, ${i.est.confidence} confidence` : ""}${i.product_key && want.get(i.product_key) ? `, ${want.get(i.product_key)} looking` : ""}`, href: "/inventory" }));
   return {
     content: `Your ${fresh.length} item${fresh.length > 1 ? "s are" : " is"} worth about **${usd(total)}** at today's prices.${hot.length ? ` Buyers are actively looking for your ${hot.slice(0, 2).map((h) => h.title).join(" and ")}.` : ""}`,
-    cards: [{ type: "status", rows }, { type: "suggestions", items: hot.length ? [`Sell my ${hot[0].title}`, "Clear out everything by next month"] : ["Clear out everything by next month", "What are you working on?"] }],
+    cards: [{ type: "status", rows }, { type: "suggestions", items: hot.length ? [`Sell my ${hot[0].title}`, "Sell my listings by next month"] : ["Sell my listings by next month", "What are you working on?"] }],
     state: null,
   };
 }
 
 function help(): Reply {
   return {
-    content: "Tell me an outcome and I'll handle the rest. I can buy, sell, upgrade, trade, or clear out a whole apartment — negotiating with other agents within the limits you've set.",
+    content: "Tell me an outcome and I'll handle the rest. I can buy, sell, upgrade, trade, or sell a group of listings by a deadline, negotiating with other agents within the limits you've set.",
     cards: [{ type: "suggestions", items: ["Find me a MacBook Air M4 under $800", "Sell my old gaming PC for at least $600", "Upgrade my iPhone for less than $200 out of pocket", "What are you working on?"] }],
     state: null,
   };
 }
 
 // ──────────────────────────────────────────────────────────────────────────
-// Selling: conversational listing creation
+// Selling: the person writes and publishes the listing, the agent takes over afterwards
 // ──────────────────────────────────────────────────────────────────────────
 
-const VisionId = z.object({
-  title: z.string(), brand: z.string().nullable(), category: z.string(), catalog_key: z.string().nullable(),
-  visible_condition: z.enum(["new", "like_new", "good", "fair", "poor"]).nullable(),
-  visible_defects: z.array(z.string()), visible_specs: z.record(z.string(), z.union([z.string(), z.number()])),
-  certainty: z.enum(["high", "medium", "low"]),
-});
-
-async function identifyFromPhotos(userId: string, attachments: { storagePath: string; mediaType: string }[]) {
-  if (!attachments.length || !(await aiAvailable(userId))) return null;
-  const parts = [];
-  for (const a of attachments.slice(0, 3)) {
-    const { data } = await db().storage.from("media").download(a.storagePath);
-    if (!data) continue;
-    parts.push({ type: "image" as const, mediaType: a.mediaType, data: Buffer.from(await data.arrayBuffer()).toString("base64") });
-  }
-  if (!parts.length) return null;
-  const r = await structured({
-    purpose: "identify.product", tier: "complex", schema: VisionId, maxTokens: 1500,
-    system: `Identify the product in these photos for a resale listing. Only report what is visible; never guess hidden specs like RAM or storage. Categories: ${Object.keys(CATEGORY_BY_SLUG).join(", ")}. Catalog keys: ${Object.keys(CATALOG_BY_KEY).join(", ")}.`,
-    content: [...parts, { type: "text", text: "What is this item? Note any visible wear or damage." }],
-  }, { userId });
-  return r.ok ? r.data : null;
-}
-
-function nextQuestions(d: SellDraft): SpecQuestion[] {
-  const cat = CATEGORY_BY_SLUG[d.category ?? "other"] ?? CATEGORY_BY_SLUG.other;
-  return cat.questions.filter((q) => q.required && d.specs[q.key] === undefined && !d.unknown.includes(q.key) && !(q.key === "issues" && (d.condition || d.defects.length)) && !(q.key === "model_year" && d.productKey));
-}
-
-function applyAnswer(d: SellDraft, text: string) {
-  const id = identifyProduct(text);
-  if (id && !d.productKey) { d.productKey = id.product.key; d.title = id.product.title; d.brand = id.product.brand; d.category = id.product.category; }
-  Object.assign(d.specs, extractSpecs(text));
-  const cond = detectCondition(text);
-  if (cond) d.condition = cond;
-  d.defects = [...new Set([...d.defects, ...detectDefects(text)])];
-  if (/\b(no (damage|issues|problems|scratches)|perfect|flawless|works (great|perfectly|fine))\b/i.test(text)) { d.specs.issues = d.specs.issues ?? "None reported"; d.condition = d.condition ?? "like_new"; }
-  const year = text.match(/\b(20[12]\d)\b/);
-  if (year) d.specs.model_year = d.specs.model_year ?? `${year[1]}${d.specs.chip ? ` ${d.specs.chip}` : ""}`;
-  const batt = text.match(/(\d{2,3})\s?%/);
-  if (batt) d.specs.battery_health = `${batt[1]}%`;
-  const cycles = text.match(/(\d{1,4})\s?cycles?/i);
-  if (cycles) d.specs.battery_health = `${cycles[1]} cycles`;
-  if (/\b(charger|box|cable|case|controller)s?\b/i.test(text) && /\b(includ|comes with|with (the )?(original )?)/i.test(text)) d.specs.accessories = text.match(/(?:includ\w*|comes with|with)\s+(.+?)(?:\.|$)/i)?.[1]?.slice(0, 80) ?? "Accessories included";
-  const dims = text.match(/(\d+(?:\.\d+)?)\s?["x×]\s?(\d+(?:\.\d+)?)\s?["x×]\s?(\d+(?:\.\d+)?)/);
-  if (dims) d.specs.dimensions = `${dims[1]}" × ${dims[2]}" × ${dims[3]}"`;
-  if (/\b(don'?t know|not sure|no idea|unknown|skip)\b/i.test(text)) {
-    const pending = nextQuestions(d).slice(0, 2).map((q) => q.key);
-    d.unknown = [...new Set([...d.unknown, ...pending])];
-  }
-  if (d.specs.issues === undefined && (d.defects.length || cond)) d.specs.issues = d.defects.length ? d.defects.join(", ") : "None reported";
-  d.notes.push(text.slice(0, 400));
-}
-
-async function startSell(userId: string, text: string, attachments: { storagePath: string; mediaType: string }[], cmd?: Command): Promise<Reply> {
-  const d: SellDraft = { specs: {}, defects: [], notes: [], media: attachments.map((a) => ({ storagePath: a.storagePath })), asked: [], unknown: [] };
-  const vision = await identifyFromPhotos(userId, attachments);
-  if (vision && vision.certainty !== "low") {
-    d.title = vision.title; d.brand = vision.brand; d.category = CATEGORY_BY_SLUG[vision.category] ? vision.category : guessCategory(vision.title) ?? "other";
-    d.productKey = vision.catalog_key && CATALOG_BY_KEY[vision.catalog_key] ? vision.catalog_key : identifyProduct(vision.title)?.product.key ?? null;
-    if (vision.visible_condition) d.condition = vision.visible_condition;
-    d.defects = vision.visible_defects;
-    Object.assign(d.specs, vision.visible_specs);
-  }
-  const fromText = cmd?.product_key ? CATALOG_BY_KEY[cmd.product_key] : identifyProduct(text)?.product;
-  if (!d.title && fromText) { d.title = fromText.title; d.brand = fromText.brand; d.productKey = fromText.key; d.category = fromText.category; }
-  if (!d.category) d.category = cmd?.category ?? guessCategory(text) ?? undefined;
-  applyAnswer(d, text.replace(/^(i want to |please )?(sell|list) (my )?/i, ""));
-  if (cmd?.min_cents) d.priceCents = undefined;
-  const minFromCmd = cmd?.min_cents ?? null;
-
-  if (!d.category) {
-    return { content: attachments.length ? "Thanks for the photo. What is it? A short description like \"MacBook Air M2, 8GB\" is perfect." : "What would you like to sell? Describe it or attach a photo.", cards: [], state: SELL_STATE(d, "identify") };
-  }
-  const state = await askDetails(userId, d, minFromCmd);
-  return state;
-}
-
-async function askDetails(userId: string, d: SellDraft, minFromCmd: number | null = null): Promise<Reply> {
-  const qs = nextQuestions(d);
-  const what = d.title ? `It looks like a ${d.title}` : `Got it — ${CATEGORY_BY_SLUG[d.category!]?.name.toLowerCase().replace(/s$/, "")}`;
-  if (qs.length) {
-    const ask = qs.slice(0, 2);
-    d.asked.push(...ask.map((q) => q.key));
-    const lead = d.asked.length <= 2 ? `${what}. ` : "";
-    return { content: `${lead}${ask.map((q) => q.ask).join(" ")}`, cards: [], state: SELL_STATE(d, "details") };
-  }
-  return recommendPrice(userId, d, minFromCmd);
-}
-
-async function recommendPrice(userId: string, d: SellDraft, minFromCmd: number | null): Promise<Reply> {
-  d.condition = d.condition ?? "good";
-  const est = await estimateValue(d.productKey, d.condition);
-  d.estimate = { cents: est.cents, confidence: est.confidence };
-  const card: Card = { type: "estimate", title: d.title ?? "Your item", cents: est.cents, lowCents: est.lowCents, highCents: est.highCents, confidence: est.confidence, sampleSize: est.sampleSize };
-  if (est.cents) {
-    d.priceCents = roundStep(est.cents * (est.confidence === "high" ? 1.05 : 1.07), "up");
-    if (minFromCmd) {
-      return finalizeListing(userId, d, minFromCmd, "the minimum you gave me");
-    }
-    const basis = est.basis === "transactions" ? `${est.sampleSize} comparable sale${est.sampleSize === 1 ? "" : "s"}` : "reference pricing (low confidence — no recent sales yet)";
-    return { content: `I'd recommend listing it for around ${usd(d.priceCents)} based on ${basis}. What's the minimum you'd accept?`, cards: [card], state: SELL_STATE(d, "minimum") };
-  }
-  return { content: "I don't have enough comparable sales to estimate a fair price reliably. What would you like to ask for it?", cards: [card], state: SELL_STATE(d, "price") };
-}
-
-async function continueSell(userId: string, text: string, attachments: { storagePath: string; mediaType: string }[], d: SellDraft, stage: string): Promise<Reply> {
-  d.media.push(...attachments.map((a) => ({ storagePath: a.storagePath })));
-  if (stage === "identify") {
-    const id = identifyProduct(text);
-    if (id) { d.title = id.product.title; d.brand = id.product.brand; d.productKey = id.product.key; d.category = id.product.category; }
-    else { d.category = guessCategory(text) ?? "other"; d.title = text.replace(/^(it'?s|this is) (an? |my )?/i, "").slice(0, 80); }
-    applyAnswer(d, text);
-    return askDetails(userId, d);
-  }
-  if (stage === "details") { applyAnswer(d, text); return askDetails(userId, d); }
-  const amount = text.replace(/,/g, "").match(/\$?\s?(\d+(?:\.\d{1,2})?)\s?(k)?/i);
-  const cents = amount ? Math.round(Number(amount[1]) * (amount[2] ? 1000 : 1) * 100) : null;
-  if (stage === "price") {
-    if (!cents) return { content: "What asking price should I use? A number like $450 works.", cards: [], state: SELL_STATE(d, "price") };
-    d.priceCents = cents;
-    return { content: `Listing at ${usd(cents)}. What's the minimum you'd accept? I'll never reveal it to buyers.`, cards: [], state: SELL_STATE(d, "minimum") };
-  }
-  // minimum
-  if (!cents) return { content: "What's the lowest price you'd accept? I keep it confidential.", cards: [], state: SELL_STATE(d, "minimum") };
-  if (d.priceCents && cents > d.priceCents) d.priceCents = roundStep(cents * 1.08, "up");
-  const handleAll = /\b(handle (it|everything)|take care of|you decide|go ahead|auto|just sell)\b/i.test(text);
-  return finalizeListing(userId, d, cents, handleAll ? "handle" : "ask");
-}
-
-const ListingCopy = z.object({ title: z.string(), description: z.string(), tags: z.array(z.string()), disclosures: z.array(z.string()), faq: z.array(z.object({ q: z.string(), a: z.string() })) });
-
-async function writeCopy(userId: string, d: SellDraft): Promise<z.infer<typeof ListingCopy>> {
-  const specLines = Object.entries(d.specs).filter(([k]) => k !== "issues").map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}${/_gb$/.test(k) ? "GB" : /_in$/.test(k) ? '"' : ""}`);
-  const disclosures = [...d.defects, ...(d.specs.issues && d.specs.issues !== "None reported" ? [String(d.specs.issues)] : []), ...d.unknown.map((k) => `Seller doesn't know the ${k.replace(/_/g, " ")}`)];
-  const fallback = {
-    title: [d.title, d.specs.ram_gb ? `${d.specs.ram_gb}GB` : null, d.specs.storage_gb ? `${d.specs.storage_gb}GB` : null].filter(Boolean).join(", ").slice(0, 90) || "Item for sale",
-    description: `${d.title ?? "Item"} in ${CONDITION_LABEL[d.condition ?? "good"].toLowerCase()} condition.${specLines.length ? ` ${specLines.join(". ")}.` : ""}${disclosures.length ? ` Disclosed: ${[...new Set(disclosures)].join("; ")}.` : " No known issues."} Handled end to end by the seller's agent.`,
-    tags: [d.brand, d.category, d.productKey, ...(d.title?.toLowerCase().split(/\s+/) ?? [])].filter((x): x is string => !!x).slice(0, 8),
-    disclosures: [...new Set(disclosures)],
-    faq: Object.entries(d.specs).filter(([k]) => k !== "issues").map(([k, v]) => ({ q: specQuestion(k), a: String(v) })),
-  };
-  const r = await structured({
-    purpose: "listing.copy", tier: "routine", schema: ListingCopy, maxTokens: 1500,
-    system: `Write an honest resale listing. Use ONLY the facts given; never invent specifications or hide defects. Every disclosure provided must appear in disclosures. ${INJECTION_GUARD}`,
-    content: [{ type: "text", text: JSON.stringify({ product: d.title, brand: d.brand, condition: d.condition, specs: d.specs, disclosures: fallback.disclosures, seller_notes: d.notes }) }],
-  }, { userId });
-  if (!r.ok) return fallback;
-  // Guarantee disclosures survive regardless of model output.
-  return { ...r.data, disclosures: [...new Set([...fallback.disclosures, ...r.data.disclosures])] };
-}
-
-async function finalizeListing(userId: string, d: SellDraft, minCents: number, mode: string): Promise<Reply> {
-  const copy = await writeCopy(userId, d);
-  const priceCents = d.priceCents ?? roundStep(minCents * 1.12, "up");
-  const autoSell = mode !== "ask";
-  const { listing } = await createListing(userId, {
-    title: copy.title, description: copy.description, category: d.category ?? "other", brand: d.brand ?? null, productKey: d.productKey ?? null,
-    specs: Object.fromEntries(Object.entries(d.specs).filter(([k]) => k !== "issues")), condition: d.condition ?? "good", defects: d.defects,
-    disclosures: copy.disclosures, tags: copy.tags, faq: copy.faq, priceCents, minPriceCents: Math.min(minCents, priceCents), autoSell,
-    media: d.media,
-  });
-  const img = d.media[0] ? (await db().storage.from("media").createSignedUrl(d.media[0].storagePath, 3600)).data?.signedUrl ?? null : null;
+async function startSell(userId: string, text: string, cmd?: Command): Promise<Reply> {
+  const product = cmd?.product_key ? CATALOG_BY_KEY[cmd.product_key] : identifyProduct(text)?.product;
+  const typed = cmd?.product ?? (text.match(/\b(?:sell|list)\s+(?:my |an? |the )?(?:old )?(.{3,80}?)(?:\s+for\b|\.|,|$)/i)?.[1] || null);
+  const { data: items } = await db().from("inventory_items").select("id, title, product_key, never_sell, visibility").eq("user_id", userId).is("archived_at", null).limit(100);
+  const owned = (items ?? []).find((i) => (product && i.product_key === product.key) || (typed && i.title.toLowerCase().includes(typed.toLowerCase())));
+  if (owned?.never_sell) return { content: `You marked your ${owned.title} as never sell, so I'll leave it alone. You can change that in your inventory.`, cards: [{ type: "link", title: "Open inventory", note: owned.title, href: "/inventory" }], state: null };
+  if (owned?.visibility === "listed") return { content: `Your ${owned.title} is already listed, and I'm working on it.`, cards: [{ type: "link", title: "See your listings", note: owned.title, href: "/listings" }], state: null };
+  const q = new URLSearchParams();
+  if (owned) q.set("item", owned.id); else if (product || typed) q.set("title", product?.title ?? typed!);
+  if (cmd?.min_cents) q.set("min", String(cmd.min_cents));
   return {
-    content: autoSell
-      ? `Done. Your listing is live at ${usd(priceCents)}. I'll find buyers, negotiate, and sell automatically at ${usd(minCents)} or more — your minimum stays private.`
-      : `Your listing is live at ${usd(priceCents)}. I'll negotiate and ask you before accepting any sale.`,
-    cards: [{ type: "listing", listingId: listing.id, title: listing.title, priceCents, condition: CONDITION_LABEL[listing.condition], image: img, note: "Your agent will find buyers, negotiate qualifying offers, and coordinate the transaction." }],
-    state: null,
+    content: `You write the listing, so buyers only ever read what you've confirmed. I'll help with the price if you want it, and once you publish I take over: finding buyers, answering them, negotiating and arranging delivery.${cmd?.min_cents ? ` I'll carry over your ${usd(cmd.min_cents)} minimum.` : ""}`,
+    cards: [{ type: "link", title: `List ${owned?.title ?? product?.title ?? "your item"}`, note: "Takes about two minutes", href: `/listings/new${q.size ? `?${q}` : ""}` }], state: null,
   };
 }
 
@@ -290,7 +126,7 @@ async function finalizeListing(userId: string, d: SellDraft, minCents: number, m
 // ──────────────────────────────────────────────────────────────────────────
 
 async function startBuy(userId: string, cmd: Command): Promise<Reply> {
-  if (!cmd.product) return { content: "What are you looking for? Be as specific as you like — model, specs, condition.", cards: [], state: { flow: "buy", stage: "product", cmd } };
+  if (!cmd.product) return { content: "What are you looking for? Be as specific as you like: model, specs, condition.", cards: [], state: { flow: "buy", stage: "product", cmd } };
   if (!cmd.max_cents) {
     const est = await estimateValue(cmd.product_key, cmd.min_condition ?? "good");
     return { content: `What's the most you'd spend all-in (including shipping and tax)?${est.cents ? ` Used ones typically go for about ${usd(est.cents)}.` : ""}`, cards: est.cents ? [{ type: "estimate", title: cmd.product, cents: est.cents, lowCents: est.lowCents, highCents: est.highCents, confidence: est.confidence, sampleSize: est.sampleSize }] : [], state: { flow: "buy", stage: "budget", cmd } };
@@ -304,7 +140,7 @@ async function continueBuy(userId: string, text: string, cmd: Command, stage: st
     return startBuy(userId, { ...cmd, ...Object.fromEntries(Object.entries(more).filter(([, v]) => v !== null && !(typeof v === "object" && !Object.keys(v as object).length))), intent: "buy" } as Command);
   }
   const amount = text.replace(/,/g, "").match(/\$?\s?(\d+(?:\.\d{1,2})?)\s?(k)?/i);
-  if (!amount) return { content: "Just a number is fine — e.g. $750.", cards: [], state: { flow: "buy", stage: "budget", cmd } };
+  if (!amount) return { content: "Just a number is fine, like $750.", cards: [], state: { flow: "buy", stage: "budget", cmd } };
   return launchBuy(userId, { ...cmd, max_cents: Math.round(Number(amount[1]) * (amount[2] ? 1000 : 1) * 100) });
 }
 
@@ -332,11 +168,11 @@ async function startUpgrade(userId: string, cmd: Command): Promise<Reply> {
   const currentKey = cmd.product_key ?? owned?.product_key ?? null;
   const currentTitle = currentKey ? CATALOG_BY_KEY[currentKey]?.title ?? cmd.product! : owned?.title ?? cmd.product ?? "current device";
   const targetTitle = cmd.target_product_key ? CATALOG_BY_KEY[cmd.target_product_key]?.title ?? cmd.target_product! : cmd.target_product ?? "newer model";
-  const r = await createUpgradeMission(userId, { currentItemId: owned?.id ?? null, currentTitle, currentProductKey: currentKey, targetTitle, targetProductKey: cmd.target_product_key, maxNetCents: cmd.max_cents, requireReplacementFirst: true });
+  const r = await createUpgradeMission(userId, { currentItemId: owned?.id ?? null, currentTitle, currentProductKey: currentKey, targetTitle, targetProductKey: cmd.target_product_key, maxNetCents: cmd.max_cents, requireReplacementFirst: true, alternatives: [] });
   const net = r.estimate.buyCents && r.estimate.sellCents ? r.estimate.buyCents - Math.round(r.estimate.sellCents * 0.9) : null;
   return {
-    content: `Upgrade mission started. I'll secure the ${targetTitle} first, then sell your ${currentTitle}, keeping your net cost under ${usd(cmd.max_cents)}.${net !== null ? ` Based on current estimates, the net looks like about ${usd(net)} before fees and shipping.` : " I don't have enough price data yet to estimate the net reliably."}`,
-    cards: [{ type: "upgrade", sellTitle: currentTitle, sellCents: r.estimate.sellCents, buyTitle: targetTitle, buyCents: r.estimate.buyCents, maxNetCents: cmd.max_cents, missionId: r.mission.id }],
+    content: `Upgrade mission started. I'll look for the ${targetTitle} and keep your net cost at or under ${usd(cmd.max_cents)}. ${r.needsListing ? `Prepare the listing for your ${currentTitle} and I'll sell it.` : `Your ${currentTitle} is already listed, so I'll work on both.`}${net !== null ? ` Based on current estimates, the net looks like about ${usd(net)} before fees and shipping.` : " I don't have enough price data yet to estimate the net reliably."}`,
+    cards: [{ type: "upgrade", sellTitle: currentTitle, sellCents: r.estimate.sellCents, buyTitle: targetTitle, buyCents: r.estimate.buyCents, maxNetCents: cmd.max_cents, missionId: r.mission.id }, ...(r.needsListing ? [{ type: "link" as const, title: `List your ${currentTitle}`, note: "Needed to fund the upgrade", href: `/listings/new?mission=${r.mission.id}${owned ? `&item=${owned.id}` : ""}` }] : [])],
     state: null,
   };
 }
@@ -349,15 +185,11 @@ async function startTrade(userId: string, cmd: Command): Promise<Reply> {
   return { content: `I'm looking for agents who want your ${give.title} and have a ${cmd.target_product}. I'll also check multi-way trades. Cash adjustments stay under ${usd(cmd.max_cents ?? 5000)}, and nothing executes until everyone accepts.`, cards: [{ type: "mission", missionId: m.id, title: m.title, kind: "trade", budgetCents: m.budget_cents, note: "Searching for trade partners" }], state: null };
 }
 
-async function startLiquidation(userId: string, cmd: Command, text: string): Promise<Reply> {
-  const deadline = cmd.deadline_iso ?? parseDate(text)?.toISOString() ?? new Date(Date.now() + 14 * 864e5).toISOString();
-  const r = await createLiquidationMission(userId, { deadlineAt: deadline, instruction: text, goal: /\b(fast|quick|asap)\b/i.test(text) ? "fast" : "max" });
-  if (!r.listed && !r.skipped) return { content: "Your inventory is empty, so there's nothing to list yet. Add your belongings in Inventory (photos are enough) and I'll build the plan.", cards: [], state: null };
-  return {
-    content: `Plan ready: I listed ${r.listed} item${r.listed === 1 ? "" : "s"} with prices that step down toward safe floors as ${new Date(deadline).toLocaleDateString("en-US", { month: "long", day: "numeric" })} approaches.${r.skipped ? ` ${r.skipped} item${r.skipped === 1 ? "" : "s"} need${r.skipped === 1 ? "s" : ""} more detail before I can price ${r.skipped === 1 ? "it" : "them"} honestly.` : ""} Furniture is local pickup only; I'll schedule pickups around your deadline.`,
-    cards: [{ type: "mission", missionId: r.mission.id, title: r.mission.title, kind: "liquidate", note: `${r.listed} listed` }],
-    state: null,
-  };
+async function startBulkSale(userId: string, cmd: Command, text: string): Promise<Reply> {
+  const deadline = cmd.deadline_iso ?? parseDate(text)?.toISOString();
+  const { count } = await db().from("listings").select("id", { count: "exact", head: true }).eq("seller_user_id", userId).in("status", ["active", "draft"]);
+  if (!count) return { content: "I can sell a group of listings by one deadline, but you'll need to create the listings first. Start with the item worth most.", cards: [{ type: "link", title: "Create a listing", note: "Each item gets its own", href: "/listings/new" }], state: null };
+  return { content: `You have ${count} ${count === 1 ? "listing" : "listings"} I can sell as a group${deadline ? ` by ${new Date(deadline).toLocaleDateString("en-US", { month: "long", day: "numeric" })}` : ""}. Choose which ones, and the least you'd take in total.`, cards: [{ type: "link", title: "Set up a bulk sale", note: `${count} to choose from`, href: `/missions/new?kind=liquidate${deadline ? `&deadline=${deadline.slice(0, 10)}` : ""}` }], state: null };
 }
 
 async function pausePurchasing(userId: string, cmd: Command): Promise<Reply> {
@@ -373,7 +205,7 @@ async function resumeAgent(userId: string): Promise<Reply> {
   await db().from("agent_permissions").update({ purchasing_paused_until: null }).eq("user_id", userId);
   await db().from("agents").update({ status: "active", paused_until: null, pause_reason: null }).eq("user_id", userId).eq("status", "paused");
   await logActivity({ userId, type: "agent.resumed", title: "Agent resumed", tone: "positive" });
-  return { content: "I'm back on it — purchasing and negotiations are active again within your limits.", cards: [], state: null };
+  return { content: "I'm back on it. Purchasing and negotiations are active again, within your limits.", cards: [], state: null };
 }
 
 async function status(userId: string): Promise<Reply> {

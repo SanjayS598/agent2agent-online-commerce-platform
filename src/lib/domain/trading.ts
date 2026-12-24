@@ -19,6 +19,7 @@ export async function createTradeMission(userId: string, t: { giveItemId: string
   const agent = await agentFor(userId);
   const item = must(await db().from("inventory_items").select("*").eq("id", t.giveItemId).single(), "item");
   if (item.user_id !== userId) throw Object.assign(new Error("forbidden"), { status: 403 });
+  if (item.never_sell) throw Object.assign(new Error("You marked this item as never sell. Change that in your inventory first."), { status: 409 });
   const mission = must(await db().from("missions").insert({
     user_id: userId, agent_id: agent.id, kind: "trade", title: `Trade ${item.title} for ${t.wantTitle}`, instruction: t.instruction ?? null,
     status: "SEARCHING", budget_cents: t.maxCashCents, params: { give_item_id: item.id, want_title: t.wantTitle, want_product_key: t.wantProductKey ?? null },
@@ -57,6 +58,8 @@ export async function discoverTradeCycles() {
     nodes.push({ missionId: m.id, userId: m.user_id, itemId: it.id, itemTitle: it.title, productKey: it.product_key, condition: it.condition as Condition, want: { title: p.want_title, key: p.want_product_key }, maxCash: m.budget_cents ?? 0, value: est.cents });
   }
   const edge = (a: Node, b: Node) => a.userId !== b.userId && wants(a.want, { title: b.itemTitle, product_key: b.productKey });
+  // Cash adjustments run in the sandbox only: with real payments on, agents propose even swaps.
+  const cashAllowed = paymentProvider().id === "sandbox";
   const used = new Set<string>();
   let created = 0;
   const tryCycle = async (cycle: Node[]) => {
@@ -68,7 +71,7 @@ export async function discoverTradeCycles() {
     });
     for (const p of cycle) {
       const incoming = legs.find((l) => l.receiver.missionId === p.missionId)!.giver.value;
-      if (incoming - p.value > p.maxCash) return; // exceeds that participant's authorized cash
+      if (incoming - p.value > p.maxCash || (!cashAllowed && incoming !== p.value)) return; // exceeds that participant's authorized cash
     }
     const cyc = must(await db().from("trade_cycles").insert({ summary: cycle.map((c) => c.itemTitle).join(" → ") + " → ↺" }).select("id").single(), "cycle");
     for (const l of legs) {
@@ -82,7 +85,7 @@ export async function discoverTradeCycles() {
       await db().from("missions").update({ status: "AWAITING_APPROVAL" }).eq("id", p.missionId);
       await db().from("approvals").insert({
         user_id: p.userId, kind: "trade", title: `Trade proposal: your ${p.itemTitle} for ${gets.itemTitle}`, mission_id: p.missionId,
-        summary: `${cycle.length}-way trade found by agents. ${cash > 0 ? `You add ${usd(cash)}.` : cash < 0 ? `You receive ${usd(-cash)}.` : "Even swap."} Executes only if every party accepts.`,
+        summary: `${cycle.length === 2 ? "Direct trade" : `${cycle.length}-way trade`} found by agents. Values: yours ${usd(p.value)}, theirs ${usd(gets.value)}. ${cash > 0 ? `You add ${usd(cash)}.` : cash < 0 ? `You receive ${usd(-cash)}.` : "Even swap."} Executes only if every party accepts.`,
         payload: { cycle_id: cyc.id, gives: p.itemTitle, gets: gets.itemTitle, cash_cents: cash, participants: cycle.length },
         expires_at: new Date(Date.now() + 24 * 3600e3).toISOString(),
       });
@@ -120,7 +123,7 @@ export async function decideTrade(approvalId: string, userId: string, accept: bo
     await db().from("trade_cycles").update({ status: "executing" }).eq("id", cycleId);
     // Cash adjustments are charged through the payment provider (sandbox by default).
     for (const l of legs ?? []) {
-      if (l.cash_adjustment_cents > 0) await paymentProvider().charge({ amountCents: l.cash_adjustment_cents, applicationFeeCents: 0, currency: "USD", idempotencyKey: `trade:${l.id}`, paymentMethodRef: "sandbox", description: "Trade cash adjustment", metadata: { cycle_id: cycleId } });
+      if (l.cash_adjustment_cents > 0 && paymentProvider().id === "sandbox") await paymentProvider().charge({ amountCents: l.cash_adjustment_cents, transferGroup: `trade:${cycleId}`, currency: "USD", idempotencyKey: `trade:${l.id}`, paymentMethodRef: "sandbox", description: "Trade cash adjustment", metadata: { cycle_id: cycleId } });
       await db().from("inventory_items").update({ user_id: l.receiver_user_id, visibility: "private" }).eq("id", l.item_id);
     }
     await db().from("trade_cycles").update({ status: "completed" }).eq("id", cycleId);

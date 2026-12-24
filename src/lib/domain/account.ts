@@ -4,8 +4,9 @@ import { usd } from "@/lib/money";
 import { encryptSecret, hint, randomToken, sha256 } from "@/lib/security/crypto";
 import { logActivity, notify } from "./activity";
 import { agentFor, setMissionState } from "./missions";
+import { cancelTransaction } from "./transactions";
 import { LIVE_MISSION, OPEN_NEGOTIATION } from "./states";
-import { HttpError, conflict } from "@/lib/server/http";
+import { HttpError, conflict } from "@/lib/errors";
 import type { Scope } from "@/lib/server/auth";
 
 // ───────────────────────────── spending authority ─────────────────────────────
@@ -13,14 +14,16 @@ import type { Scope } from "@/lib/server/auth";
 export interface PermissionPatch {
   max_per_transaction_cents?: number; daily_limit_cents?: number; weekly_limit_cents?: number; monthly_limit_cents?: number;
   max_shipping_cents?: number; approval_threshold_cents?: number; auto_purchase_enabled?: boolean; auto_sale_enabled?: boolean;
+  max_outstanding_cents?: number; min_seller_reputation?: number;
   auto_purchase_categories?: string[]; restricted_categories?: string[]; default_payment_method_id?: string | null; default_payout_account_id?: string | null;
 }
-const LIMIT_KEYS = ["max_per_transaction_cents", "daily_limit_cents", "weekly_limit_cents", "monthly_limit_cents", "max_shipping_cents"] as const;
+const LIMIT_KEYS = ["max_per_transaction_cents", "daily_limit_cents", "weekly_limit_cents", "monthly_limit_cents", "max_shipping_cents", "max_outstanding_cents"] as const;
 
 /** True if the patch grants the agent more authority than it has now (requires step-up re-authentication). */
 export function isEscalation(before: Record<string, unknown>, patch: PermissionPatch): boolean {
   for (const k of LIMIT_KEYS) if (patch[k] !== undefined && patch[k]! > Number(before[k])) return true;
   if (patch.approval_threshold_cents !== undefined && patch.approval_threshold_cents > Number(before.approval_threshold_cents)) return true;
+  if (patch.min_seller_reputation !== undefined && patch.min_seller_reputation < Number(before.min_seller_reputation)) return true;
   if (patch.auto_purchase_enabled && !before.auto_purchase_enabled) return true;
   if (patch.auto_sale_enabled && !before.auto_sale_enabled) return true;
   if (patch.auto_purchase_categories?.some((c) => !(before.auto_purchase_categories as string[]).includes(c))) return true;
@@ -32,7 +35,7 @@ export async function updatePermissions(userId: string, patch: PermissionPatch, 
   const before = must(await db().from("agent_permissions").select("*").eq("user_id", userId).single(), "permissions");
   if (before.version !== expectedVersion) throw conflict("These settings changed in another session. Reload and try again.", "stale_version");
   const next = { ...before, ...patch };
-  if (next.daily_limit_cents > next.weekly_limit_cents || next.weekly_limit_cents > next.monthly_limit_cents) throw new HttpError(400, "invalid_limits", "Daily ≤ weekly ≤ monthly limits, please.");
+  if (next.daily_limit_cents > next.weekly_limit_cents || next.weekly_limit_cents > next.monthly_limit_cents) throw new HttpError(400, "invalid_limits", "The daily limit can't be above the weekly one, or the weekly above the monthly.");
   if (next.max_per_transaction_cents > next.daily_limit_cents) throw new HttpError(400, "invalid_limits", "The per-purchase limit can't exceed the daily limit.");
   for (const k of ["default_payment_method_id", "default_payout_account_id"] as const) {
     if (patch[k]) {
@@ -57,8 +60,11 @@ export async function setAutonomy(userId: string, mode: "scout" | "negotiate" | 
   await logActivity({ userId, agentId: agent.id, type: "agent.autonomy", title: `Autonomy set to ${mode}`, detail: mode === "autonomous" ? "Your agent may complete deals within your spending limits." : mode === "negotiate" ? "Your agent negotiates; you approve final deals." : "Your agent only finds and reports opportunities." });
 }
 
-/** Emergency stop: pauses the agent, every live mission and every open negotiation, and releases pending spending holds. */
-export async function emergencyStop(userId: string) {
+/**
+ * Emergency stop. Pauses the agent, every live mission and negotiation, cancels unpaid deals, turns off buying and
+ * selling without approval, and (unless told otherwise) revokes every external agent key.
+ */
+export async function emergencyStop(userId: string, opts: { revokeKeys?: boolean } = {}) {
   const agent = await agentFor(userId);
   await db().from("agents").update({ status: "paused", paused_until: null, pause_reason: "Emergency stop" }).eq("id", agent.id);
   const { data: missions } = await db().from("missions").select("id").eq("user_id", userId).in("status", [...LIVE_MISSION]);
@@ -67,9 +73,19 @@ export async function emergencyStop(userId: string) {
   await db().from("negotiations").update({ seller_paused: true }).eq("seller_user_id", userId).in("status", OPEN_NEGOTIATION);
   const { data: holds } = await db().from("spending_reservations").select("id, transaction_id").eq("user_id", userId).eq("status", "held");
   for (const h of holds ?? []) if (!h.transaction_id) await db().rpc("settle_spend", { p_reservation: h.id, p_status: "released" });
-  await logActivity({ userId, agentId: agent.id, type: "agent.stopped", title: "Emergency stop", detail: `Paused ${missions?.length ?? 0} missions and all open negotiations. Committed transactions continue so nobody is left mid-delivery.`, tone: "negative" });
-  await notify({ userId, priority: "important", title: "Agent stopped", body: "All autonomous activity is paused until you resume it.", link: "/home" });
-  return { pausedMissions: missions?.length ?? 0 };
+  const { data: unpaid } = await db().from("transactions").select("id").or(`buyer_user_id.eq.${userId},seller_user_id.eq.${userId}`).in("status", ["PENDING_AUTHORIZATION", "PENDING_PAYMENT", "PAYMENT_AUTHENTICATION_REQUIRED"]);
+  let canceled = 0;
+  for (const t of unpaid ?? []) if (await cancelTransaction(t.id, "Stopped by a participant.").catch(() => false)) canceled++;
+  const { data: perms } = await db().from("agent_permissions").select("*").eq("user_id", userId).single();
+  if (perms && (perms.auto_purchase_enabled || perms.auto_sale_enabled)) {
+    await db().from("agent_permissions").update({ auto_purchase_enabled: false, auto_sale_enabled: false, version: perms.version + 1, updated_at: new Date().toISOString() }).eq("user_id", userId);
+    await db().from("permission_changes").insert({ user_id: userId, actor: "user", before: perms, after: { ...perms, auto_purchase_enabled: false, auto_sale_enabled: false }, reason: "Emergency stop" });
+  }
+  let keys = 0;
+  if (opts.revokeKeys !== false) keys = (await db().from("external_agent_credentials").update({ revoked_at: new Date().toISOString(), revoked_reason: "Emergency stop" }).eq("user_id", userId).is("revoked_at", null).select("id")).data?.length ?? 0;
+  await logActivity({ userId, agentId: agent.id, type: "agent.stopped", title: "Emergency stop", detail: `Paused ${missions?.length ?? 0} missions, canceled ${canceled} unpaid ${canceled === 1 ? "deal" : "deals"}, turned off buying and selling without approval, and revoked ${keys} external ${keys === 1 ? "key" : "keys"}. Paid orders continue so nobody is left mid-delivery.`, tone: "negative" });
+  await notify({ userId, priority: "important", title: "Agent stopped", body: "Nothing will be bought, sold or negotiated until you resume.", link: "/home" });
+  return { pausedMissions: missions?.length ?? 0, canceledDeals: canceled, revokedKeys: keys };
 }
 
 export async function resumeAgent(userId: string) {
@@ -139,6 +155,7 @@ const EXPORT_TABLES: [string, string][] = [
   ["user_addresses", "user_id"], ["fulfillment_preferences", "user_id"], ["inventory_items", "user_id"], ["listings", "seller_user_id"],
   ["listing_private", "seller_user_id"], ["missions", "user_id"], ["buying_intents", "user_id"], ["intent_private", "user_id"],
   ["approvals", "user_id"], ["agent_events", "user_id"], ["chat_messages", "user_id"], ["notifications", "user_id"], ["provider_usage", "user_id"],
+  ["wishlist_items", "user_id"], ["upgrade_plans", "user_id"], ["subscriptions", "user_id"], ["ledger_entries", "user_id"], ["reports", "reporter_user_id"],
 ];
 
 export async function exportAccount(userId: string) {

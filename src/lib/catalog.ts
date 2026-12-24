@@ -336,3 +336,13 @@ export function specQuestion(key: string) {
   const label = SPEC_LABEL[key] ?? key.replace(/_/g, " ");
   return /s$/.test(label) && !/ss$/.test(label) ? `What are the ${label}?` : label === "what's included" ? "What's included?" : `What is the ${label}?`;
 }
+
+/** Second-level categories offered on the listing form. */
+export const SUBCATEGORIES: Record<string, string[]> = {
+  laptops: ["Ultraportable", "Gaming laptop", "Workstation", "Chromebook", "2-in-1"], phones: ["iPhone", "Android phone", "Foldable", "Basic phone"],
+  tablets: ["iPad", "Android tablet", "E-reader", "Drawing tablet"], gaming: ["Console", "Handheld", "Desktop PC", "Controller", "Game"],
+  monitors: ["Gaming monitor", "Office monitor", "Ultrawide", "Portable"], audio: ["Headphones", "Earbuds", "Speaker", "Turntable", "Microphone"],
+  cameras: ["Mirrorless", "DSLR", "Compact", "Lens", "Action camera"], furniture: ["Chair", "Desk", "Sofa", "Table", "Bed", "Storage"],
+  appliances: ["Kitchen", "Vacuum", "Laundry", "Heating and cooling"], bikes: ["Road", "Mountain", "Hybrid", "Electric", "Kids"],
+  home: ["Decor", "Lighting", "TV", "Personal care", "Tools"], other: ["Clothing", "Sports", "Books", "Music", "Collectible"],
+};

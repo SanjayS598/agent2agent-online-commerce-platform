@@ -2,17 +2,19 @@ import "server-only";
 import { randomInt } from "node:crypto";
 import { db, must } from "@/lib/supabase/admin";
 import { serverEnv } from "@/lib/env";
+import { feeBpsFor } from "./plans";
+import { ledger } from "./ledger";
 import { CATEGORY_BY_SLUG } from "@/lib/catalog";
 import { usd } from "@/lib/money";
 import { emit } from "./events";
 import { logActivity, notify } from "./activity";
-import { quoteDeal } from "./fees";
+import { quoteDeal, splitShipping } from "./fees";
 import { recordObservation } from "./pricing";
 import { effectiveAutonomy, resumeBuyerMission } from "./negotiation/engine";
 import { OPEN_NEGOTIATION } from "./states";
 import { estimateShipping, shippingProvider, type Address } from "@/lib/shipping/provider";
-import { paymentProvider } from "@/lib/payments/provider";
-import type { Agent, Listing, Mission, Negotiation, Permissions, Transaction } from "./types";
+import { paymentProvider, type ChargeResult } from "@/lib/payments/provider";
+import type { Agent, Listing, ListingPrivate, Mission, Negotiation, Permissions, Transaction } from "./types";
 import { recordSignal } from "@/lib/recs/engine";
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -22,7 +24,7 @@ import { recordSignal } from "@/lib/recs/engine";
 export type PurchaseDecision = { mode: "autonomous" } | { mode: "approval"; reason: string } | { mode: "blocked"; reason: string };
 
 export function evaluatePurchase(input: {
-  autonomy: "scout" | "negotiate" | "autonomous"; perms: Permissions; category: string; totalCents: number; shippingCents: number;
+  autonomy: "scout" | "negotiate" | "autonomous"; perms: Permissions; category: string; totalCents: number; shippingCents: number; sellerReputation?: number;
 }): PurchaseDecision {
   const { perms } = input;
   if (perms.purchasing_paused_until && new Date(perms.purchasing_paused_until) > new Date()) return { mode: "blocked", reason: "Purchasing is paused" };
@@ -30,14 +32,20 @@ export function evaluatePurchase(input: {
   if (input.autonomy !== "autonomous") return { mode: "approval", reason: "Your agent is set to negotiate and ask before buying" };
   if (!perms.auto_purchase_enabled) return { mode: "approval", reason: "Automatic purchases are turned off" };
   if (perms.auto_purchase_categories.length && !perms.auto_purchase_categories.includes(input.category)) return { mode: "approval", reason: `Automatic purchases aren't enabled for ${input.category}` };
+  if (perms.min_seller_reputation > 0 && input.sellerReputation !== undefined && input.sellerReputation < Number(perms.min_seller_reputation)) return { mode: "approval", reason: `This seller is rated ${input.sellerReputation.toFixed(1)}, below your ${Number(perms.min_seller_reputation).toFixed(1)} minimum` };
   if (input.totalCents > perms.max_per_transaction_cents) return { mode: "approval", reason: `Total ${usd(input.totalCents)} is above your ${usd(perms.max_per_transaction_cents)} per-purchase limit` };
   if (perms.approval_threshold_cents > 0 && input.totalCents >= perms.approval_threshold_cents) return { mode: "approval", reason: `Purchases over ${usd(perms.approval_threshold_cents)} need your approval` };
   if (input.shippingCents > perms.max_shipping_cents) return { mode: "approval", reason: `Shipping ${usd(input.shippingCents)} exceeds your ${usd(perms.max_shipping_cents)} shipping limit` };
   return { mode: "autonomous" };
 }
 
-export function evaluateSale(input: { autonomy: "scout" | "negotiate" | "autonomous"; autoSaleEnabled: boolean; listingAutoSell: boolean; priceCents: number; minCents: number | null }): { mode: "autonomous" } | { mode: "approval"; reason: string } {
-  if (input.minCents !== null && input.priceCents < input.minCents) return { mode: "approval", reason: "Below your minimum price" };
+export function evaluateSale(input: {
+  autonomy: "scout" | "negotiate" | "autonomous"; autoSaleEnabled: boolean; listingAutoSell: boolean;
+  /** What the seller would actually receive, and the least they said they'd accept. */
+  netCents: number; minNetCents: number | null; comparableOffers?: number; comparableNeedsApproval?: boolean;
+}): { mode: "autonomous" } | { mode: "approval"; reason: string } {
+  if (input.minNetCents !== null && input.netCents < input.minNetCents) return { mode: "approval", reason: "You'd receive less than your minimum" };
+  if (input.comparableNeedsApproval && (input.comparableOffers ?? 0) > 0) return { mode: "approval", reason: `${input.comparableOffers} other ${input.comparableOffers === 1 ? "buyer is" : "buyers are"} offering about the same, and you asked to choose` };
   if (input.listingAutoSell) return { mode: "autonomous" };
   if (input.autonomy === "autonomous" && input.autoSaleEnabled) return { mode: "autonomous" };
   return { mode: "approval", reason: "You asked to approve sales for this listing" };
@@ -48,6 +56,7 @@ const LIMIT_REASON: Record<string, string> = {
   daily_limit: "would exceed your daily spending limit",
   weekly_limit: "would exceed your weekly spending limit",
   monthly_limit: "would exceed your monthly spending limit",
+  outstanding_limit: "would exceed the most you allow in open purchases at once",
   mission_budget_exceeded: "would exceed this mission's budget",
   purchasing_paused: "purchasing is paused",
 };
@@ -69,12 +78,14 @@ export async function commitDeal(negotiationId: string) {
   const buyerMission = n.buyer_mission_id ? ((await db().from("missions").select("*").eq("id", n.buyer_mission_id).single()).data as Mission) : null;
   const buyerPerms = must(await db().from("agent_permissions").select("*").eq("user_id", n.buyer_user_id).single(), "perms") as Permissions;
   const sellerPerms = must(await db().from("agent_permissions").select("*").eq("user_id", n.seller_user_id).single(), "perms") as Permissions;
-  const lp = (await db().from("listing_private").select("*").eq("listing_id", l.id).maybeSingle()).data;
+  const lp = (await db().from("listing_private").select("*").eq("listing_id", l.id).maybeSingle()).data as ListingPrivate | null;
+  const payer = n.shipping_payer ?? l.shipping_payer;
+  const feeBps = await feeBpsFor(n.seller_user_id);
   const buyerProfile = (await db().from("profiles").select("region, postal_code").eq("id", n.buyer_user_id).single()).data;
 
   const shipping = n.delivery_method === "ship"
     ? await estimateShipping(l.postal_code, buyerProfile?.postal_code ?? null, l.weight_oz ?? CATEGORY_BY_SLUG[l.category]?.defaultWeightOz ?? 48) : 0;
-  const quote = quoteDeal({ priceCents: n.agreed_cents, shippingCents: shipping, shippingPaidBy: l.shipping_payer, buyerRegion: buyerProfile?.region, platformFeeBps: serverEnv.platformFeeBps });
+  const quote = quoteDeal({ priceCents: n.agreed_cents, shippingCents: shipping, shippingPaidBy: payer, buyerRegion: buyerProfile?.region, platformFeeBps: feeBps });
 
   const abort = async (reason: string) => {
     await db().from("negotiations").update({ status: "CANCELED", status_reason: reason }).eq("id", n.id).eq("status", "ACCEPTED");
@@ -94,6 +105,9 @@ export async function commitDeal(negotiationId: string) {
   const res = must(await db().rpc("reserve_listing", { p_listing: l.id, p_negotiation: n.id, p_buyer: n.buyer_user_id, p_ttl_minutes: 90 }), "reserve") as { ok: boolean; code?: string; reservation_id?: string };
   if (!res.ok) return abort(res.code === "already_reserved" || res.code === "listing_unavailable" ? "The item was just reserved by another buyer." : `Reservation failed (${res.code}).`);
 
+  // Buyers offering within 3% of this deal, counted before their negotiations close.
+  const { data: near } = await db().from("negotiations").select("id").eq("listing_id", l.id).neq("id", n.id).in("status", OPEN_NEGOTIATION).gte("last_buyer_cents", Math.floor(n.agreed_cents * 0.97));
+
   // 3. Close competing negotiations on both sides.
   const competing = await db().from("negotiations").select("id, buyer_user_id, buyer_mission_id").or(`listing_id.eq.${l.id}${buyerMission ? `,buyer_mission_id.eq.${buyerMission.id}` : ""}`).neq("id", n.id).in("status", OPEN_NEGOTIATION);
   for (const c of competing.data ?? []) {
@@ -103,13 +117,14 @@ export async function commitDeal(negotiationId: string) {
   }
 
   // 4. Authorization (both sides), then spending reservation.
-  const buyerDecision = evaluatePurchase({ autonomy: effectiveAutonomy(buyerAgent, buyerMission), perms: buyerPerms, category: l.category, totalCents: quote.totalCents, shippingCents: l.shipping_payer === "seller" ? 0 : shipping });
+  const buyerDecision = evaluatePurchase({ autonomy: effectiveAutonomy(buyerAgent, buyerMission), perms: buyerPerms, category: l.category, totalCents: quote.totalCents, shippingCents: splitShipping(shipping, payer).buyer, sellerReputation: Number(sellerAgent.reputation_score) });
   if (buyerDecision.mode === "blocked") {
     await db().rpc("release_listing", { p_reservation: res.reservation_id, p_reason: "released" });
     return abort(`Purchase blocked: ${buyerDecision.reason}.`);
   }
   const sellerMission = n.seller_mission_id ? ((await db().from("missions").select("*").eq("id", n.seller_mission_id).single()).data as Mission) : null;
-  const saleDecision = evaluateSale({ autonomy: effectiveAutonomy(sellerAgent, sellerMission), autoSaleEnabled: sellerPerms.auto_sale_enabled, listingAutoSell: !!lp?.auto_sell, priceCents: n.agreed_cents, minCents: lp?.min_price_cents ?? null });
+  const saleDecision = evaluateSale({ autonomy: effectiveAutonomy(sellerAgent, sellerMission), autoSaleEnabled: sellerPerms.auto_sale_enabled, listingAutoSell: !!lp?.auto_sell,
+    netCents: lp?.min_net_cents ? quote.sellerNetCents : quote.priceCents, minNetCents: lp?.min_net_cents ?? lp?.min_price_cents ?? null, comparableOffers: near?.length ?? 0, comparableNeedsApproval: !!lp?.comparable_requires_approval });
 
   let spendId: string | null = null;
   let buyerNeedsApproval = buyerDecision.mode === "approval";
@@ -130,7 +145,7 @@ export async function commitDeal(negotiationId: string) {
     buyer_agent_id: n.buyer_agent_id, seller_agent_id: n.seller_agent_id, buyer_mission_id: n.buyer_mission_id, seller_mission_id: n.seller_mission_id,
     item_title: l.title, price_cents: quote.priceCents, shipping_cents: quote.shippingCents, tax_cents: quote.taxCents, buyer_fee_cents: quote.buyerFeeCents,
     platform_fee_cents: quote.platformFeeCents, total_cents: quote.totalCents, seller_net_cents: quote.sellerNetCents,
-    delivery_method: n.delivery_method ?? "ship", terms: { ...(n.agreed_terms ?? {}), shipping_paid_by: l.shipping_payer },
+    delivery_method: n.delivery_method ?? "ship", terms: { ...(n.agreed_terms ?? {}), shipping_paid_by: payer, fee_bps: feeBps, handling_days: l.handling_days, accepts_returns: l.accepts_returns },
     status: "PENDING_AUTHORIZATION", authorization_mode: approvalsRequired.length ? "user_approved" : "autonomous",
     spending_reservation_id: spendId, reservation_id: res.reservation_id, idempotency_key: `tx:${n.id}`,
     is_simulated: paymentProvider().sandbox, approvals_required: approvalsRequired,
@@ -150,8 +165,8 @@ export async function commitDeal(negotiationId: string) {
   if (sellerNeedsApproval) {
     await db().from("approvals").insert({
       user_id: n.seller_user_id, kind: "sale", title: `Approve sale: ${l.title}`,
-      summary: `A buyer agreed to ${usd(quote.priceCents)}. You'd receive ${usd(quote.sellerNetCents)} after fees${quote.shippingPaidBy === "seller" ? " and shipping" : ""}.`,
-      payload: { quote, listing_id: l.id }, negotiation_id: n.id, transaction_id: tx.id, mission_id: n.seller_mission_id, listing_id: l.id,
+      summary: `A buyer agreed to ${usd(quote.priceCents)}. You'd receive ${usd(quote.sellerNetCents)} after fees${quote.shippingPaidBy === "seller" ? " and shipping" : quote.shippingPaidBy === "split" ? " and your half of shipping" : ""}. ${saleDecision.mode === "approval" ? saleDecision.reason : ""}.`,
+      payload: { quote, listing_id: l.id, reason: saleDecision.mode === "approval" ? saleDecision.reason : "" }, negotiation_id: n.id, transaction_id: tx.id, mission_id: n.seller_mission_id, listing_id: l.id,
       expires_at: new Date(Date.now() + 80 * 60e3).toISOString(),
     });
     await notify({ userId: n.seller_user_id, priority: "action", title: `Approve selling ${l.title} for ${usd(quote.priceCents)}?`, body: `You'd net ${usd(quote.sellerNetCents)}.`, link: `/transactions/${tx.id}` });
@@ -224,81 +239,162 @@ async function maybeProceed(txId: string) {
 // Payment
 // ──────────────────────────────────────────────────────────────────────────
 
+interface PaymentRow { id: string; transaction_id: string; payment_method_id: string | null; provider: string; provider_ref: string | null; charge_ref: string | null; amount_cents: number; status: string; attempt: number; idempotency_key: string; refunded_cents: number }
+const loadTx = async (id: string) => must(await db().from("transactions").select("*").eq("id", id).single(), "tx") as Transaction;
+const latestPayment = async (txId: string) => (await db().from("payments").select("*").eq("transaction_id", txId).order("attempt", { ascending: false }).order("created_at", { ascending: false }).limit(1).maybeSingle()).data as PaymentRow | null;
+
+/**
+ * Charges the buyer. The payment row is written before the provider is called and its key never changes for an attempt,
+ * so a crash, a retry or a duplicate event reuses the same charge instead of making a second one.
+ */
 export async function processPayment(txId: string) {
-  const tx = must(await db().from("transactions").select("*").eq("id", txId).single(), "tx") as Transaction;
+  const tx = await loadTx(txId);
   if (tx.status !== "PENDING_PAYMENT" && tx.status !== "PAYMENT_AUTHENTICATION_REQUIRED") return;
-  const perms = must(await db().from("agent_permissions").select("default_payment_method_id").eq("user_id", tx.buyer_user_id).single(), "perms");
-  let pm = perms.default_payment_method_id ? (await db().from("payment_methods").select("*").eq("id", perms.default_payment_method_id).eq("status", "active").maybeSingle()).data : null;
-  if (!pm) pm = (await db().from("payment_methods").select("*").eq("user_id", tx.buyer_user_id).eq("status", "active").order("is_default", { ascending: false }).limit(1).maybeSingle()).data;
-  if (!pm) {
-    const exists = await db().from("approvals").select("id").eq("transaction_id", tx.id).eq("kind", "payment_authentication").eq("status", "pending").maybeSingle();
-    if (!exists.data) {
-      await db().from("approvals").insert({ user_id: tx.buyer_user_id, kind: "payment_authentication", title: "Add a payment method to finish your purchase", summary: `${tx.item_title} is reserved for you. Connect a card or bank account, then approve.`, payload: { need: "payment_method" }, transaction_id: tx.id });
-      await notify({ userId: tx.buyer_user_id, priority: "action", title: "Payment method needed", body: `Connect a payment method to complete ${tx.item_title}.`, link: "/wallet" });
-    }
-    return;
-  }
   const provider = paymentProvider();
-  const sellerAccount = (await db().from("payout_accounts").select("provider_account_ref").eq("user_id", tx.seller_user_id).eq("status", "active").order("is_default", { ascending: false }).limit(1).maybeSingle()).data;
-  const prior = (await db().from("payments").select("*").eq("transaction_id", tx.id).order("created_at", { ascending: false }).limit(1).maybeSingle()).data;
+  let pay = await latestPayment(tx.id);
+  if (pay?.status === "succeeded") return onPaymentSucceeded(tx);
+  if (pay?.status === "processing") return; // the provider's webhook decides
 
-  let result;
-  if (prior && prior.status === "requires_authentication") {
-    result = await provider.confirmAuthentication(prior.provider_ref, "approve");
-  } else {
-    result = await provider.charge({
-      amountCents: tx.total_cents, applicationFeeCents: tx.platform_fee_cents, currency: "USD", idempotencyKey: `pay:${tx.id}:${prior ? "r" + Date.now() : "1"}`,
-      paymentMethodRef: pm.provider_ref, customerRef: pm.provider_customer_ref, testBehavior: pm.test_behavior,
-      destinationAccountRef: sellerAccount?.provider_account_ref?.startsWith("acct_") ? sellerAccount.provider_account_ref : null,
-      description: `${tx.reference}, ${tx.item_title}`, metadata: { transaction_id: tx.id, reference: tx.reference },
-    });
+  if (pay?.status === "requires_authentication") return applyPayment(tx, pay, await provider.confirmAuthentication(pay.provider_ref!, "approve"));
+
+  if (!pay || pay.status === "failed" || pay.status === "canceled") {
+    const { data: perms } = await db().from("agent_permissions").select("default_payment_method_id").eq("user_id", tx.buyer_user_id).single();
+    const usable = () => db().from("payment_methods").select("id").eq("user_id", tx.buyer_user_id).eq("status", "active").eq("provider", provider.id);
+    const pm = (perms?.default_payment_method_id ? (await usable().eq("id", perms.default_payment_method_id).maybeSingle()).data : null) ?? (await usable().order("is_default", { ascending: false }).limit(1).maybeSingle()).data;
+    if (!pm) return askForPaymentMethod(tx);
+    const attempt = (pay?.attempt ?? 0) + 1;
+    const ins = await db().from("payments").insert({
+      transaction_id: tx.id, user_id: tx.buyer_user_id, payment_method_id: pm.id, provider: provider.id, amount_cents: tx.total_cents, application_fee_cents: tx.platform_fee_cents,
+      is_sandbox: provider.sandbox, status: "created", attempt, idempotency_key: `pay:${tx.id}:${attempt}`,
+    }).select("*").maybeSingle();
+    if (ins.error && ins.error.code !== "23505") throw new Error(ins.error.message);
+    pay = (ins.data as PaymentRow | null) ?? (await latestPayment(tx.id))!;
   }
-  const paymentRow = {
-    transaction_id: tx.id, user_id: tx.buyer_user_id, payment_method_id: pm.id, provider: provider.id, provider_ref: result.providerRef,
-    amount_cents: tx.total_cents, application_fee_cents: tx.platform_fee_cents, is_sandbox: provider.sandbox,
-    status: result.status === "succeeded" ? "succeeded" : result.status === "requires_action" ? "requires_authentication" : "failed",
-    failure_reason: result.failureReason ?? null,
-  };
-  if (prior && prior.provider_ref === result.providerRef) await db().from("payments").update(paymentRow).eq("id", prior.id);
-  else await db().from("payments").insert({ ...paymentRow, idempotency_key: `payrow:${tx.id}:${result.providerRef}` });
+  const { data: pm } = await db().from("payment_methods").select("provider_ref, provider_customer_ref, test_behavior").eq("id", pay.payment_method_id!).single();
+  const result = await provider.charge({
+    amountCents: pay.amount_cents, currency: "USD", idempotencyKey: pay.idempotency_key, paymentMethodRef: pm!.provider_ref, customerRef: pm!.provider_customer_ref, testBehavior: pm!.test_behavior,
+    transferGroup: tx.reference, description: `${tx.reference}, ${tx.item_title}`, metadata: { transaction_id: tx.id, reference: tx.reference },
+  });
+  return applyPayment(tx, pay, result);
+}
 
-  if (result.status === "succeeded") return onPaymentSucceeded(tx);
-  if (result.status === "requires_action") {
+async function askForPaymentMethod(tx: Transaction) {
+  const exists = await db().from("approvals").select("id").eq("transaction_id", tx.id).eq("kind", "payment_authentication").eq("status", "pending").limit(1).maybeSingle();
+  if (exists.data) return;
+  await db().from("approvals").insert({ user_id: tx.buyer_user_id, kind: "payment_authentication", title: "Add a payment method to finish your purchase", summary: `${tx.item_title} is reserved for you. Connect a card or bank account, then approve.`, payload: { need: "payment_method" }, transaction_id: tx.id });
+  await notify({ userId: tx.buyer_user_id, priority: "action", title: "Payment method needed", body: `Connect a payment method to complete ${tx.item_title}.`, link: "/wallet" });
+}
+
+/** Records what the provider said and moves the transaction on. Shared by the worker, 3-D Secure and Stripe's webhook. */
+export async function applyPayment(tx: Transaction, pay: Pick<PaymentRow, "id" | "attempt">, result: ChargeResult) {
+  const status = result.status === "succeeded" ? "succeeded" : result.status === "processing" ? "processing" : result.status === "requires_action" ? "requires_authentication" : "failed";
+  await db().from("payments").update({ status, provider_ref: result.providerRef || null, ...(result.chargeRef ? { charge_ref: result.chargeRef } : {}), failure_reason: result.failureReason ?? null }).eq("id", pay.id).not("status", "in", "(succeeded,refunded)");
+  if (status === "succeeded") return onPaymentSucceeded(tx);
+  if (status === "processing") return notify({ userId: tx.buyer_user_id, priority: "info", title: "Payment is clearing", body: `Your bank is processing the payment for ${tx.item_title}. Nothing ships until it clears.`, link: `/transactions/${tx.id}`, groupKey: `clear:${tx.id}` });
+  if (status === "requires_authentication") {
     await db().from("transactions").update({ status: "PAYMENT_AUTHENTICATION_REQUIRED" }).eq("id", tx.id).eq("status", "PENDING_PAYMENT");
+    const open = await db().from("approvals").select("id").eq("transaction_id", tx.id).eq("kind", "payment_authentication").eq("status", "pending").limit(1).maybeSingle();
+    if (open.data) return;
     await db().from("approvals").insert({ user_id: tx.buyer_user_id, kind: "payment_authentication", title: "Verify your payment", summary: `Your bank needs you to confirm the ${usd(tx.total_cents)} payment for ${tx.item_title}.`, payload: { provider_ref: result.providerRef, client_secret: result.clientSecret ?? null }, transaction_id: tx.id });
-    await notify({ userId: tx.buyer_user_id, priority: "action", title: "Payment verification needed", body: `Confirm the ${usd(tx.total_cents)} payment for ${tx.item_title}.`, link: `/transactions/${tx.id}` });
-    return;
+    return notify({ userId: tx.buyer_user_id, priority: "action", title: "Payment verification needed", body: `Confirm the ${usd(tx.total_cents)} payment for ${tx.item_title}.`, link: `/transactions/${tx.id}` });
   }
   await notify({ userId: tx.buyer_user_id, priority: "action", title: "Payment failed", body: result.failureReason ?? "The payment could not be completed.", link: `/transactions/${tx.id}` });
   await cancelTransaction(tx.id, `Payment failed: ${result.failureReason ?? "declined"}`);
 }
 
 export async function onPaymentSucceeded(tx: Transaction) {
+  const pay = (await db().from("payments").select("*").eq("transaction_id", tx.id).eq("status", "succeeded").limit(1).maybeSingle()).data as PaymentRow | null;
+  if (pay) await ledger({ kind: "charge", amountCents: pay.amount_cents, provider: pay.provider, providerRef: pay.provider_ref, entryKey: `charge:${pay.id}`, transactionId: tx.id, userId: tx.buyer_user_id });
   const upd = await db().from("transactions").update({ status: "PAID", paid_at: new Date().toISOString() }).eq("id", tx.id).in("status", ["PENDING_PAYMENT", "PAYMENT_AUTHENTICATION_REQUIRED"]).select("id");
-  if (!upd.data?.length) return;
+  if (!upd.data?.length) {
+    // The deal was canceled while the bank was still working on it: never keep that money.
+    if ((await loadTx(tx.id)).status === "CANCELED") await refundBuyer(tx, `late:${tx.id}`);
+    return;
+  }
   if (tx.spending_reservation_id) await db().rpc("settle_spend", { p_reservation: tx.spending_reservation_id, p_status: "captured", p_transaction: tx.id });
-  if (tx.reservation_id) await db().rpc("commit_listing", { p_reservation: tx.reservation_id });
+  if (tx.reservation_id) {
+    const { data: held } = await db().rpc("commit_listing", { p_reservation: tx.reservation_id });
+    if (!held && (await db().from("reservations").select("status").eq("id", tx.reservation_id).single()).data?.status !== "committed") {
+      await refundBuyer(tx, `lost:${tx.id}`);
+      await db().from("transactions").update({ status: "REFUNDED", status_reason: "The hold on this item ran out before payment cleared." }).eq("id", tx.id);
+      return notify({ userId: tx.buyer_user_id, priority: "important", title: `Refunded: ${tx.item_title}`, body: "The hold ran out before your payment cleared, so you got everything back.", link: `/transactions/${tx.id}` });
+    }
+  }
   await db().from("approvals").update({ status: "superseded" }).eq("transaction_id", tx.id).eq("kind", "payment_authentication").eq("status", "pending");
   await db().from("transactions").update({ status: "AWAITING_FULFILLMENT" }).eq("id", tx.id).eq("status", "PAID");
   await notify({ userId: tx.buyer_user_id, priority: "important", title: `Purchase confirmed: ${tx.item_title}`, body: `${usd(tx.total_cents)} paid, ${tx.reference}`, link: `/transactions/${tx.id}` });
-  await notify({ userId: tx.seller_user_id, priority: "important", title: `Sold: ${tx.item_title}`, body: `Payment received. You'll net ${usd(tx.seller_net_cents)}.`, link: `/transactions/${tx.id}` });
+  await notify({ userId: tx.seller_user_id, priority: "important", title: `Sold: ${tx.item_title}`, body: `Payment received. You'll get ${usd(tx.seller_net_cents)} once the buyer has had time to inspect it.`, link: `/transactions/${tx.id}` });
   for (const [u, a] of [[tx.buyer_user_id, tx.buyer_agent_id], [tx.seller_user_id, tx.seller_agent_id]] as const) {
-    await logActivity({ userId: u, agentId: a, type: "payment.succeeded", title: "Payment processed successfully", detail: `${tx.reference}, ${tx.is_simulated ? "sandbox payment" : "live payment"}`, tone: "positive", refs: { transaction_id: tx.id } });
+    await logActivity({ userId: u, agentId: a, type: "payment.succeeded", title: "Payment processed", detail: `${tx.reference}, ${tx.is_simulated ? "sandbox payment" : "live payment"}`, tone: "positive", refs: { transaction_id: tx.id } });
   }
   await emit("fulfillment.start", { transaction_id: tx.id }, { dedupeKey: `fulfill:${tx.id}` });
+  await emit("upgrade.evaluate", { transaction_id: tx.id }, { dedupeKey: `upg:paid:${tx.id}` });
 }
 
-/** Sandbox / provider callback that the buyer completed 3-D Secure. */
+/** Returns the buyer's money and, if the seller was already paid, takes their share back. Safe to repeat. */
+export async function refundBuyer(tx: Transaction, key: string): Promise<{ ok: boolean }> {
+  const pay = (await db().from("payments").select("*").eq("transaction_id", tx.id).in("status", ["succeeded", "refunded"]).limit(1).maybeSingle()).data as PaymentRow | null;
+  if (!pay?.provider_ref) return { ok: false };
+  const provider = paymentProvider();
+  if (pay.status !== "refunded") {
+    const r = await provider.refund(pay.provider_ref, pay.amount_cents, `refund:${tx.id}`);
+    if (!r.ok) return { ok: false };
+    await db().from("payments").update({ status: "refunded", refunded_cents: pay.amount_cents }).eq("id", pay.id);
+    await ledger({ kind: "refund", amountCents: -pay.amount_cents, provider: pay.provider, providerRef: r.providerRef, entryKey: `refund:${pay.id}`, transactionId: tx.id, userId: tx.buyer_user_id });
+  }
+  await db().rpc("refund_spend", { p_transaction: tx.id });
+  await recoverPayout(tx, key);
+  return { ok: true };
+}
+
+/** Stops a payout that hasn't left, or reverses one that has. A failed reversal goes to staff rather than being lost. */
+export async function recoverPayout(tx: Transaction, key: string) {
+  const { data: stopped } = await db().from("payouts").update({ status: "canceled" }).eq("transaction_id", tx.id).in("status", ["pending", "held", "failed"]).select("id");
+  if (stopped?.length) return;
+  const { data: po } = await db().from("payouts").select("*").eq("transaction_id", tx.id).in("status", ["scheduled", "in_transit", "paid"]).maybeSingle();
+  if (!po) return;
+  const rev = await paymentProvider().reversePayout(po.provider_ref ?? "", po.amount_cents, `reverse:${tx.id}`).catch((e: Error) => ({ ok: false, providerRef: e.message }));
+  if (!rev.ok) {
+    await db().from("risk_flags").upsert({ user_id: tx.seller_user_id, transaction_id: tx.id, code: "payout_reversal_failed", score: 5, detail: `${usd(po.amount_cents)} could not be taken back (${key}).` }, { ignoreDuplicates: true });
+    return;
+  }
+  await db().from("payouts").update({ status: "reversed", reversal_ref: rev.providerRef }).eq("id", po.id);
+  await ledger({ kind: "payout_reversal", amountCents: po.amount_cents, provider: po.provider, providerRef: rev.providerRef, entryKey: `reverse:${po.id}`, transactionId: tx.id, userId: tx.seller_user_id });
+  await notify({ userId: tx.seller_user_id, priority: "important", title: `Payout reversed: ${usd(po.amount_cents)}`, body: `${tx.item_title} was refunded to the buyer.`, link: `/transactions/${tx.id}` });
+}
+
+/** Sends a seller their net proceeds, after the inspection window. One payout per transaction, enforced by the database. */
+export async function processPayout(txId: string) {
+  const { data: po } = await db().from("payouts").select("*").eq("transaction_id", txId).maybeSingle();
+  if (!po || !["pending", "held", "failed"].includes(po.status)) return;
+  const tx = await loadTx(txId);
+  if (tx.status !== "COMPLETED") return;
+  const provider = paymentProvider();
+  const { data: account } = await db().from("payout_accounts").select("*").eq("user_id", po.user_id).eq("status", "active").eq("provider", provider.id).order("is_default", { ascending: false }).limit(1).maybeSingle();
+  if (!account) {
+    if (po.status === "held") return;
+    await db().from("payouts").update({ status: "held" }).eq("id", po.id);
+    return notify({ userId: po.user_id, priority: "action", title: "Connect a payout account", body: `${usd(po.amount_cents)} from ${tx.item_title} is waiting for you.`, link: "/wallet" });
+  }
+  const pay = await latestPayment(txId);
+  const r = await provider.payout({ amountCents: po.amount_cents, accountRef: account.provider_account_ref, idempotencyKey: `payout:${tx.id}`, transferGroup: tx.reference, chargeRef: pay?.charge_ref });
+  await db().from("payouts").update({ status: r.status, provider: provider.id, provider_ref: r.providerRef, payout_account_id: account.id, is_sandbox: provider.sandbox, available_at: new Date().toISOString() }).eq("id", po.id);
+  if (r.status === "failed") throw new Error("payout failed");
+  await ledger({ kind: "payout", amountCents: -po.amount_cents, provider: provider.id, providerRef: r.providerRef, entryKey: `payout:${po.id}`, transactionId: tx.id, userId: po.user_id });
+  await ledger({ kind: "platform_fee", amountCents: tx.platform_fee_cents, provider: provider.id, entryKey: `fee:${tx.id}`, transactionId: tx.id });
+  await notify({ userId: po.user_id, priority: "important", title: `Payout sent: ${usd(po.amount_cents)}`, body: `${tx.item_title}, ${tx.reference}`, link: `/transactions/${tx.id}` });
+}
+
+/** The buyer finished (or abandoned) 3-D Secure. */
 export async function completeAuthentication(txId: string, userId: string, outcome: "approve" | "fail") {
-  const tx = must(await db().from("transactions").select("*").eq("id", txId).single(), "tx") as Transaction;
+  const tx = await loadTx(txId);
   if (tx.buyer_user_id !== userId) throw Object.assign(new Error("forbidden"), { status: 403 });
   if (tx.status !== "PAYMENT_AUTHENTICATION_REQUIRED") return;
-  const prior = must(await db().from("payments").select("*").eq("transaction_id", tx.id).eq("status", "requires_authentication").order("created_at", { ascending: false }).limit(1).single(), "payment");
-  const r = await paymentProvider().confirmAuthentication(prior.provider_ref, outcome);
-  await db().from("payments").update({ status: r.status === "succeeded" ? "succeeded" : "failed", failure_reason: r.failureReason ?? null }).eq("id", prior.id);
+  const pay = await latestPayment(tx.id);
+  if (pay?.status !== "requires_authentication") return;
+  const r = await paymentProvider().confirmAuthentication(pay.provider_ref!, outcome);
   await db().from("approvals").update({ status: outcome === "approve" ? "approved" : "rejected", decided_at: new Date().toISOString() }).eq("transaction_id", tx.id).eq("kind", "payment_authentication").eq("status", "pending");
-  if (r.status === "succeeded") return onPaymentSucceeded(tx);
-  return cancelTransaction(tx.id, r.failureReason ?? "Payment authentication failed.");
+  return applyPayment(tx, pay, r);
 }
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -347,7 +443,7 @@ export async function startFulfillment(txId: string) {
   const missing = !to ? { user: tx.buyer_user_id, what: "your shipping address" } : !from ? { user: tx.seller_user_id, what: "your ship-from address" } : null;
   if (missing) {
     if (!existing) await db().from("shipments").insert({ transaction_id: tx.id, method: "ship", status: "pending", is_simulated: true });
-    await notify({ userId: missing.user, priority: "action", title: "Your agent needs an address", body: `Add ${missing.what} so your agent can generate the shipping label for ${tx.item_title}.`, link: `/settings?tab=delivery&resume=${tx.id}` });
+    await notify({ userId: missing.user, priority: "action", title: "Your agent needs an address", body: `Add ${missing.what} so your agent can generate the shipping label for ${tx.item_title}.`, link: `/settings?tab=addresses&resume=${tx.id}` });
     return;
   }
   const provider = shippingProvider();
@@ -426,21 +522,17 @@ export async function confirmHandover(txId: string, userId: string, code: string
 // ──────────────────────────────────────────────────────────────────────────
 
 export async function completeTransaction(txId: string) {
-  const open = await db().from("disputes").select("id").eq("transaction_id", txId).in("status", ["open", "awaiting_response", "under_review"]).maybeSingle();
+  const open = await db().from("disputes").select("id").eq("transaction_id", txId).in("status", ["open", "awaiting_response", "under_review"]).limit(1).maybeSingle();
   if (open.data) return;
   const upd = await db().from("transactions").update({ status: "COMPLETED", completed_at: new Date().toISOString() }).eq("id", txId).eq("status", "DELIVERED").select("*");
   const tx = upd.data?.[0] as Transaction | undefined;
   if (!tx) return;
   void recordSignal(tx.buyer_user_id, "purchase", { listingId: tx.listing_id });
-  const account = (await db().from("payout_accounts").select("*").eq("user_id", tx.seller_user_id).eq("status", "active").order("is_default", { ascending: false }).limit(1).maybeSingle()).data;
-  const provider = paymentProvider();
-  if (account) {
-    const po = await provider.payout({ amountCents: tx.seller_net_cents, accountRef: account.provider_account_ref, idempotencyKey: `payout:${tx.id}`, transferGroup: tx.reference });
-    await db().from("payouts").insert({ transaction_id: tx.id, user_id: tx.seller_user_id, payout_account_id: account.id, provider: provider.id, provider_ref: po.providerRef, amount_cents: tx.seller_net_cents, status: po.status, is_sandbox: provider.sandbox, available_at: new Date().toISOString() });
-  } else {
-    await db().from("payouts").insert({ transaction_id: tx.id, user_id: tx.seller_user_id, provider: provider.id, amount_cents: tx.seller_net_cents, status: "held", is_sandbox: provider.sandbox });
-    await notify({ userId: tx.seller_user_id, priority: "action", title: "Connect a payout account", body: `${usd(tx.seller_net_cents)} from ${tx.item_title} is waiting for you.`, link: "/wallet" });
-  }
+  // Delayed settlement: the payout is recorded here, once, and sent by its own retryable step.
+  const { error: poErr } = await db().from("payouts").insert({ transaction_id: tx.id, user_id: tx.seller_user_id, provider: paymentProvider().id, amount_cents: tx.seller_net_cents, status: "pending", is_sandbox: paymentProvider().sandbox });
+  if (poErr && poErr.code !== "23505") throw new Error(poErr.message);
+  await emit("payout.process", { transaction_id: tx.id }, { dedupeKey: `payout:${tx.id}` });
+  await addPurchaseToInventory(tx);
   const l = (await db().from("listings").select("product_key, category, condition, region").eq("id", tx.listing_id).single()).data;
   if (l?.product_key) await recordObservation({ productKey: l.product_key, category: l.category, title: tx.item_title, priceCents: tx.price_cents, condition: l.condition, region: l.region, source: "platform_sale" });
   for (const m of [tx.buyer_mission_id, tx.seller_mission_id]) if (m) await db().from("missions").update({ status: "COMPLETED", completed_at: new Date().toISOString(), result: { transaction_id: tx.id, price_cents: tx.price_cents } }).eq("id", m).in("status", ["EXECUTING", "AWAITING_APPROVAL", "NEGOTIATING", "SEARCHING", "ACTIVE"]);
@@ -450,15 +542,30 @@ export async function completeTransaction(txId: string) {
     await db().from("agents").update({ completed_transactions: (data?.completed_transactions ?? 0) + 1 }).eq("id", a);
   }
   await notify({ userId: tx.buyer_user_id, priority: "important", title: `Transaction complete: ${tx.item_title}`, body: "How did it go? Leave a quick review.", link: `/transactions/${tx.id}` });
-  await notify({ userId: tx.seller_user_id, priority: "important", title: `Payout ${account ? "sent" : "pending"}: ${usd(tx.seller_net_cents)}`, body: `${tx.item_title}, ${tx.reference}`, link: `/transactions/${tx.id}` });
   await logActivity({ userId: tx.buyer_user_id, agentId: tx.buyer_agent_id, type: "transaction.completed", title: `Completed: ${tx.item_title}`, tone: "positive", refs: { transaction_id: tx.id } });
-  await logActivity({ userId: tx.seller_user_id, agentId: tx.seller_agent_id, type: "transaction.completed", title: `Payout ${account ? "sent" : "held"}: ${usd(tx.seller_net_cents)}`, detail: tx.item_title, tone: "positive", refs: { transaction_id: tx.id } });
+  await logActivity({ userId: tx.seller_user_id, agentId: tx.seller_agent_id, type: "transaction.completed", title: `${usd(tx.seller_net_cents)} on its way to you`, detail: tx.item_title, tone: "positive", refs: { transaction_id: tx.id } });
   // Upgrade missions: a completed purchase may unlock the paired sale.
   await emit("upgrade.evaluate", { transaction_id: tx.id }, { dedupeKey: `upg:${tx.id}` });
 }
 
+/** A finished purchase becomes something you own, unless you turned that off. */
+async function addPurchaseToInventory(tx: Transaction) {
+  const { data: p } = await db().from("profiles").select("auto_add_purchases").eq("id", tx.buyer_user_id).single();
+  if (!p?.auto_add_purchases) return;
+  const { data: l } = await db().from("listings").select("*").eq("id", tx.listing_id).single();
+  if (!l) return;
+  const { data: item } = await db().from("inventory_items").insert({
+    user_id: tx.buyer_user_id, title: tx.item_title, brand: l.brand, model: l.model, product_key: l.product_key, category: l.category, subcategory: l.subcategory, specs: l.specs, condition: l.condition, defects: l.disclosures,
+    purchase_price_cents: tx.total_cents, purchased_at: (tx.paid_at ?? new Date().toISOString()).slice(0, 10), visibility: "private", weight_oz: l.weight_oz, source_transaction_id: tx.id,
+  }).select("id").maybeSingle();
+  if (item) await logActivity({ userId: tx.buyer_user_id, type: "inventory.added", title: `Added ${tx.item_title} to your inventory`, refs: { item_id: item.id } });
+}
+
+/** Cancels a deal that hasn't been paid. Refuses while a charge is in flight, because its outcome isn't known yet. */
 export async function cancelTransaction(txId: string, reason: string) {
-  const tx = must(await db().from("transactions").select("*").eq("id", txId).single(), "tx") as Transaction;
+  const tx = await loadTx(txId);
+  const pay = await latestPayment(txId);
+  if (pay && ["created", "processing", "succeeded"].includes(pay.status)) return false;
   const upd = await db().from("transactions").update({ status: "CANCELED", status_reason: reason, canceled_at: new Date().toISOString() }).eq("id", txId).in("status", ["PENDING_AUTHORIZATION", "PENDING_PAYMENT", "PAYMENT_AUTHENTICATION_REQUIRED"]).select("id");
   if (!upd.data?.length) return false;
   if (tx.spending_reservation_id) await db().rpc("settle_spend", { p_reservation: tx.spending_reservation_id, p_status: "released" });
@@ -510,11 +617,8 @@ export async function refundReturn(returnId: string, sellerOrAdminId: string, is
   const r = must(await db().from("returns").select("*, transactions(*)").eq("id", returnId).single(), "return");
   const tx = r.transactions as Transaction;
   if (!isAdmin && tx.seller_user_id !== sellerOrAdminId) throw Object.assign(new Error("forbidden"), { status: 403 });
-  const pay = (await db().from("payments").select("*").eq("transaction_id", tx.id).eq("status", "succeeded").maybeSingle()).data;
-  if (!pay) return { ok: false };
-  const refund = await paymentProvider().refund(pay.provider_ref, tx.total_cents, `refund:${tx.id}`);
-  if (!refund.ok) return { ok: false };
-  await db().from("payments").update({ status: "refunded" }).eq("id", pay.id);
+  if (["refunded", "rejected", "canceled"].includes(r.status)) return { ok: false };
+  if (!(await refundBuyer(tx, `return:${returnId}`)).ok) return { ok: false };
   await db().from("returns").update({ status: "refunded", refund_cents: tx.total_cents }).eq("id", returnId);
   await db().from("transactions").update({ status: "REFUNDED", status_reason: `Refunded: ${r.reason}` }).eq("id", tx.id);
   await notify({ userId: tx.buyer_user_id, priority: "important", title: `Refunded ${usd(tx.total_cents)}`, body: tx.item_title, link: `/transactions/${tx.id}` });
@@ -537,10 +641,9 @@ export async function openDispute(txId: string, userId: string, reason: string, 
 export async function resolveDispute(disputeId: string, adminId: string, outcome: "resolved_buyer" | "resolved_seller", resolution: string) {
   const d = must(await db().from("disputes").select("*, transactions(*)").eq("id", disputeId).single(), "dispute");
   const tx = d.transactions as Transaction;
-  await db().from("disputes").update({ status: outcome, resolution, resolved_at: new Date().toISOString(), assigned_admin: adminId }).eq("id", disputeId);
+  if (["resolved_buyer", "resolved_seller", "closed"].includes(d.status)) throw Object.assign(new Error("This dispute was already resolved."), { status: 409 });
   if (outcome === "resolved_buyer") {
-    const pay = (await db().from("payments").select("*").eq("transaction_id", tx.id).eq("status", "succeeded").maybeSingle()).data;
-    if (pay) { await paymentProvider().refund(pay.provider_ref, tx.total_cents, `dispute:${tx.id}`); await db().from("payments").update({ status: "refunded" }).eq("id", pay.id); }
+    if (!(await refundBuyer(tx, `dispute:${disputeId}`)).ok) throw Object.assign(new Error("The refund didn't go through, so the dispute is still open. Try again."), { status: 409 });
     await db().from("transactions").update({ status: "REFUNDED", status_reason: resolution }).eq("id", tx.id);
   } else {
     // Seller prevails: release the payout exactly once.
@@ -548,9 +651,11 @@ export async function resolveDispute(disputeId: string, adminId: string, outcome
     if (paid?.length) await db().from("transactions").update({ status: "COMPLETED", status_reason: resolution }).eq("id", tx.id);
     else {
       await db().from("transactions").update({ status: "DELIVERED", status_reason: resolution, delivered_at: tx.delivered_at ?? new Date().toISOString() }).eq("id", tx.id);
+      await db().from("disputes").update({ status: outcome }).eq("id", disputeId); // an open dispute blocks completion
       await completeTransaction(tx.id);
     }
   }
+  await db().from("disputes").update({ status: outcome, resolution, resolved_at: new Date().toISOString(), assigned_admin: adminId }).eq("id", disputeId);
   await db().from("admin_audit").insert({ admin_user_id: adminId, action: "dispute.resolve", target_type: "dispute", target_id: disputeId, detail: { outcome, resolution } });
   for (const u of [tx.buyer_user_id, tx.seller_user_id]) await notify({ userId: u, priority: "important", title: `Dispute resolved: ${tx.item_title}`, body: resolution, link: `/transactions/${tx.id}` });
 }
@@ -577,4 +682,78 @@ export async function leaveReview(txId: string, userId: string, r: { rating: num
   const avg = (all ?? []).reduce((s, x) => s + x.rating, 0) / Math.max(1, all?.length ?? 1);
   await db().from("agents").update({ reputation_score: Number(avg.toFixed(2)) }).eq("user_id", reviewee).eq("kind", "platform");
   return { ok: true };
+}
+
+// ──────────────────────────────────────────────────────────────────────────
+// Local pickup: either side can propose another time or place, and the other confirms it
+// ──────────────────────────────────────────────────────────────────────────
+
+const when = (iso: string) => new Date(iso).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+async function pickupFor(txId: string, userId: string) {
+  const tx = await loadTx(txId);
+  const role = tx.buyer_user_id === userId ? "buyer" as const : tx.seller_user_id === userId ? "seller" as const : null;
+  if (!role) throw Object.assign(new Error("forbidden"), { status: 403 });
+  const { data: s } = await db().from("shipments").select("*").eq("transaction_id", txId).maybeSingle();
+  return { tx, role, s: tx.delivery_method === "pickup" && tx.status === "AWAITING_FULFILLMENT" ? s : null, other: role === "buyer" ? tx.seller_user_id : tx.buyer_user_id };
+}
+export async function proposePickup(txId: string, userId: string, p: { at: string; place?: string; note?: string }) {
+  const { tx, role, s, other } = await pickupFor(txId, userId);
+  if (!s) return { ok: false, code: "not_pickup" };
+  if (new Date(p.at).getTime() < Date.now() + 30 * 60e3) return { ok: false, code: "too_soon" };
+  await db().from("shipments").update({ pickup_proposal: { by: role, at: p.at, place: p.place || null, note: p.note || null } }).eq("id", s.id);
+  await notify({ userId: other, priority: "action", title: `New pickup time for ${tx.item_title}`, body: `The ${role} suggests ${when(p.at)}${p.place ? ` at ${p.place}` : ""}. Confirm or suggest another.`, link: `/transactions/${tx.id}` });
+  return { ok: true };
+}
+export async function answerPickup(txId: string, userId: string, accept: boolean) {
+  const { tx, role, s, other } = await pickupFor(txId, userId);
+  const prop = s?.pickup_proposal as { by: string; at: string; place: string | null } | null;
+  if (!s || !prop || prop.by === role) return { ok: false, code: "no_proposal" };
+  const events = accept ? [...(s.events ?? []), { at: new Date().toISOString(), status: "pickup_scheduled", detail: `Moved to ${when(prop.at)}${prop.place ? ` at ${prop.place}` : ""}` }] : s.events;
+  await db().from("shipments").update({ pickup_proposal: null, events, ...(accept ? { pickup_at: prop.at, reminded_at: null, pickup_location: prop.place ? { ...(s.pickup_location ?? {}), label: prop.place, line1: "" } : s.pickup_location } : {}) }).eq("id", s.id);
+  await notify({ userId: other, priority: "important", title: accept ? `Pickup confirmed: ${when(prop.at)}` : "They can't make that pickup time", body: accept ? tx.item_title : `The original time for ${tx.item_title} still stands, unless you suggest another.`, link: `/transactions/${tx.id}` });
+  return { ok: true };
+}
+/** Reminds both sides a few hours ahead. */
+export async function remindPickups() {
+  const { data } = await db().from("shipments").select("id, transaction_id, pickup_at, pickup_location, transactions(item_title, buyer_user_id, seller_user_id, status)")
+    .eq("method", "pickup").eq("status", "pickup_scheduled").is("reminded_at", null).gt("pickup_at", new Date().toISOString()).lt("pickup_at", new Date(Date.now() + 4 * 3600e3).toISOString()).limit(50);
+  for (const s of data ?? []) {
+    const t = s.transactions as unknown as { item_title: string; buyer_user_id: string; seller_user_id: string; status: string };
+    const claimed = await db().from("shipments").update({ reminded_at: new Date().toISOString() }).eq("id", s.id).is("reminded_at", null).select("id");
+    if (!claimed.data?.length || t.status !== "AWAITING_FULFILLMENT") continue;
+    for (const u of [t.buyer_user_id, t.seller_user_id]) await notify({ userId: u, priority: "important", title: `Pickup today: ${t.item_title}`, body: `${when(s.pickup_at)}, ${(s.pickup_location as { label?: string } | null)?.label ?? "the agreed place"}.${u === t.buyer_user_id ? " Bring your 6-digit code." : " Ask for the buyer's code before you hand it over."}`, link: `/transactions/${s.transaction_id}` });
+  }
+}
+
+/** A buyer went to their bank. The payout stops and a person looks at it. */
+export async function onChargeback(paymentRef: string, disputeRef: string, status: "opened" | "won" | "lost") {
+  const { data: pay } = await db().from("payments").select("id, transaction_id, amount_cents, provider").eq("provider_ref", paymentRef).maybeSingle();
+  if (!pay) return;
+  const tx = await loadTx(pay.transaction_id);
+  if (status === "opened") {
+    await db().from("transactions").update({ status: "DISPUTED", status_reason: "Card chargeback" }).eq("id", tx.id).in("status", ["PAID", "AWAITING_FULFILLMENT", "SHIPPED", "DELIVERED", "COMPLETED"]);
+    await db().from("payouts").update({ status: "held" }).eq("transaction_id", tx.id).eq("status", "pending");
+    await db().from("disputes").insert({ transaction_id: tx.id, opened_by: tx.buyer_user_id, reason: "Card chargeback", details: `The buyer disputed this payment with their bank (${disputeRef}).`, status: "under_review" });
+    await notify({ userId: tx.seller_user_id, priority: "action", title: `Chargeback: ${tx.item_title}`, body: "The buyer disputed this payment with their bank. Add your evidence so our team can respond.", link: `/transactions/${tx.id}` });
+    return;
+  }
+  if (status === "lost") {
+    await ledger({ kind: "chargeback", amountCents: -pay.amount_cents, provider: pay.provider, providerRef: disputeRef, entryKey: `chargeback:${disputeRef}`, transactionId: tx.id });
+    await db().from("payments").update({ status: "refunded", refunded_cents: pay.amount_cents }).eq("id", pay.id);
+    await db().rpc("refund_spend", { p_transaction: tx.id });
+    await recoverPayout(tx, `chargeback:${disputeRef}`);
+    await db().from("transactions").update({ status: "REFUNDED", status_reason: "Chargeback decided for the buyer" }).eq("id", tx.id).eq("status", "DISPUTED");
+  }
+  await db().from("disputes").update({ status: status === "lost" ? "resolved_buyer" : "resolved_seller", resolution: `The bank decided for the ${status === "lost" ? "buyer" : "seller"}.`, resolved_at: new Date().toISOString() }).eq("transaction_id", tx.id).eq("reason", "Card chargeback").eq("status", "under_review");
+  if (status === "won") {
+    await db().from("transactions").update({ status: "DELIVERED", status_reason: null }).eq("id", tx.id).eq("status", "DISPUTED");
+    await emit("transaction.complete", { transaction_id: tx.id }, { dedupeKey: `complete:cb:${tx.id}` });
+  }
+}
+
+/** Payouts that waited for a payout account go out through the same step as any other. */
+export async function releaseHeldPayouts(userId: string) {
+  const { data } = await db().from("payouts").select("id, transaction_id").eq("user_id", userId).eq("status", "held");
+  for (const p of data ?? []) await emit("payout.process", { transaction_id: p.transaction_id }, { dedupeKey: `payout:${p.transaction_id}:${Math.floor(Date.now() / 60000)}` });
+  return data?.length ?? 0;
 }

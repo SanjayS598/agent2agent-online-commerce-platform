@@ -3,6 +3,7 @@ import { route, zText, forbidden, notFound } from "@/lib/server/http";
 import { db } from "@/lib/supabase/admin";
 import { resolveDispute, refundReturn } from "@/lib/domain/transactions";
 import { emergencyStop } from "@/lib/domain/account";
+import { decideVerification, resolveReport } from "@/lib/domain/trust";
 import { notify } from "@/lib/domain/activity";
 
 const Body = z.discriminatedUnion("action", [
@@ -18,8 +19,11 @@ const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("add_term"), term: zText(60).min(2), reason: zText(200).min(3) }),
   z.object({ action: z.literal("remove_term"), id: z.string().uuid() }),
   z.object({ action: z.literal("refund_return"), returnId: z.string().uuid() }),
+  z.object({ action: z.literal("resolve_report"), reportId: z.string().uuid(), outcome: z.enum(["actioned", "dismissed"]), resolution: zText(500).min(3) }),
+  z.object({ action: z.literal("resolve_risk"), id: z.string().uuid(), outcome: z.enum(["cleared", "confirmed"]) }),
+  z.object({ action: z.literal("decide_verification"), userId: z.string().uuid(), ok: z.boolean() }),
 ]);
-const SUPPORT_ALLOWED = new Set(["resolve_dispute", "review_dispute", "takedown_listing", "restore_listing", "refund_return"]);
+const SUPPORT_ALLOWED = new Set(["resolve_dispute", "review_dispute", "takedown_listing", "restore_listing", "refund_return", "resolve_report", "resolve_risk"]);
 
 /** Admin actions. Every mutation is written to admin_audit; role-based: support < admin. */
 export const POST = route({ auth: "admin", rate: [60, 60], body: Body }, async ({ user, body }) => {
@@ -52,7 +56,7 @@ export const POST = route({ auth: "admin", rate: [60, 60], body: Body }, async (
       await audit("user", body.userId, { reason: body.reason }); break;
     case "unsuspend_user":
       await db().from("profiles").update({ suspended_at: null }).eq("id", body.userId);
-      await db().from("agents").update({ status: "paused", pause_reason: "Restored by admin — resume when ready" }).eq("user_id", body.userId);
+      await db().from("agents").update({ status: "paused", pause_reason: "Restored by an admin. Resume when you're ready." }).eq("user_id", body.userId);
       await audit("user", body.userId); break;
     case "set_role": {
       if (body.userId === admin.id) throw forbidden("You can't change your own role.");
@@ -81,6 +85,9 @@ export const POST = route({ auth: "admin", rate: [60, 60], body: Body }, async (
     case "remove_term":
       await db().from("prohibited_terms").delete().eq("id", body.id);
       await audit("prohibited_term", body.id); break;
+    case "resolve_report": await resolveReport(body.reportId, admin.id, body.outcome, body.resolution); await audit("report", body.reportId, { outcome: body.outcome }); break;
+    case "resolve_risk": await db().from("risk_flags").update({ status: body.outcome }).eq("id", body.id).eq("status", "open"); await audit("risk_flag", body.id, { outcome: body.outcome }); break;
+    case "decide_verification": await decideVerification(body.userId, body.ok); await audit("user", body.userId, { verified: body.ok }); break;
     case "refund_return":
       await refundReturn(body.returnId, admin.id, true);
       await audit("return", body.returnId); break;

@@ -9,6 +9,7 @@ config({ path: ".env.local" });
 process.env.NEGOTIATION_TURN_DELAY_MS = "0";
 process.env.SANDBOX_SHIPPING_STEP_MS = "150";
 process.env.INSPECTION_WINDOW_MS = "150";
+process.env.COMPARE_WINDOW_MS = "1500";
 process.env.LOG_LEVEL = "warn";
 
 const { db } = await import("../src/lib/supabase/admin");
@@ -147,7 +148,7 @@ const L = async (email: string, key: string, o: { price: number; min: number; co
     title: o.title ?? p.title, category: p.category, brand: p.brand, productKey: p.key, specs: { ...p.specs, ...(o.specs ?? {}) },
     condition: o.condition ?? "good", defects: o.defects ?? [], disclosures: o.defects ?? [],
     description: o.desc ?? `${p.title} in ${(o.condition ?? "good").replace("_", " ")} condition. Well cared for, fully working, reset and ready for a new owner.`,
-    tags: [p.brand.toLowerCase(), p.category, ...p.aliases.slice(0, 2)], priceCents: o.price * 100, minPriceCents: o.min * 100,
+    tags: [p.brand.toLowerCase(), p.category, ...p.aliases.slice(0, 2)], priceCents: o.price * 100, minNetCents: Math.round(o.min * 92), confirmDuplicate: true,
     ships: o.ships ?? true, localPickup: o.pickup ?? true, autoSell: o.auto ?? true, media: img ? [{ url: img }] : [], strategy: o.strategy ?? "balanced",
     faq: Object.entries({ ...p.specs, ...(o.specs ?? {}) }).map(([k, v]) => ({ q: specQuestion(k), a: String(v) })),
   });

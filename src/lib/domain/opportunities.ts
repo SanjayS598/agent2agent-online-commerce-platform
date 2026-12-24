@@ -52,14 +52,14 @@ export async function personalizedOpportunities(userId: string, limit = 12): Pro
   for (const [idx, it] of (inv ?? []).entries()) {
     const est = iEst[idx];
     if (est.cents && it.estimated_value_cents && est.cents > it.estimated_value_cents * 1.12 && est.confidence !== "none") {
-      out.push({ kind: "attractive_demand", title: `${it.title} is worth more now`, detail: `Est. ${usd(est.cents)}, up from ${usd(it.estimated_value_cents)}`, href: `/inventory/${it.id}`, score: 0.6 });
+      out.push({ kind: "attractive_demand", title: `${it.title} is worth more now`, detail: `Est. ${usd(est.cents)}, up from ${usd(it.estimated_value_cents)}`, href: `/inventory?item=${it.id}`, score: 0.6 });
     }
   }
   // Bundle: one seller with 2+ items in your interests.
   const bySeller = new Map<string, typeof listings>();
   for (const l of listings ?? []) if (cats.has(l.category)) bySeller.set(l.seller_user_id, [...(bySeller.get(l.seller_user_id) ?? []), l]);
   for (const [, ls] of bySeller) if (ls && ls.length >= 2) {
-    out.push({ kind: "bundle", title: `Bundle: ${ls.slice(0, 2).map((x) => x.title).join(" + ")}`, detail: `Same seller — bundling usually saves 8–12% and one shipment`, href: `/marketplace/${ls[0].id}`, score: 0.55 });
+    out.push({ kind: "bundle", title: `Bundle: ${ls.slice(0, 2).map((x) => x.title).join(" + ")}`, detail: "Both are from the same seller", href: `/marketplace/${ls[0].id}`, score: 0.55 });
   }
   return out.sort((a, b) => b.score - a.score).slice(0, limit);
 }

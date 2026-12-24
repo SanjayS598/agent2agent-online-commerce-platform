@@ -34,3 +34,22 @@ export async function payoutOnboardingLink(userId: string, email: string | null)
   const link = await stripe().accountLinks.create({ account: accountId, type: "account_onboarding", refresh_url: `${publicEnv.appUrl}/wallet?payout=refresh`, return_url: `${publicEnv.appUrl}/wallet?payout=done` });
   return link.url;
 }
+
+export async function detachPaymentMethod(ref: string) {
+  await stripe().paymentMethods.detach(ref).catch((e: Stripe.errors.StripeError) => { if (e.code !== "resource_missing") throw e; });
+}
+
+/** Amidly Pro through Stripe Checkout. The plan changes only when Stripe's signed webhook confirms it. */
+export async function proCheckout(userId: string, email: string | null) {
+  const s = await stripe().checkout.sessions.create({
+    mode: "subscription", customer: await customerFor(userId, email), line_items: [{ price: serverEnv.stripeProPriceId!, quantity: 1 }], client_reference_id: userId,
+    subscription_data: { metadata: { user_id: userId } }, success_url: `${publicEnv.appUrl}/pro?done=1`, cancel_url: `${publicEnv.appUrl}/pro`,
+  });
+  return s.url;
+}
+export async function setCancelAtPeriodEnd(ref: string, cancel: boolean) { await stripe().subscriptions.update(ref, { cancel_at_period_end: cancel }); }
+/** The API version decides whether the period sits on the subscription or on its items. */
+export function periodEnd(sub: Stripe.Subscription) {
+  const end = (sub as unknown as { current_period_end?: number }).current_period_end ?? sub.items.data[0]?.current_period_end;
+  return end ? new Date(end * 1000).toISOString() : null;
+}

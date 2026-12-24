@@ -1,11 +1,18 @@
 import "server-only";
 import { db, must } from "@/lib/supabase/admin";
-import { CATALOG_BY_KEY, CATEGORY_BY_SLUG, type Condition } from "@/lib/catalog";
-import { usd, roundStep } from "@/lib/money";
+import { CATALOG_BY_KEY, CATEGORY_BY_SLUG, identifyProduct, type Condition } from "@/lib/catalog";
+import { usd } from "@/lib/money";
 import { emit } from "./events";
-import { logActivity } from "./activity";
+import { logActivity, notify } from "./activity";
 import { estimateValue } from "./pricing";
-import type { Agent, Autonomy, Listing, Mission } from "./types";
+import { assertMissionCapacity, feeBpsFor, requirePro } from "./plans";
+import { minPriceForNet, sellerNet } from "./fees";
+import { nextReduction } from "./pricing-model";
+import { typicalSellerShipping } from "./selling";
+import { assessListingRisk, screenListing } from "./trust";
+import type { Agent, Autonomy, Listing, ListingPrivate, Mission } from "./types";
+
+const fail = (message: string, status = 400, code?: string) => Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
 
 export async function agentFor(userId: string): Promise<Agent> {
   return must(await db().from("agents").select("*").eq("user_id", userId).eq("kind", "platform").single(), "agent") as Agent;
@@ -26,22 +33,34 @@ export interface BuySpec {
   radiusMiles?: number | null;
   expiresAt?: string | null;
   autonomy?: Autonomy | null;
-  strategy?: "quick" | "balanced" | "patient";
+  strategy?: "quick" | "balanced" | "patient" | "aggressive" | "deadline" | "fixed";
+  brands?: string[];
+  minSellerReputation?: number;
+  alternatives?: string[];
+  returnsRequired?: boolean;
+  shareIndicativeBudget?: boolean;
+  /** The owner re-entered their password to give this mission more autonomy than the agent has by default. */
+  autonomyConsent?: boolean;
   instruction?: string;
   parentMissionId?: string | null;
   maxParallel?: number;
 }
 
 export async function createBuyMission(userId: string, s: BuySpec) {
+  if (!s.parentMissionId) await assertMissionCapacity(userId);
   const agent = await agentFor(userId);
   const profile = must(await db().from("profiles").select("lat, lng, city, region").eq("id", userId).single(), "profile");
   const fprefs = (await db().from("fulfillment_preferences").select("*").eq("user_id", userId).maybeSingle()).data;
   const product = s.productKey ? CATALOG_BY_KEY[s.productKey] : undefined;
   const category = s.category ?? product?.category ?? null;
+  const alternatives = (s.alternatives ?? []).map((a) => a.trim()).filter(Boolean).slice(0, 6);
+  const alternativeKeys = alternatives.map((a) => identifyProduct(a)?.product.key).filter((k): k is string => !!k && k !== s.productKey);
+  const { data: perms } = await db().from("agent_permissions").select("min_seller_reputation").eq("user_id", userId).single();
+  const minReputation = Math.max(s.minSellerReputation ?? 0, Number(perms?.min_seller_reputation ?? 0));
   const mission = must(await db().from("missions").insert({
     user_id: userId, agent_id: agent.id, kind: "buy", title: s.title, instruction: s.instruction ?? null, status: "SEARCHING",
-    autonomy_override: s.autonomy ?? null, strategy: s.strategy ?? "balanced", budget_cents: s.maxTotalCents, target_cents: s.targetCents ?? null,
-    params: { product_key: s.productKey ?? null, category, negotiation_style: s.strategy ?? "balanced", delivery: s.delivery ?? fprefs?.local_preference ?? "either" },
+    autonomy_override: s.autonomy ?? null, autonomy_consent_at: s.autonomy && s.autonomyConsent ? new Date().toISOString() : null, strategy: s.strategy ?? "balanced", budget_cents: s.maxTotalCents, target_cents: s.targetCents ?? null,
+    params: { product_key: s.productKey ?? null, category, negotiation_style: s.strategy ?? "balanced", delivery: s.delivery ?? fprefs?.local_preference ?? "either", brands: s.brands ?? [], alternatives, min_seller_reputation: minReputation, required_specs: s.requiredSpecs ?? {}, preferred_specs: s.preferredSpecs ?? {}, min_condition: s.minCondition ?? "fair" },
     expires_at: s.expiresAt ?? new Date(Date.now() + 30 * 864e5).toISOString(), parent_mission_id: s.parentMissionId ?? null,
     max_parallel: s.maxParallel ?? 3,
   }).select("*").single(), "mission") as Mission;
@@ -50,11 +69,12 @@ export async function createBuyMission(userId: string, s: BuySpec) {
     product_key: s.productKey ?? null, brand: s.brand ?? product?.brand ?? null, required_specs: s.requiredSpecs ?? {}, preferred_specs: s.preferredSpecs ?? {},
     min_condition: s.minCondition ?? "fair", delivery: s.delivery ?? (fprefs?.local_preference === "local" ? "pickup" : fprefs?.local_preference === "shipped" ? "ship" : "either"),
     radius_miles: s.radiusMiles ?? fprefs?.pickup_radius_miles ?? 25, lat: profile.lat, lng: profile.lng, city: profile.city, region: profile.region,
-    expires_at: mission.expires_at,
+    expires_at: mission.expires_at, brands: s.brands ?? [], alternatives, alternative_keys: alternativeKeys, min_seller_reputation: minReputation, returns_required: s.returnsRequired ?? false, share_indicative_budget: s.shareIndicativeBudget ?? false,
   }).select("id").single(), "intent");
   must(await db().from("intent_private").insert({ intent_id: intent.id, user_id: userId, max_total_cents: s.maxTotalCents, target_cents: s.targetCents ?? null }), "intent private");
   await logActivity({ userId, agentId: agent.id, type: "mission.created", title: `New buying mission: ${s.title}`, detail: `Budget ${usd(s.maxTotalCents)} all-in. Searching listings and publishing demand.`, refs: { mission_id: mission.id } });
   await emit("buying_intent.created", { intent_id: intent.id }, { dedupeKey: `intent:${intent.id}` });
+  await emit("external.scan", { mission_id: mission.id }, { delayMs: 1000, dedupeKey: `ext:${mission.id}` });
   return { mission, intentId: intent.id as string };
 }
 
@@ -72,7 +92,20 @@ export interface ListingDraft {
   tags?: string[];
   faq?: { q: string; a: string }[];
   priceCents: number;
-  minPriceCents: number;
+  /** Least the seller wants to receive after the platform fee and any shipping they cover. */
+  minNetCents: number;
+  allowAutoReduce?: boolean;
+  maxReductionPct?: number;
+  allowShippingNegotiation?: boolean;
+  comparableRequiresApproval?: boolean;
+  publishAfterMission?: string | null;
+  serial?: string | null;
+  confirmDuplicate?: boolean;
+  subcategory?: string | null;
+  model?: string | null;
+  accessories?: string[];
+  acceptsReturns?: boolean;
+  handlingDays?: number;
   ships?: boolean;
   localPickup?: boolean;
   shippingPayer?: "buyer" | "seller" | "split";
@@ -80,63 +113,90 @@ export interface ListingDraft {
   deadlineAt?: string | null;
   autoReduce?: { every_hours: number; step_pct: number } | null;
   autoSell?: boolean;
-  media?: { storagePath?: string; url?: string }[];
+  media?: { storagePath?: string; url?: string; kind?: "image" | "video" }[];
   itemId?: string | null;
   weightOz?: number | null;
   publish?: boolean;
   parentMissionId?: string | null;
 }
 
-/** Creates (or reuses) the inventory item, a listing with a confidential floor, and a selling mission. */
+/**
+ * Creates a listing from details the seller entered, with their confidential terms and a selling mission. Nothing in
+ * the agent layer calls this: only a person's own form submission does, and external agents can save drafts at most.
+ */
 export async function createListing(userId: string, d: ListingDraft) {
-  if (d.minPriceCents > d.priceCents) throw Object.assign(new Error("Minimum price can't exceed the asking price"), { status: 400 });
-  await assertAllowed(d.title + " " + d.description, d.category);
+  await assertAllowed(`${d.title} ${d.description}`, d.category);
+  const serial = await screenListing(userId, { title: d.title, condition: d.condition, itemId: d.itemId, serial: d.serial, confirmDuplicate: d.confirmDuplicate });
   const agent = await agentFor(userId);
   const profile = must(await db().from("profiles").select("lat, lng, city, region, postal_code").eq("id", userId).single(), "profile");
   const cat = CATEGORY_BY_SLUG[d.category] ?? CATEGORY_BY_SLUG.other;
+  const publish = d.publish !== false;
+  const weight = d.weightOz ?? cat.defaultWeightOz, ships = d.ships ?? true, payer = d.shippingPayer ?? "buyer";
+  const [feeBps, sellerShip] = await Promise.all([feeBpsFor(userId), typicalSellerShipping({ ships, shipping_payer: payer, postal_code: profile.postal_code, weight_oz: weight, category: cat.slug })]);
+  const minPrice = minPriceForNet(d.minNetCents, feeBps, sellerShip);
+  if (minPrice > d.priceCents) throw fail(`At ${usd(d.priceCents)} you'd receive about ${usd(sellerNet(d.priceCents, feeBps, sellerShip))}, which is under your minimum. Raise the price or lower the minimum.`, 400, "min_above_price");
+  const est = await estimateValue(d.productKey, d.condition);
+  const about = { brand: d.brand ?? null, model: d.model ?? null, subcategory: d.subcategory ?? null, condition: d.condition, specs: d.specs };
   let itemId = d.itemId ?? null;
-  if (!itemId) {
-    const est = await estimateValue(d.productKey, d.condition);
-    const item = must(await db().from("inventory_items").insert({
-      user_id: userId, title: d.title, brand: d.brand ?? null, product_key: d.productKey ?? null, category: cat.slug, specs: d.specs,
-      condition: d.condition, condition_notes: d.conditionNotes ?? null, defects: d.defects ?? [], visibility: "listed",
-      estimated_value_cents: est.cents, estimate_confidence: est.confidence, estimate_updated_at: new Date().toISOString(), weight_oz: d.weightOz ?? cat.defaultWeightOz,
-    }).select("id").single(), "item");
-    itemId = item.id as string;
-    for (const [i, m] of (d.media ?? []).entries()) {
-      await db().from("inventory_media").insert({ item_id: itemId, user_id: userId, storage_path: m.storagePath ?? null, url: m.url ?? null, position: i });
-    }
+  if (itemId) {
+    const { data: own } = await db().from("inventory_items").select("user_id, never_sell, archived_at").eq("id", itemId).maybeSingle();
+    if (!own || own.user_id !== userId) throw fail("That item isn't in your inventory.", 404);
+    if (own.never_sell) throw fail("You marked this item as never sell. Change that in your inventory first.", 409, "never_sell");
+    if (own.archived_at) throw fail("This item is no longer in your inventory.", 409);
+    await db().from("inventory_items").update({ ...about, defects: d.defects ?? [], ...(publish ? { visibility: "listed" } : {}) }).eq("id", itemId);
   } else {
-    const own = must(await db().from("inventory_items").select("user_id").eq("id", itemId).single(), "item");
-    if (own.user_id !== userId) throw Object.assign(new Error("forbidden"), { status: 403 });
-    await db().from("inventory_items").update({ visibility: "listed", condition: d.condition, specs: d.specs }).eq("id", itemId);
-    for (const [i, m] of (d.media ?? []).entries()) await db().from("inventory_media").insert({ item_id: itemId, user_id: userId, storage_path: m.storagePath ?? null, url: m.url ?? null, position: 100 + i });
+    itemId = must(await db().from("inventory_items").insert({
+      user_id: userId, title: d.title, product_key: d.productKey ?? null, category: cat.slug, ...about, condition_notes: d.conditionNotes ?? null, defects: d.defects ?? [],
+      visibility: publish ? "listed" : "private", estimated_value_cents: est.cents, estimate_confidence: est.confidence, estimate_updated_at: new Date().toISOString(), weight_oz: weight,
+    }).select("id").single(), "item").id as string;
+  }
+  if (d.media?.length) {
+    const { count } = await db().from("inventory_media").select("id", { count: "exact", head: true }).eq("item_id", itemId);
+    await db().from("inventory_media").insert(d.media.map((m, i) => ({ item_id: itemId, user_id: userId, storage_path: m.storagePath ?? null, url: m.url ?? null, kind: m.kind ?? "image", position: (count ?? 0) + i })));
   }
   const mission = must(await db().from("missions").insert({
-    user_id: userId, agent_id: agent.id, kind: "sell", title: `Sell ${d.title}`, status: "ACTIVE", strategy: d.strategy ?? "balanced",
-    min_proceeds_cents: d.minPriceCents, target_cents: d.priceCents, params: { item_id: itemId }, expires_at: d.deadlineAt ?? new Date(Date.now() + 60 * 864e5).toISOString(),
+    user_id: userId, agent_id: agent.id, kind: "sell", title: `Sell ${d.title}`, status: publish ? "ACTIVE" : "DRAFT", strategy: d.strategy ?? "balanced",
+    min_proceeds_cents: d.minNetCents, target_cents: d.priceCents, params: { item_id: itemId }, expires_at: d.deadlineAt ?? new Date(Date.now() + 60 * 864e5).toISOString(),
     parent_mission_id: d.parentMissionId ?? null,
   }).select("*").single(), "mission") as Mission;
-  const publish = d.publish !== false;
-  const listing = must(await db().from("listings").insert({
+  const inserted = await db().from("listings").insert({
     item_id: itemId, seller_user_id: userId, seller_agent_id: agent.id, mission_id: mission.id, title: d.title, description: d.description,
-    category: cat.slug, brand: d.brand ?? null, product_key: d.productKey ?? null, tags: d.tags ?? [], specs: d.specs, condition: d.condition,
-    disclosures: d.disclosures ?? d.defects ?? [], faq: d.faq ?? [], price_cents: d.priceCents, ships: d.ships ?? true, local_pickup: d.localPickup ?? true,
-    shipping_payer: d.shippingPayer ?? "buyer", weight_oz: d.weightOz ?? cat.defaultWeightOz, city: profile.city, region: profile.region, postal_code: profile.postal_code,
+    category: cat.slug, subcategory: d.subcategory ?? null, brand: d.brand ?? null, model: d.model ?? null, product_key: d.productKey ?? null, tags: d.tags ?? [], specs: d.specs, condition: d.condition,
+    accessories: d.accessories ?? [], accepts_returns: d.acceptsReturns ?? true, handling_days: d.handlingDays ?? 2,
+    disclosures: d.disclosures ?? d.defects ?? [], faq: d.faq ?? [], price_cents: d.priceCents, ships, local_pickup: d.localPickup ?? true,
+    shipping_payer: payer, weight_oz: weight, city: profile.city, region: profile.region, postal_code: profile.postal_code,
     lat: profile.lat, lng: profile.lng, status: publish ? "active" : "draft", strategy: d.strategy ?? "balanced", deadline_at: d.deadlineAt ?? null,
-    auto_reduce: d.autoReduce ?? null, published_at: publish ? new Date().toISOString() : null,
-  }).select("*").single(), "listing") as Listing;
-  must(await db().from("listing_private").insert({ listing_id: listing.id, seller_user_id: userId, min_price_cents: d.minPriceCents, auto_sell: d.autoSell ?? false }), "listing private");
-  await logActivity({ userId, agentId: agent.id, type: "listing.created", title: `${publish ? "Listed" : "Drafted"} ${d.title} at ${usd(d.priceCents)}`,
-    detail: d.autoSell ? `Your agent can sell at ${usd(d.minPriceCents)} or more without asking.` : "Your agent will ask before accepting a sale.", tone: "positive", refs: { listing_id: listing.id, mission_id: mission.id } });
+    auto_reduce: d.allowAutoReduce ? d.autoReduce ?? { every_hours: 168, step_pct: 5 } : null, published_at: publish ? new Date().toISOString() : null,
+  }).select("*").single();
+  if (inserted.error) {
+    await db().from("missions").update({ status: "CANCELED" }).eq("id", mission.id);
+    if (inserted.error.code === "23505") throw fail("This item already has a listing.", 409, "already_listed");
+    throw new Error(inserted.error.message);
+  }
+  const listing = inserted.data as Listing;
+  must(await db().from("listing_private").insert({
+    listing_id: listing.id, seller_user_id: userId, min_price_cents: minPrice, min_net_cents: d.minNetCents, auto_sell: d.autoSell ?? false, allow_auto_reduce: !!d.allowAutoReduce,
+    max_reduction_pct: d.allowAutoReduce ? d.maxReductionPct ?? 20 : 0, original_price_cents: d.priceCents, allow_shipping_negotiation: !!d.allowShippingNegotiation,
+    comparable_requires_approval: !!d.comparableRequiresApproval, publish_after_mission: d.publishAfterMission ?? null, serial_hash: serial,
+  }), "listing private");
+  await logActivity({ userId, agentId: agent.id, type: "listing.created", title: `${publish ? "Listed" : "Saved a draft of"} ${d.title} at ${usd(d.priceCents)}`,
+    detail: d.autoSell ? `Your agent can accept any offer that leaves you ${usd(d.minNetCents)} or more.` : "Your agent will ask before accepting a sale.", tone: "positive", refs: { listing_id: listing.id, mission_id: mission.id } });
+  await assessListingRisk(listing, est.cents);
   if (publish) await emit("listing.created", { listing_id: listing.id }, { dedupeKey: `listing:${listing.id}:created` });
   return { listing, mission, itemId };
 }
 
 export async function publishListing(listingId: string, userId: string) {
-  const upd = await db().from("listings").update({ status: "active", published_at: new Date().toISOString() }).eq("id", listingId).eq("seller_user_id", userId).eq("status", "draft").select("id");
-  if (upd.data?.length) await emit("listing.created", { listing_id: listingId }, { dedupeKey: `listing:${listingId}:created` });
-  return !!upd.data?.length;
+  const { data: l } = await db().from("listings").select("title, description, category, item_id, mission_id, flagged").eq("id", listingId).eq("seller_user_id", userId).maybeSingle();
+  if (!l || l.flagged) return false;
+  await assertAllowed(`${l.title} ${l.description}`, l.category);
+  const upd = await db().from("listings").update({ status: "active", published_at: new Date().toISOString() }).eq("id", listingId).eq("status", "draft").select("id");
+  if (!upd.data?.length) return false;
+  await db().from("inventory_items").update({ visibility: "listed" }).eq("id", l.item_id);
+  if (l.mission_id) await db().from("missions").update({ status: "ACTIVE" }).eq("id", l.mission_id).eq("status", "DRAFT");
+  await db().from("listing_private").update({ publish_after_mission: null }).eq("listing_id", listingId);
+  await emit("listing.created", { listing_id: listingId }, { dedupeKey: `listing:${listingId}:created` });
+  return true;
 }
 
 /** Prohibited-product enforcement (category flags + admin-managed terms). */
@@ -162,7 +222,7 @@ export async function setMissionState(missionId: string, userId: string, action:
     await db().from("negotiations").update({ buyer_paused: false }).eq("buyer_mission_id", m.id);
     await db().from("negotiations").update({ seller_paused: false }).eq("seller_mission_id", m.id);
     if (m.kind === "sell") {
-      const { data: ls } = await db().from("listings").update({ status: "active" }).eq("mission_id", m.id).eq("status", "withdrawn").select("id");
+      const { data: ls } = await db().from("listings").update({ status: "active" }).eq("mission_id", m.id).eq("status", "withdrawn").eq("flagged", false).select("id");
       for (const l of ls ?? []) await emit("listing.updated", { listing_id: l.id });
     }
     await emit("mission.resume", { mission_id: m.id }, { delayMs: 300 });
@@ -172,6 +232,8 @@ export async function setMissionState(missionId: string, userId: string, action:
     if (m.kind === "sell") await db().from("listings").update({ status: "withdrawn" }).eq("mission_id", m.id).in("status", ["active", "draft"]);
     const { data: open } = await db().from("negotiations").select("id").or(`buyer_mission_id.eq.${m.id},seller_mission_id.eq.${m.id}`).in("status", ["INITIATED", "ACTIVE", "OFFER_PENDING", "CONDITIONALLY_ACCEPTED"]);
     for (const n of open ?? []) await db().from("negotiations").update({ status: "WITHDRAWN", status_reason: "Mission canceled", turn: null }).eq("id", n.id);
+    // Canceling a bulk sale ends the group, not the listings: those were made one by one and stay for sale.
+    if (m.kind === "liquidate") await db().from("missions").update({ parent_mission_id: null }).eq("parent_mission_id", m.id);
     for (const c of (await db().from("missions").select("id").eq("parent_mission_id", m.id)).data ?? []) await setMissionState(c.id, userId, "cancel");
   }
   await logActivity({ userId, type: `mission.${action}`, title: `${action === "pause" ? "Paused" : action === "resume" ? "Resumed" : "Canceled"}: ${m.title}`, refs: { mission_id: m.id } });
@@ -183,121 +245,182 @@ export async function resumeMission(missionId: string) {
   if (!m || !["SEARCHING", "ACTIVE"].includes(m.status) || m.kind !== "buy") return;
   const { data: intent } = await db().from("buying_intents").select("id").eq("mission_id", m.id).eq("status", "active").maybeSingle();
   if (!intent) return;
+  await emit("mission.compare", { mission_id: m.id }, { dedupeKey: `compare:${m.id}:${Math.floor(Date.now() / 10000)}` });
   // Re-open dormant matches, then search for fresh supply.
   const { data: matches } = await db().from("matches").select("id").eq("intent_id", intent.id).in("status", ["new", "notified"]).order("score", { ascending: false }).limit(m.max_parallel);
   for (const mt of matches ?? []) await emit("match.discovered", { match_id: mt.id }, { dedupeKey: `match:${mt.id}:r${Math.floor(Date.now() / 60000)}` });
   await emit("buying_intent.created", { intent_id: intent.id }, { dedupeKey: `intent:${intent.id}:r${Math.floor(Date.now() / 60000)}` });
 }
 
-/** Upgrade: sell current device + buy replacement, with net-cost constraint and optional "secure replacement first". */
-export async function createUpgradeMission(userId: string, u: { currentItemId?: string | null; currentTitle: string; currentProductKey?: string | null; targetTitle: string; targetProductKey?: string | null; maxNetCents: number; requireReplacementFirst?: boolean; instruction?: string }) {
+// ──────────────────────────────────────────────────────────────────────────
+// Upgrades: sell what you have, buy its replacement, within a net budget
+// ──────────────────────────────────────────────────────────────────────────
+
+export interface UpgradeParams {
+  require_replacement_first: boolean; allow_uncertain_proceeds: boolean; max_upfront_cents: number; current_title: string; current_item_id: string | null; current_product_key: string | null;
+  buy_mission_id?: string; sell_listing_id?: string | null; estimate_sell_cents: number | null; estimate_buy_cents: number | null; bought_cents?: number; committed_net_cents?: number; sold_net_cents?: number; buy_budget_cents?: number;
+}
+
+/**
+ * How much the replacement may cost. Money from the sale counts only once a buyer has paid for the old item, unless the
+ * owner explicitly accepted relying on an estimate. The upfront cap always applies.
+ */
+export function upgradeBudget(i: { maxNetCents: number; maxUpfrontCents: number; committedNetCents: number; allowUncertain: boolean; estimateSellCents: number | null; feeBps: number }) {
+  const expected = i.allowUncertain && i.estimateSellCents ? sellerNet(Math.round(i.estimateSellCents * 0.9), i.feeBps) : 0;
+  return Math.min(i.maxUpfrontCents, i.maxNetCents + Math.max(i.committedNetCents, expected));
+}
+
+export async function createUpgradeMission(userId: string, u: {
+  currentItemId?: string | null; currentTitle: string; currentProductKey?: string | null; targetTitle: string; targetProductKey?: string | null; alternatives?: string[];
+  maxNetCents: number; maxUpfrontCents?: number | null; requireReplacementFirst?: boolean; allowUncertainProceeds?: boolean; instruction?: string;
+}) {
+  await assertMissionCapacity(userId);
   const agent = await agentFor(userId);
   const target = u.targetProductKey ? CATALOG_BY_KEY[u.targetProductKey] : undefined;
   const current = u.currentProductKey ? CATALOG_BY_KEY[u.currentProductKey] : undefined;
-  const sellEst = await estimateValue(u.currentProductKey ?? null, "good");
-  const buyEst = await estimateValue(u.targetProductKey ?? null, "like_new");
+  const item = u.currentItemId ? (await db().from("inventory_items").select("id, user_id, condition").eq("id", u.currentItemId).maybeSingle()).data : null;
+  if (u.currentItemId && item?.user_id !== userId) throw fail("That item isn't in your inventory.", 404);
+  const [sellEst, buyEst, feeBps] = await Promise.all([estimateValue(u.currentProductKey ?? null, (item?.condition as Condition) ?? "good"), estimateValue(u.targetProductKey ?? null, "good"), feeBpsFor(userId)]);
+  // Already listed? Then that's the listing this upgrade depends on.
+  const live = u.currentItemId ? (await db().from("listings").select("id, mission_id").eq("item_id", u.currentItemId).in("status", ["draft", "active"]).maybeSingle()).data : null;
+  const params: UpgradeParams = {
+    require_replacement_first: u.requireReplacementFirst ?? true, allow_uncertain_proceeds: u.allowUncertainProceeds ?? false, max_upfront_cents: u.maxUpfrontCents ?? u.maxNetCents + (sellEst.cents ?? 0),
+    current_item_id: u.currentItemId ?? null, current_title: u.currentTitle, current_product_key: u.currentProductKey ?? null, estimate_sell_cents: sellEst.cents, estimate_buy_cents: buyEst.cents, sell_listing_id: live?.id ?? null,
+  };
+  const budget = upgradeBudget({ maxNetCents: u.maxNetCents, maxUpfrontCents: params.max_upfront_cents, committedNetCents: 0, allowUncertain: params.allow_uncertain_proceeds, estimateSellCents: sellEst.cents, feeBps });
   const parent = must(await db().from("missions").insert({
-    user_id: userId, agent_id: agent.id, kind: "upgrade", title: `Upgrade ${u.currentTitle} → ${u.targetTitle}`, instruction: u.instruction ?? null, status: "ACTIVE",
-    budget_cents: u.maxNetCents, params: { require_replacement_first: u.requireReplacementFirst ?? true, current_item_id: u.currentItemId ?? null, current_title: u.currentTitle, current_product_key: u.currentProductKey ?? null, estimate_sell_cents: sellEst.cents, estimate_buy_cents: buyEst.cents },
+    user_id: userId, agent_id: agent.id, kind: "upgrade", title: `Upgrade ${u.currentTitle} to ${u.targetTitle}`, instruction: u.instruction ?? null, status: "ACTIVE", budget_cents: u.maxNetCents, params,
   }).select("*").single(), "upgrade") as Mission;
-  // Buy budget = max net + expected proceeds (conservatively at 90% of the sell estimate).
-  const expectedProceeds = sellEst.cents ? Math.round(sellEst.cents * 0.9) : 0;
-  const buyBudget = u.maxNetCents + expectedProceeds;
   const buy = await createBuyMission(userId, {
-    title: u.targetTitle, query: u.targetTitle, productKey: u.targetProductKey ?? null, category: target?.category ?? current?.category ?? null,
-    maxTotalCents: buyBudget, minCondition: "good", parentMissionId: parent.id, instruction: `Part of upgrade: net cost ≤ ${usd(u.maxNetCents)}`,
+    title: u.targetTitle, query: u.targetTitle, productKey: u.targetProductKey ?? null, category: target?.category ?? current?.category ?? null, alternatives: u.alternatives,
+    maxTotalCents: Math.max(100, budget), minCondition: "good", parentMissionId: parent.id, instruction: `Part of an upgrade. Net cost must stay at or under ${usd(u.maxNetCents)}.`,
   });
-  let sellListingId: string | null = null;
-  if (!(u.requireReplacementFirst ?? true)) sellListingId = await listUpgradeTradeIn(userId, parent, u, sellEst.cents);
-  await db().from("missions").update({ params: { ...parent.params, buy_mission_id: buy.mission.id, sell_listing_id: sellListingId, buy_budget_cents: buyBudget } }).eq("id", parent.id);
-  await logActivity({ userId, agentId: agent.id, type: "mission.created", title: `Upgrade mission started`, detail: `Target net cost ≤ ${usd(u.maxNetCents)}. Estimated trade-in ${usd(sellEst.cents)}, replacement ~${usd(buyEst.cents)}.`, refs: { mission_id: parent.id } });
-  return { mission: parent, buyMissionId: buy.mission.id, estimate: { sellCents: sellEst.cents, buyCents: buyEst.cents, sellConfidence: sellEst.confidence, buyConfidence: buyEst.confidence } };
+  const next = { ...params, buy_mission_id: buy.mission.id, buy_budget_cents: budget };
+  await db().from("missions").update({ params: next }).eq("id", parent.id);
+  if (live?.mission_id) await db().from("missions").update({ parent_mission_id: parent.id }).eq("id", live.mission_id);
+  await logActivity({ userId, agentId: agent.id, type: "mission.created", title: "Upgrade started", detail: `Net cost at most ${usd(u.maxNetCents)}. Your agent can spend up to ${usd(budget)} on the replacement right now.`, refs: { mission_id: parent.id } });
+  if (!live) await notify({ userId, priority: "action", title: `Prepare the listing for your ${u.currentTitle}`, body: "You write and approve it. Your agent sells it at the right moment in the upgrade.", link: `/listings/new?mission=${parent.id}${u.currentItemId ? `&item=${u.currentItemId}` : ""}` });
+  return { mission: { ...parent, params: next } as Mission, buyMissionId: buy.mission.id, needsListing: !live, estimate: { sellCents: sellEst.cents, buyCents: buyEst.cents, sellConfidence: sellEst.confidence, buyConfidence: buyEst.confidence } };
 }
 
-async function listUpgradeTradeIn(userId: string, parent: Mission, u: { currentItemId?: string | null; currentTitle: string; currentProductKey?: string | null }, estimate: number | null) {
-  const product = u.currentProductKey ? CATALOG_BY_KEY[u.currentProductKey] : undefined;
-  const ask = roundStep((estimate ?? 30000) * 1.05, "up");
-  const { listing } = await createListing(userId, {
-    title: u.currentTitle, description: `Selling my ${u.currentTitle} as part of an upgrade. Fully working; reset and ready.`, category: product?.category ?? "phones",
-    productKey: u.currentProductKey ?? null, brand: product?.brand ?? null, specs: product?.specs ?? {}, condition: "good",
-    priceCents: ask, minPriceCents: roundStep((estimate ?? 30000) * 0.88, "down"), itemId: u.currentItemId ?? null, autoSell: true, parentMissionId: parent.id, strategy: "balanced",
-  });
-  return listing.id;
+/** Attaches a listing its owner just prepared to the upgrade it belongs to. */
+export async function linkUpgradeListing(userId: string, missionId: string, listingId: string) {
+  const { data: m } = await db().from("missions").select("*").eq("id", missionId).eq("user_id", userId).eq("kind", "upgrade").maybeSingle();
+  if (m) await db().from("missions").update({ params: { ...m.params, sell_listing_id: listingId } }).eq("id", m.id);
 }
 
-/** Called when a transaction completes: advances compound (upgrade) missions. */
+/** Moves an upgrade along when one of its two halves is paid for or completes. */
 export async function evaluateUpgrade(txId: string) {
   const tx = (await db().from("transactions").select("*").eq("id", txId).single()).data;
   if (!tx) return;
   for (const childId of [tx.buyer_mission_id, tx.seller_mission_id]) {
     if (!childId) continue;
-    const child = (await db().from("missions").select("parent_mission_id, kind").eq("id", childId).single()).data;
+    const child = (await db().from("missions").select("id, user_id, parent_mission_id, kind").eq("id", childId).single()).data;
     if (!child?.parent_mission_id) continue;
     const parent = (await db().from("missions").select("*").eq("id", child.parent_mission_id).single()).data as Mission | null;
     if (!parent || parent.kind !== "upgrade" || ["COMPLETED", "CANCELED"].includes(parent.status)) continue;
-    const params = parent.params as Record<string, unknown>;
-    if (child.kind === "buy" && !params.sell_listing_id) {
-      const sellId = await listUpgradeTradeIn(parent.user_id, parent, { currentItemId: params.current_item_id as string | null, currentTitle: String(params.current_title ?? "Trade-in"), currentProductKey: (params.current_product_key as string | null) ?? null }, (params.estimate_sell_cents as number) ?? null);
-      await db().from("missions").update({ status: "EXECUTING", params: { ...params, sell_listing_id: sellId, bought_cents: tx.total_cents } }).eq("id", parent.id);
-      await logActivity({ userId: parent.user_id, type: "upgrade.progress", title: "Replacement secured — listing your old device", detail: `Bought for ${usd(tx.total_cents)}. Now selling the trade-in.`, tone: "positive", refs: { mission_id: parent.id } });
+    const p = { ...(parent.params as unknown as UpgradeParams) };
+    const settled = tx.status === "COMPLETED";
+    if (child.kind === "buy") {
+      const first = p.bought_cents === undefined;
+      p.bought_cents = tx.total_cents;
+      if (first && p.sell_listing_id) {
+        // The owner prepared this draft and asked for it to go live once the replacement was secured.
+        const { data: lp } = await db().from("listing_private").select("publish_after_mission").eq("listing_id", p.sell_listing_id).maybeSingle();
+        if (lp?.publish_after_mission === parent.id && (await publishListing(p.sell_listing_id, parent.user_id))) await logActivity({ userId: parent.user_id, type: "upgrade.progress", title: `Replacement secured, so your ${p.current_title} is now for sale`, tone: "positive", refs: { mission_id: parent.id } });
+      } else if (first) await notify({ userId: parent.user_id, priority: "action", title: `Time to list your ${p.current_title}`, body: "Your replacement is secured. Prepare the listing and your agent will sell it.", link: `/listings/new?mission=${parent.id}${p.current_item_id ? `&item=${p.current_item_id}` : ""}` });
     } else {
-      const done = child.kind === "buy" ? { bought_cents: tx.total_cents } : { sold_net_cents: tx.seller_net_cents };
-      const next = { ...params, ...done };
-      const complete = next.bought_cents !== undefined && next.sold_net_cents !== undefined;
-      await db().from("missions").update({ params: next, ...(complete ? { status: "COMPLETED", completed_at: new Date().toISOString(), result: { net_cost_cents: (next.bought_cents as number) - (next.sold_net_cents as number) } } : {}) }).eq("id", parent.id);
-      if (complete) await logActivity({ userId: parent.user_id, type: "upgrade.completed", title: "Upgrade complete", detail: `Net cost ${usd((next.bought_cents as number) - (next.sold_net_cents as number))} (budget ${usd(parent.budget_cents)})`, tone: "positive", refs: { mission_id: parent.id } });
+      p.committed_net_cents = tx.seller_net_cents;
+      if (settled) p.sold_net_cents = tx.seller_net_cents;
+      if (p.bought_cents === undefined && p.buy_mission_id) {
+        const budget = upgradeBudget({ maxNetCents: parent.budget_cents ?? 0, maxUpfrontCents: p.max_upfront_cents, committedNetCents: tx.seller_net_cents, allowUncertain: p.allow_uncertain_proceeds, estimateSellCents: p.estimate_sell_cents, feeBps: await feeBpsFor(parent.user_id) });
+        p.buy_budget_cents = budget;
+        const { data: buy } = await db().from("missions").update({ budget_cents: budget }).eq("id", p.buy_mission_id).in("status", ["ACTIVE", "SEARCHING", "NEGOTIATING"]).select("id").maybeSingle();
+        const { data: intent } = await db().from("buying_intents").select("id").eq("mission_id", p.buy_mission_id).maybeSingle();
+        if (buy && intent) {
+          await db().from("intent_private").update({ max_total_cents: budget }).eq("intent_id", intent.id);
+          await db().from("matches").update({ status: "new" }).eq("intent_id", intent.id).eq("status", "stale");
+          await emit("mission.resume", { mission_id: buy.id });
+          await logActivity({ userId: parent.user_id, type: "upgrade.progress", title: `Your ${p.current_title} sold, so your agent can now spend up to ${usd(budget)}`, tone: "positive", refs: { mission_id: parent.id } });
+        }
+      }
     }
+    const complete = settled && p.bought_cents !== undefined && p.sold_net_cents !== undefined;
+    await db().from("missions").update({ params: p, ...(complete ? { status: "COMPLETED", completed_at: new Date().toISOString(), result: { net_cost_cents: p.bought_cents! - p.sold_net_cents! } } : {}) }).eq("id", parent.id);
+    if (complete) await logActivity({ userId: parent.user_id, type: "upgrade.completed", title: "Upgrade complete", detail: `Net cost ${usd(p.bought_cents! - p.sold_net_cents!)}, against a budget of ${usd(parent.budget_cents)}.`, tone: "positive", refs: { mission_id: parent.id } });
   }
 }
 
-/** Liquidation: bulk sell objective with a deadline. Builds a plan, lists items with deadline strategy. */
-export async function createLiquidationMission(userId: string, l: { deadlineAt: string; itemIds?: string[]; instruction?: string; goal?: "max" | "fast" }) {
+// ──────────────────────────────────────────────────────────────────────────
+// Upgrade plans: replace something on a schedule, or as soon as it's affordable
+// ──────────────────────────────────────────────────────────────────────────
+
+export async function createUpgradePlan(userId: string, p: { itemId?: string | null; currentTitle: string; currentProductKey?: string | null; targetTitle: string; targetProductKey?: string | null; mode: "interval" | "affordable"; everyMonths?: number | null; maxNetCents: number }) {
+  await requirePro(userId, "recurringUpgrades", "Recurring upgrades");
+  if (p.mode === "interval" && !p.everyMonths) throw fail("Choose how often to upgrade.");
+  const next = p.mode === "interval" ? new Date(new Date().setMonth(new Date().getMonth() + p.everyMonths!)).toISOString() : null;
+  return must(await db().from("upgrade_plans").insert({ user_id: userId, item_id: p.itemId ?? null, current_title: p.currentTitle, current_product_key: p.currentProductKey ?? null, target_title: p.targetTitle, target_product_key: p.targetProductKey ?? null, mode: p.mode, every_months: p.everyMonths ?? null, max_net_cents: p.maxNetCents, next_at: next }).select("*").single(), "upgrade plan");
+}
+/** Tells people when a planned upgrade is due or affordable. It never starts one: spending needs their go-ahead. */
+export async function runUpgradePlans() {
+  const { data } = await db().from("upgrade_plans").select("*").eq("status", "active").limit(300);
+  for (const p of data ?? []) {
+    if (p.last_notified_at && Date.now() - new Date(p.last_notified_at).getTime() < 7 * 864e5) continue;
+    const [sell, buy, fee] = await Promise.all([estimateValue(p.current_product_key), estimateValue(p.target_product_key), feeBpsFor(p.user_id)]);
+    const net = sell.cents && buy.cents ? Math.round(buy.cents * 1.08) - sellerNet(sell.cents, fee) : null;
+    const due = p.mode === "interval" && p.next_at && new Date(p.next_at) <= new Date();
+    const affordable = p.mode === "affordable" && net !== null && net <= p.max_net_cents;
+    if (net !== p.last_estimate_net_cents) await db().from("upgrade_plans").update({ last_estimate_net_cents: net }).eq("id", p.id);
+    if (!due && !affordable) continue;
+    await db().from("upgrade_plans").update({ last_notified_at: new Date().toISOString(), ...(due && p.every_months ? { next_at: new Date(new Date(p.next_at!).setMonth(new Date(p.next_at!).getMonth() + p.every_months)).toISOString() } : {}) }).eq("id", p.id);
+    await notify({ userId: p.user_id, priority: "important", category: "opportunity", title: due ? `Time to upgrade your ${p.current_title}?` : `Upgrading your ${p.current_title} now fits your budget`, body: net !== null ? `We estimate about ${usd(Math.max(0, net))} net for a ${p.target_title}. The final figure depends on what yours sells for.` : `You planned to move to a ${p.target_title}.`, link: `/missions/new?kind=upgrade&plan=${p.id}` });
+  }
+}
+
+// ──────────────────────────────────────────────────────────────────────────
+// Bulk selling: one goal across listings the owner already made
+// ──────────────────────────────────────────────────────────────────────────
+
+export async function createBulkSale(userId: string, b: { listingIds: string[]; deadlineAt: string; minTotalCents?: number | null; allowAutoReduce?: boolean; maxReductionPct?: number; title?: string }) {
+  await requirePro(userId, "bulkSelling", "Bulk selling");
+  if (new Date(b.deadlineAt).getTime() < Date.now() + 864e5) throw fail("Give your agent at least a day.");
+  const ids = [...new Set(b.listingIds)];
+  const { data } = await db().from("listings").select("id, title, status, mission_id, price_cents, flagged, listing_private(*)").eq("seller_user_id", userId).in("id", ids).in("status", ["active", "draft"]);
+  const listings = (data ?? []).map((l) => ({ ...l, lp: (Array.isArray(l.listing_private) ? l.listing_private[0] : l.listing_private) as ListingPrivate }));
+  if (listings.length !== ids.length || !listings.length) throw fail("Choose listings that are active or saved as drafts.");
+  const fee = await feeBpsFor(userId);
+  const floor = listings.reduce((s, l) => s + (l.lp.min_net_cents ?? sellerNet(l.lp.min_price_cents, fee)), 0);
+  if (b.minTotalCents && floor < b.minTotalCents) throw fail(`Your minimums add up to ${usd(floor)}, so your agent couldn't promise ${usd(b.minTotalCents)} in total. Raise a minimum or lower the goal.`, 400, "minimums_too_low");
   const agent = await agentFor(userId);
-  let q = db().from("inventory_items").select("*").eq("user_id", userId).is("archived_at", null).neq("visibility", "listed").limit(200);
-  if (l.itemIds?.length) q = q.in("id", l.itemIds);
-  const all = must(await q, "items");
+  const expected = listings.reduce((s, l) => s + sellerNet(l.price_cents, fee), 0);
   const parent = must(await db().from("missions").insert({
-    user_id: userId, agent_id: agent.id, kind: "liquidate", title: `Sell everything before ${new Date(l.deadlineAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`,
-    instruction: l.instruction ?? null, status: "EXECUTING", expires_at: l.deadlineAt, strategy: l.goal === "fast" ? "quick" : "deadline",
-    params: { item_count: all.length },
-  }).select("*").single(), "liq") as Mission;
-  const days = Math.max(1, (new Date(l.deadlineAt).getTime() - Date.now()) / 864e5);
-  let listed = 0;
-  let expected = 0;
-  for (const it of all) {
-    const est = await estimateValue(it.product_key, it.condition);
-    const base = est.cents ?? it.estimated_value_cents ?? null;
-    if (!base) continue; // unknown value → ask the user rather than guessing
-    const ask = roundStep(base * (l.goal === "fast" ? 0.98 : 1.08), "up");
-    const floor = roundStep(base * (days < 5 ? 0.6 : 0.72), "down");
-    expected += base;
-    await createListing(userId, {
-      title: it.title, description: `${it.title} in ${it.condition.replace("_", " ")} condition. Moving sale — must go by ${new Date(l.deadlineAt).toLocaleDateString()}.`,
-      category: it.category, brand: it.brand, productKey: it.product_key, specs: it.specs, condition: it.condition, defects: it.defects,
-      priceCents: ask, minPriceCents: floor, itemId: it.id, strategy: "auto_reduce", deadlineAt: l.deadlineAt,
-      autoReduce: { every_hours: Math.max(6, Math.round((days * 24) / 6)), step_pct: 5 }, autoSell: true, parentMissionId: parent.id,
-      ships: CATEGORY_BY_SLUG[it.category]?.group !== "Home", localPickup: true,
-    });
-    listed++;
+    user_id: userId, agent_id: agent.id, kind: "liquidate", title: b.title || `Sell ${listings.length} items by ${new Date(b.deadlineAt).toLocaleDateString("en-US", { month: "long", day: "numeric" })}`, status: "ACTIVE",
+    expires_at: b.deadlineAt, strategy: "deadline", min_proceeds_cents: b.minTotalCents ?? null, params: { listing_ids: ids, item_count: listings.length, expected_cents: expected, floor_cents: floor },
+  }).select("*").single(), "bulk") as Mission;
+  const hours = Math.max(12, Math.round((new Date(b.deadlineAt).getTime() - Date.now()) / 3600e3 / 6));
+  for (const l of listings) {
+    await db().from("listings").update({ strategy: "deadline", deadline_at: b.deadlineAt, ...(b.allowAutoReduce ? { auto_reduce: { every_hours: hours, step_pct: 5, last_at: new Date().toISOString() } } : {}) }).eq("id", l.id);
+    if (b.allowAutoReduce) await db().from("listing_private").update({ allow_auto_reduce: true, max_reduction_pct: b.maxReductionPct ?? 25 }).eq("listing_id", l.id);
+    if (l.mission_id) await db().from("missions").update({ parent_mission_id: parent.id, expires_at: b.deadlineAt }).eq("id", l.mission_id);
+    if (l.status === "draft") await publishListing(l.id, userId);
   }
-  await db().from("missions").update({ params: { item_count: all.length, listed, expected_cents: expected } }).eq("id", parent.id);
-  await logActivity({ userId, agentId: agent.id, type: "mission.created", title: `Liquidation plan: ${listed} of ${all.length} items listed`, detail: `Expected ~${usd(expected)}. Prices step down automatically toward your floor as the deadline approaches.`, tone: "positive", refs: { mission_id: parent.id } });
-  return { mission: parent, listed, skipped: all.length - listed };
+  await logActivity({ userId, agentId: agent.id, type: "mission.created", title: `Selling ${listings.length} items together`, detail: `At least ${usd(floor)} to you if everything sells, about ${usd(expected)} at asking prices.`, tone: "positive", refs: { mission_id: parent.id } });
+  return { mission: parent, floorCents: floor, expectedCents: expected };
 }
 
-/** Periodic auto price reduction within authorized floors. */
+/** Applies each seller's own reduction rule, inside the total cut they allowed and above their minimum. */
 export async function runAutoReductions() {
-  const { data } = await db().from("listings").select("id, price_cents, auto_reduce, updated_at, seller_user_id, title, deadline_at").eq("status", "active").not("auto_reduce", "is", null).limit(200);
+  const { data } = await db().from("listings").select("id, price_cents, auto_reduce, updated_at, seller_user_id, title, listing_private(*)").eq("status", "active").not("auto_reduce", "is", null).limit(300);
   for (const l of data ?? []) {
     const ar = l.auto_reduce as { every_hours: number; step_pct: number; last_at?: string };
-    const last = new Date(ar.last_at ?? l.updated_at).getTime();
-    if (Date.now() - last < ar.every_hours * 3600e3) continue;
-    const { data: priv } = await db().from("listing_private").select("min_price_cents").eq("listing_id", l.id).single();
-    if (!priv) continue;
-    const next = Math.max(priv.min_price_cents, roundStep(l.price_cents * (1 - ar.step_pct / 100), "down"));
-    if (next >= l.price_cents) continue;
-    await db().from("listings").update({ price_cents: next, auto_reduce: { ...ar, last_at: new Date().toISOString() } }).eq("id", l.id);
-    await logActivity({ userId: l.seller_user_id, type: "listing.price_reduced", title: `Lowered ${l.title} to ${usd(next)}`, detail: "Automatic reduction within your floor.", refs: { listing_id: l.id } });
+    if (Date.now() - new Date(ar.last_at ?? l.updated_at).getTime() < ar.every_hours * 3600e3) continue;
+    const lp = (Array.isArray(l.listing_private) ? l.listing_private[0] : l.listing_private) as ListingPrivate | null;
+    if (!lp?.allow_auto_reduce) continue;
+    const next = nextReduction({ priceCents: l.price_cents, stepPct: ar.step_pct, originalCents: lp.original_price_cents ?? l.price_cents, maxReductionPct: lp.max_reduction_pct, minPriceCents: lp.min_price_cents });
+    if (next === null) continue;
+    const upd = await db().from("listings").update({ price_cents: next, auto_reduce: { ...ar, last_at: new Date().toISOString() } }).eq("id", l.id).eq("price_cents", l.price_cents).select("id");
+    if (!upd.data?.length) continue;
+    await logActivity({ userId: l.seller_user_id, type: "listing.price_reduced", title: `Lowered ${l.title} to ${usd(next)}`, detail: "Following the price rule you set.", refs: { listing_id: l.id } });
     await emit("listing.updated", { listing_id: l.id });
   }
 }

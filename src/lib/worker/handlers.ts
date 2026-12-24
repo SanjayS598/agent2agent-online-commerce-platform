@@ -2,10 +2,16 @@ import "server-only";
 import { db } from "@/lib/supabase/admin";
 import { usd } from "@/lib/money";
 import { logActivity, notify } from "@/lib/domain/activity";
-import { matchIntent, matchListing, notifyPassiveDemand } from "@/lib/domain/matching";
-import { effectiveAutonomy, expireNegotiation, initiateNegotiation, runTurn } from "@/lib/domain/negotiation/engine";
-import { applyTracking, commitDeal, completeTransaction, processPayment, startFulfillment, cancelTransaction } from "@/lib/domain/transactions";
-import { evaluateUpgrade, resumeMission, runAutoReductions } from "@/lib/domain/missions";
+import { matchIntent, matchItem, matchListing, notifyPassiveDemand } from "@/lib/domain/matching";
+import { compareOffers, effectiveAutonomy, expireNegotiation, initiateNegotiation, runTurn } from "@/lib/domain/negotiation/engine";
+import { applyTracking, commitDeal, completeTransaction, processPayment, processPayout, remindPickups, startFulfillment, cancelTransaction } from "@/lib/domain/transactions";
+import { evaluateUpgrade, resumeMission, runAutoReductions, runUpgradePlans } from "@/lib/domain/missions";
+import { adviseSellers } from "@/lib/domain/recommend";
+import { scanWishlists } from "@/lib/domain/wishlist";
+import { dueExternalScans, scanExternal } from "@/lib/domain/external";
+import { deliverNotifications } from "@/lib/domain/delivery";
+import { renewSandboxPlans } from "@/lib/domain/plans";
+import { emit } from "@/lib/domain/events";
 import { discoverTradeCycles } from "@/lib/domain/trading";
 import { scanOpportunities } from "@/lib/domain/opportunities";
 import { OPEN_NEGOTIATION } from "@/lib/domain/states";
@@ -27,7 +33,7 @@ async function onMatch(p: Record<string, unknown>) {
   if (mode === "scout" || agent.status !== "active") {
     if (m.status === "new") {
       await db().from("matches").update({ status: "notified" }).eq("id", m.id);
-      await logActivity({ userId: intent.user_id, agentId: agent.id, type: "opportunity.match", title: `Found: ${m.listings.title} at ${usd(m.listings.price_cents)}`, detail: "Scout mode — tap Send agent to negotiate.", refs: { listing_id: m.listing_id, match_id: m.id, mission_id: mission?.id } });
+      await logActivity({ userId: intent.user_id, agentId: agent.id, type: "opportunity.match", title: `Found: ${m.listings.title} at ${usd(m.listings.price_cents)}`, detail: "Your agent only looks in Scout mode. Send it to negotiate when you're ready.", refs: { listing_id: m.listing_id, match_id: m.id, mission_id: mission?.id } });
       await notify({ userId: intent.user_id, priority: "info", title: `New match for ${intent.title}`, body: `${m.listings.title}, ${usd(m.listings.price_cents)}`, link: `/marketplace/${m.listing_id}`, groupKey: `match:${intent.id}` });
     }
     return;
@@ -59,11 +65,22 @@ async function tick() {
   const { data: agents } = await db().from("agents").select("id").eq("status", "paused").lt("paused_until", now).limit(50);
   for (const a of agents ?? []) await db().from("agents").update({ status: "active", paused_until: null }).eq("id", a.id);
   await runAutoReductions();
+  // Offers on hold whose wake-up was lost, for example while the agent was paused.
+  const { data: held } = await db().from("negotiations").select("buyer_mission_id").eq("status", "CONDITIONALLY_ACCEPTED").lt("held_at", new Date(Date.now() - 60_000).toISOString()).not("buyer_mission_id", "is", null).limit(100);
+  for (const id of new Set((held ?? []).map((n) => n.buyer_mission_id as string))) await compareOffers(id);
+  await remindPickups();
+  const every = (min: number) => Math.floor(Date.now() / (min * 60e3));
+  await emit("notifications.deliver", {}, { dedupeKey: `deliver:${every(1)}` });
+  await emit("wishlist.scan", {}, { dedupeKey: `wish:${every(10)}` });
+  await emit("plans.tick", {}, { dedupeKey: `plans:${every(60)}` });
+  for (const m of await dueExternalScans()) await emit("external.scan", { mission_id: m.id }, { dedupeKey: `ext:${m.id}:${m.bucket}` });
 }
 
 export const HANDLERS: Record<string, Handler> = {
   "listing.created": (p) => matchListing(s(p.listing_id)),
-  "listing.updated": (p) => matchListing(s(p.listing_id)),
+  "listing.updated": (p) => matchListing(s(p.listing_id), true),
+  "inventory.match": (p) => matchItem(s(p.item_id)),
+  "mission.compare": (p) => compareOffers(s(p.mission_id)),
   "buying_intent.created": (p) => matchIntent(s(p.intent_id)),
   "match.discovered": onMatch,
   "inventory.discoverable": (p) => notifyPassiveDemand(s(p.match_id)),
@@ -71,6 +88,11 @@ export const HANDLERS: Record<string, Handler> = {
   "offer.received": (p) => runTurn(s(p.negotiation_id), p.side as "buyer" | "seller"),
   "transaction.commit": (p) => commitDeal(s(p.negotiation_id)),
   "payment.process": (p) => processPayment(s(p.transaction_id)),
+  "payout.process": (p) => processPayout(s(p.transaction_id)),
+  "wishlist.scan": (p) => scanWishlists(p.id ? s(p.id) : undefined),
+  "external.scan": (p) => scanExternal(s(p.mission_id)),
+  "notifications.deliver": () => deliverNotifications(),
+  "plans.tick": async () => { await renewSandboxPlans(); await runUpgradePlans(); await adviseSellers(); },
   "fulfillment.start": (p) => startFulfillment(s(p.transaction_id)),
   "shipment.advance": (p) => applyTracking(s(p.transaction_id), s(p.to)),
   "transaction.complete": (p) => completeTransaction(s(p.transaction_id)),

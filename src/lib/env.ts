@@ -28,7 +28,20 @@ export const serverEnv = {
   get sandboxShippingStepMs() { return Number(opt("SANDBOX_SHIPPING_STEP_MS") ?? 15000); },
   get negotiationTurnDelayMs() { return Number(opt("NEGOTIATION_TURN_DELAY_MS") ?? 2500); },
   get inspectionWindowMs() { return Number(opt("INSPECTION_WINDOW_MS") ?? 20000); },
-  get platformFeeBps() { return Number(opt("PLATFORM_FEE_BPS") ?? 400); },
+  /** Seller fee, in basis points: 8% on Free, 4% on Pro. */
+  get platformFeeBps() { return Number(opt("PLATFORM_FEE_BPS") ?? 800); },
+  get proFeeBps() { return Number(opt("PRO_FEE_BPS") ?? 400); },
+  get stripeProPriceId() { return opt("STRIPE_PRO_PRICE_ID"); },
+  /** How long a buying agent holds an acceptable offer while it compares the others. */
+  get compareWindowMs() { return Number(opt("COMPARE_WINDOW_MS") ?? 45000); },
+  get ebayClientId() { return opt("EBAY_CLIENT_ID"); },
+  get ebayClientSecret() { return opt("EBAY_CLIENT_SECRET"); },
+  get ebayCampaignId() { return opt("EBAY_CAMPAIGN_ID"); },
+  get resendApiKey() { return opt("RESEND_API_KEY"); },
+  get emailFrom() { return opt("EMAIL_FROM"); },
+  get vapidPublicKey() { return opt("VAPID_PUBLIC_KEY"); },
+  get vapidPrivateKey() { return opt("VAPID_PRIVATE_KEY"); },
+  get vapidSubject() { return opt("VAPID_SUBJECT"); },
   get modelComplex() { return opt("PLATFORM_MODEL_COMPLEX") ?? "claude-haiku-5-5"; },
   get modelRoutine() { return opt("PLATFORM_MODEL_ROUTINE") ?? "claude-haiku-5-5"; },
   /** Sign in with ChatGPT (OpenID Connect). Requires a client registered with OpenAI. */

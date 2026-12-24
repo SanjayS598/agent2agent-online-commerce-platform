@@ -54,3 +54,10 @@ export async function demandSummary(category?: string | null) {
   const { data } = await db().rpc("demand_summary", { p_category: category ?? null });
   return (data ?? []) as { category: string | null; product_key: string; label: string; agents: number; newest: string; regions: string[]; pickup_ok: number; ship_ok: number }[];
 }
+
+export interface DemandRow { product_key: string; label: string; category: string | null; buyers: number; low_cents: number | null; high_cents: number | null; sellers: number; sold_30d: number; avg_days_to_sell: number | null; new_buyers_7d: number }
+/** Aggregated demand. The database returns budget ranges only when five or more buyers stand behind them. */
+export async function demandIntel(p: { category?: string | null; keys?: string[] } = {}) {
+  const { data } = await db().rpc("demand_intel", { p_keys: p.keys ?? null, p_category: p.category ?? null });
+  return ((data ?? []) as DemandRow[]).map((d) => ({ ...d, avg_days_to_sell: d.avg_days_to_sell === null ? null : Number(d.avg_days_to_sell) }));
+}

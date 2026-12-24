@@ -2,18 +2,20 @@ import "server-only";
 import { z } from "zod";
 import { db, must } from "@/lib/supabase/admin";
 import { serverEnv } from "@/lib/env";
-import { CATEGORY_BY_SLUG, CONDITION_LABEL, type Condition } from "@/lib/catalog";
+import { CONDITION_LABEL, conditionRank, type Condition } from "@/lib/catalog";
 import { usd } from "@/lib/money";
 import { structured, untrusted, INJECTION_GUARD } from "@/lib/ai/gateway";
 import { emit } from "../events";
 import { logActivity, notify } from "../activity";
 import { estimateValue } from "../pricing";
-import { maxPriceWithinTotal } from "../fees";
+import { maxPriceWithinTotal, minPriceForNet, splitShipping, taxBpsFor } from "../fees";
+import { feeBpsFor } from "../plans";
+import { floorPrice, weightOf } from "../selling";
 import { estimateShipping } from "@/lib/shipping/provider";
 import { miles, specSatisfied } from "../matching";
 import { OPEN_NEGOTIATION } from "../states";
-import { decide, enforceGuards, leaksLimit, type Move, type PrivateLimits, type PublicState, type Side, type Strategy } from "./strategy";
-import type { Agent, Intent, Listing, Mission, Negotiation } from "../types";
+import { buyerUtility, chooseOffer, decide, enforceGuards, leaksLimit, shippingConcession, type Move, type PrivateLimits, type PublicState, type Side, type Strategy } from "./strategy";
+import type { Agent, Autonomy, Intent, Listing, ListingPrivate, Mission, Negotiation } from "../types";
 
 type MsgType = "product_inquiry" | "clarification_request" | "clarification_response" | "initial_offer" | "counter_offer" | "conditional_offer" | "acceptance" | "rejection" | "withdrawal" | "reservation_request" | "system";
 
@@ -48,8 +50,28 @@ async function agentCanAct(agentId: string): Promise<{ ok: boolean; agent: Agent
   return { ok: true, agent };
 }
 
-export function effectiveAutonomy(agent: Agent, mission?: Pick<Mission, "autonomy_override"> | null) {
-  return mission?.autonomy_override ?? agent.autonomy_mode;
+const AUTONOMY_RANK: Record<Autonomy, number> = { scout: 0, negotiate: 1, autonomous: 2 };
+/**
+ * What the agent may do here. A per-mission setting can always narrow the agent's authority; it widens it only when
+ * the owner re-entered their password for that mission, which stamps `autonomy_consent_at`.
+ */
+export function effectiveAutonomy(agent: Pick<Agent, "autonomy_mode">, mission?: Pick<Mission, "autonomy_override" | "autonomy_consent_at"> | null): Autonomy {
+  const o = mission?.autonomy_override;
+  if (!o) return agent.autonomy_mode;
+  return AUTONOMY_RANK[o] <= AUTONOMY_RANK[agent.autonomy_mode] || mission?.autonomy_consent_at ? o : agent.autonomy_mode;
+}
+
+const BUYER_STRATEGIES: Strategy[] = ["quick", "balanced", "patient", "aggressive", "deadline", "fixed"];
+const soon = (iso: string | null | undefined) => !!iso && new Date(iso).getTime() - Date.now() < 3 * 864e5;
+/** Deadline strategies hold their nerve at first and speed up in the last three days. */
+export function sellerStrategyFor(l: Pick<Listing, "strategy" | "deadline_at">): Strategy {
+  if (l.strategy === "deadline") return soon(l.deadline_at) ? "quick" : "deadline";
+  return l.strategy === "auto_reduce" ? "balanced" : l.strategy;
+}
+export function buyerStrategyFor(m: Pick<Mission, "strategy" | "expires_at" | "params"> | null): Strategy {
+  const s = ((m?.params?.negotiation_style as Strategy) ?? (m?.strategy as Strategy) ?? "balanced");
+  if (s === "deadline") return soon(m?.expires_at) ? "quick" : "deadline";
+  return BUYER_STRATEGIES.includes(s) ? s : "balanced";
 }
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -77,16 +99,12 @@ export async function initiateNegotiation(input: { intentId: string; listingId: 
   const pickup = listing.local_pickup && intent.delivery !== "ship" && distance !== null && distance <= (intent.radius_miles ?? 25);
   const delivery: "ship" | "pickup" = pickup && (intent.delivery === "pickup" || !listing.ships || (distance ?? 99) <= 15) ? "pickup" : "ship";
 
-  const sellerStrategy: Strategy = listing.strategy === "quick" ? "quick" : listing.strategy === "max_price" ? "max_price"
-    : listing.strategy === "deadline" && listing.deadline_at && new Date(listing.deadline_at).getTime() - Date.now() < 3 * 864e5 ? "quick" : "balanced";
-  const buyerStrategy = ((mission?.params?.negotiation_style as Strategy) ?? (mission?.strategy as Strategy) ?? "balanced");
-
   const ins = await db().from("negotiations").insert({
     listing_id: listing.id, intent_id: intent.id, match_id: input.matchId ?? null, buyer_mission_id: mission?.id ?? null,
     seller_mission_id: listing.mission_id, buyer_user_id: intent.user_id, seller_user_id: listing.seller_user_id,
     buyer_agent_id: intent.agent_id, seller_agent_id: listing.seller_agent_id, status: "INITIATED", turn: "buyer",
     max_rounds: mission?.max_rounds ?? 8, delivery_method: delivery,
-    buyer_strategy: ["quick", "balanced", "patient"].includes(buyerStrategy) ? buyerStrategy : "balanced", seller_strategy: sellerStrategy,
+    buyer_strategy: buyerStrategyFor(mission), seller_strategy: sellerStrategyFor(listing), shipping_payer: listing.shipping_payer,
   }).select("*").single();
   if (ins.error) {
     if (ins.error.code === "23505") return { ok: false as const, code: "already_negotiating" };
@@ -115,13 +133,15 @@ interface SideContext {
   marketCents: number | null;
   marketConfidence: string;
   shippingCents: number;
+  /** seller only: the floor if they were to pay half the shipping */
+  splitFloorCents?: number;
 }
 
 async function buyerContext(n: Negotiation, l: Listing, intent: Intent | null): Promise<SideContext> {
   const priv = intent ? (await db().from("intent_private").select("*").eq("intent_id", intent.id).maybeSingle()).data : null;
   const buyerProfile = (await db().from("profiles").select("region, postal_code").eq("id", n.buyer_user_id).single()).data;
-  const shipping = n.delivery_method === "ship" ? await estimateShipping(l.postal_code, buyerProfile?.postal_code ?? null, l.weight_oz ?? CATEGORY_BY_SLUG[l.category]?.defaultWeightOz ?? 48) : 0;
-  const buyerShip = l.shipping_payer === "buyer" ? shipping : l.shipping_payer === "split" ? Math.ceil(shipping / 2) : 0;
+  const shipping = n.delivery_method === "ship" ? await estimateShipping(l.postal_code, buyerProfile?.postal_code ?? null, weightOf(l)) : 0;
+  const buyerShip = splitShipping(shipping, n.shipping_payer ?? l.shipping_payer).buyer;
   const totalBudget = priv?.max_total_cents ?? l.price_cents;
   let mission: Mission | null = null;
   if (n.buyer_mission_id) mission = (await db().from("missions").select("*").eq("id", n.buyer_mission_id).single()).data as Mission;
@@ -133,10 +153,16 @@ async function buyerContext(n: Negotiation, l: Listing, intent: Intent | null): 
 }
 
 async function sellerContext(n: Negotiation, l: Listing): Promise<SideContext> {
-  const priv = (await db().from("listing_private").select("*").eq("listing_id", l.id).maybeSingle()).data;
-  const est = await estimateValue(l.product_key, l.condition as Condition);
-  const floor = priv?.min_price_cents ?? l.price_cents;
-  return { limits: { limitCents: floor, targetCents: l.price_cents }, strategy: n.seller_strategy as Strategy, instructions: n.seller_instructions, marketCents: est.cents, marketConfidence: est.confidence, shippingCents: 0 };
+  const priv = (await db().from("listing_private").select("*").eq("listing_id", l.id).maybeSingle()).data as ListingPrivate | null;
+  const [est, feeBps, buyer] = await Promise.all([
+    estimateValue(l.product_key, l.condition as Condition), feeBpsFor(n.seller_user_id),
+    db().from("profiles").select("postal_code").eq("id", n.buyer_user_id).single().then((r) => r.data),
+  ]);
+  const shipping = n.delivery_method === "ship" ? await estimateShipping(l.postal_code, buyer?.postal_code ?? null, weightOf(l)) : 0;
+  const mine = splitShipping(shipping, n.shipping_payer ?? l.shipping_payer).seller;
+  const floor = priv ? floorPrice(priv, feeBps, mine) : l.price_cents;
+  const splitFloor = priv?.min_net_cents && priv.allow_shipping_negotiation ? minPriceForNet(priv.min_net_cents, feeBps, splitShipping(shipping, "split").seller) : undefined;
+  return { limits: { limitCents: floor, targetCents: Math.max(floor, l.price_cents) }, strategy: n.seller_strategy as Strategy, instructions: n.seller_instructions, marketCents: est.cents, marketConfidence: est.confidence, shippingCents: mine, splitFloorCents: splitFloor };
 }
 
 async function competingBest(n: Negotiation, side: Side): Promise<number | null> {
@@ -234,6 +260,11 @@ export async function runTurn(negotiationId: string, side: Side) {
   const userId = side === "buyer" ? n.buyer_user_id : n.seller_user_id;
   const gate = await agentCanAct(agentId);
   if (!gate.ok) return;
+  if (side === "buyer" ? n.buyer_manual : n.seller_manual) {
+    const { data: item } = await db().from("listings").select("title").eq("id", n.listing_id).single();
+    await notify({ userId, priority: "action", title: `Your move: ${item?.title ?? "negotiation"}`, body: "You're handling this one yourself. Reply, or hand it back to your agent.", link: `/negotiations/${n.id}` });
+    return;
+  }
 
   const l = must(await db().from("listings").select("*").eq("id", n.listing_id).single(), "listing") as Listing;
   if (!["active", "reserved"].includes(l.status)) {
@@ -267,14 +298,18 @@ export async function runTurn(negotiationId: string, side: Side) {
       else unknown.push(q);
     }
     if (unknown.length) {
-      const existing = await db().from("approvals").select("id").eq("negotiation_id", n.id).eq("kind", "info_request").eq("status", "pending").maybeSingle();
-      if (!existing.data) {
+      // One question to the seller, however many buyers ask it.
+      const { data: open } = await db().from("approvals").select("payload, negotiation_id").eq("listing_id", l.id).eq("kind", "info_request").eq("status", "pending");
+      const asked = new Set((open ?? []).flatMap((a) => ((a.payload as { questions?: { key: string }[] }).questions ?? []).map((q) => q.key)));
+      if (unknown.every((u) => asked.has(u.key))) {
+        if (!open!.some((a) => a.negotiation_id === n.id)) await post(n, "seller", "clarification_response", "Good question. I'm confirming that with my seller and will get right back to you.");
+      } else {
         must(await db().from("approvals").insert({
           user_id: n.seller_user_id, kind: "info_request", title: `A buyer asked about your ${l.title}`,
           summary: unknown.map((u) => u.question).join(" "), payload: { questions: unknown, listing_id: l.id }, negotiation_id: n.id, listing_id: l.id,
         }), "info approval");
         await notify({ userId: n.seller_user_id, priority: "action", title: "Your agent needs one detail", body: `Buyers want to know: ${unknown.map((u) => u.question).join(" ")}`, link: `/negotiations/${n.id}` });
-        await post(n, "seller", "clarification_response", answers.length ? `${answers.join(". ")}. I'm checking the rest with my seller.` : "Good question — I'm confirming that with my seller and will get right back to you.");
+        await post(n, "seller", "clarification_response", answers.length ? `${answers.join(". ")}. I'm checking the rest with my seller.` : "Good question. I'm confirming that with my seller and will get right back to you.");
       }
       return; // resumes on negotiation.info_answered
     }
@@ -302,7 +337,8 @@ export async function runTurn(negotiationId: string, side: Side) {
 
   const { data: history } = await db().from("negotiation_messages").select("side, body").eq("negotiation_id", n.id).order("created_at").limit(30);
   const missionId = side === "buyer" ? n.buyer_mission_id : n.seller_mission_id;
-  const ai = await aiSuggest(side, n, l, ctx, pub, move, history ?? [], userId, missionId);
+  // A fixed price isn't up for interpretation, so no model is asked.
+  const ai = ctx.strategy === "fixed" ? null : await aiSuggest(side, n, l, ctx, pub, move, history ?? [], userId, missionId);
   if (ai) {
     move = ai.move;
     message = ai.message;
@@ -317,29 +353,37 @@ export async function runTurn(negotiationId: string, side: Side) {
   // Round limit: a final non-accepting move at the limit ends the negotiation.
   if (move.action === "offer" && n.round + 1 >= n.max_rounds) move = pub.theirLast !== null && (side === "buyer" ? pub.theirLast <= ctx.limits.limitCents : pub.theirLast >= ctx.limits.limitCents)
     ? { action: "accept", priceCents: pub.theirLast, tactic: "round_limit_close" } : { action: "reject", tactic: "round_limit" };
+  // Rather than cut the price again, a seller who allows it can offer to share shipping.
+  let shippingPayer: "split" | null = null;
+  if (side === "seller" && move.action === "offer" && ctx.splitFloorCents !== undefined) {
+    shippingPayer = shippingConcession({ allowed: true, payer: n.shipping_payer ?? l.shipping_payer, delivery: n.delivery_method, tactic: move.tactic, floorWithSplitCents: ctx.splitFloorCents, priceCents: move.priceCents });
+    if (shippingPayer) { message = `${usd(move.priceCents)}, and I'll split the shipping with you.`; rationale += " Offered to split shipping; still above the minimum payout."; }
+  }
   message = message ?? templateMessage(side, move, l, ctx, n);
 
-  await applyMove(n, l, side, move, message, rationale, userId, agentId);
+  await applyMove(n, l, side, move, message, rationale, userId, agentId, { shippingPayer });
 }
 
-async function applyMove(n: Negotiation, l: Listing, side: Side, move: Move, message: string, rationale: string, userId: string, agentId: string) {
+async function applyMove(n: Negotiation, l: Listing, side: Side, move: Move, message: string, rationale: string, userId: string, agentId: string, opts: { shippingPayer?: "split" | null; human?: boolean } = {}) {
+  const payer = opts.shippingPayer ?? n.shipping_payer ?? l.shipping_payer;
   const other: Side = side === "buyer" ? "seller" : "buyer";
   if (move.action === "offer") {
     await db().from("offers").update({ status: "superseded" }).eq("negotiation_id", n.id).eq("status", "pending").eq("side", side);
     await db().from("offers").update({ status: "countered" }).eq("negotiation_id", n.id).eq("status", "pending").eq("side", other);
     const offer = must(await db().from("offers").insert({
       negotiation_id: n.id, from_agent_id: agentId, side, price_cents: move.priceCents, delivery_method: n.delivery_method,
-      shipping_payer: l.shipping_payer, conditions: side === "buyer" ? ["Item as described", "Immediate payment"] : l.specs?.accessories ? [`Includes ${l.specs.accessories}`] : [],
+      shipping_payer: payer, conditions: side === "buyer" ? ["Item as described", "Immediate payment"] : l.specs?.accessories ? [`Includes ${l.specs.accessories}`] : [],
       expires_at: new Date(Date.now() + 24 * 3600e3).toISOString(),
     }).select("id").single(), "offer");
     const upd = await db().from("negotiations").update({
       status: "OFFER_PENDING", round: n.round + 1, turn: other,
       ...(side === "buyer" ? { last_buyer_cents: move.priceCents } : { last_seller_cents: move.priceCents }),
+      ...(opts.shippingPayer ? { shipping_payer: opts.shippingPayer } : {}),
     }).eq("id", n.id).eq("turn", side).eq("round", n.round).select("id");
     if (!upd.data?.length) return; // lost a race; another worker already moved
-    const type = n.round === 0 || (side === "seller" && n.last_seller_cents === null) ? "initial_offer" : "counter_offer";
+    const type: MsgType = opts.shippingPayer ? "conditional_offer" : n.round === 0 || (side === "seller" && n.last_seller_cents === null) ? "initial_offer" : "counter_offer";
     await post({ ...n, round: n.round + 1 }, side, type, message, {
-      offerId: offer.id, terms: { price: move.priceCents / 100, currency: "USD", delivery_method: n.delivery_method, shipping_payer: l.shipping_payer },
+      offerId: offer.id, terms: { price: move.priceCents / 100, currency: "USD", delivery_method: n.delivery_method, shipping_payer: payer, ...(n.delivery_method === "ship" ? { ships_within_days: l.handling_days } : {}) },
     });
     await logActivity({ userId, agentId, type: "offer.sent", title: `Offered ${usd(move.priceCents)} for ${l.title}`, detail: message, refs: { negotiation_id: n.id }, reasoning: rationale });
     const otherUser = other === "buyer" ? n.buyer_user_id : n.seller_user_id;
@@ -348,20 +392,66 @@ async function applyMove(n: Negotiation, l: Listing, side: Side, move: Move, mes
     return;
   }
   if (move.action === "accept") {
-    const terms = { price_cents: move.priceCents, currency: "USD", delivery_method: n.delivery_method, shipping_payer: l.shipping_payer, accepted_by: side };
-    const upd = await db().from("negotiations").update({ status: "ACCEPTED", agreed_cents: move.priceCents, agreed_terms: terms, turn: null })
-      .eq("id", n.id).in("status", OPEN_NEGOTIATION).eq("turn", side).select("id");
-    if (!upd.data?.length) return;
-    await db().from("offers").update({ status: "accepted" }).eq("negotiation_id", n.id).eq("status", "pending").eq("side", side === "buyer" ? "seller" : "buyer");
-    await post(n, side, "acceptance", message, { terms: { price: move.priceCents / 100, currency: "USD" } });
-    for (const [u, a] of [[n.buyer_user_id, n.buyer_agent_id], [n.seller_user_id, n.seller_agent_id]] as const) {
-      await logActivity({ userId: u, agentId: a, type: "offer.accepted", title: `Agreement reached: ${l.title} at ${usd(move.priceCents)}`, tone: "positive",
-        detail: "Validating permissions and reserving the item.", refs: { negotiation_id: n.id }, reasoning: u === userId ? rationale : undefined });
+    // With other sellers still talking, hold this one briefly and take the best, not the first.
+    if (side === "buyer" && n.buyer_mission_id && !opts.human) {
+      const { count } = await db().from("negotiations").select("id", { count: "exact", head: true }).eq("buyer_mission_id", n.buyer_mission_id).neq("id", n.id).in("status", OPEN_NEGOTIATION);
+      if (count) {
+        const held = await db().from("negotiations").update({ status: "CONDITIONALLY_ACCEPTED", held_at: new Date().toISOString(), turn: null }).eq("id", n.id).eq("turn", "buyer").in("status", ["ACTIVE", "OFFER_PENDING"]).select("id");
+        if (!held.data?.length) return;
+        await post(n, "buyer", "conditional_offer", `${usd(move.priceCents)} works for me. I'll confirm shortly.`, { terms: { price: move.priceCents / 100, currency: "USD", conditional: true } });
+        await logActivity({ userId, agentId, type: "offer.held", title: `Holding ${usd(move.priceCents)} for ${l.title}`, detail: `Comparing it with ${count} other ${count === 1 ? "seller" : "sellers"} before committing.`, tone: "positive", refs: { negotiation_id: n.id, mission_id: n.buyer_mission_id }, reasoning: rationale });
+        await emit("mission.compare", { mission_id: n.buyer_mission_id }, { delayMs: 300 });
+        return;
+      }
     }
-    await emit("transaction.commit", { negotiation_id: n.id }, { dedupeKey: `commit:${n.id}` });
+    await seal(n, l, side, move.priceCents, message, rationale, userId);
     return;
   }
   await finish(n, move.action === "reject" ? "REJECTED" : "WITHDRAWN", message, side, rationale);
+}
+
+/** Turns an acceptable offer into an agreement. Permissions, limits and stock are then checked in commitDeal. */
+async function seal(n: Negotiation, l: Listing, side: Side, priceCents: number, message: string, rationale: string, userId: string) {
+  const terms = { price_cents: priceCents, currency: "USD", delivery_method: n.delivery_method, shipping_payer: n.shipping_payer ?? l.shipping_payer, ships_within_days: l.handling_days, accepted_by: side };
+  const q = db().from("negotiations").update({ status: "ACCEPTED", agreed_cents: priceCents, agreed_terms: terms, turn: null }).eq("id", n.id);
+  const upd = await (n.status === "CONDITIONALLY_ACCEPTED" ? q.eq("status", "CONDITIONALLY_ACCEPTED") : q.in("status", OPEN_NEGOTIATION).eq("turn", side)).select("id");
+  if (!upd.data?.length) return false;
+  await db().from("offers").update({ status: "accepted" }).eq("negotiation_id", n.id).eq("status", "pending").eq("side", side === "buyer" ? "seller" : "buyer");
+  await post(n, side, "acceptance", message, { terms: { price: priceCents / 100, currency: "USD" } });
+  for (const [u, a] of [[n.buyer_user_id, n.buyer_agent_id], [n.seller_user_id, n.seller_agent_id]] as const) {
+    await logActivity({ userId: u, agentId: a, type: "offer.accepted", title: `Agreement reached: ${l.title} at ${usd(priceCents)}`, tone: "positive",
+      detail: "Checking permissions and reserving the item.", refs: { negotiation_id: n.id }, reasoning: u === userId ? rationale : undefined });
+  }
+  await emit("transaction.commit", { negotiation_id: n.id }, { dedupeKey: `commit:${n.id}` });
+  return true;
+}
+
+/** Parallel negotiations for one mission: wait a little for better terms, then commit to the best offer in hand. */
+export async function compareOffers(missionId: string) {
+  const m = (await db().from("missions").select("*").eq("id", missionId).maybeSingle()).data as Mission | null;
+  if (!m || !["ACTIVE", "SEARCHING", "NEGOTIATING"].includes(m.status) || !(await agentCanAct(m.agent_id)).ok) return;
+  const { data } = await db().from("negotiations").select("*").eq("buyer_mission_id", missionId).in("status", OPEN_NEGOTIATION);
+  const all = (data ?? []) as Negotiation[];
+  const held = all.filter((n) => n.status === "CONDITIONALLY_ACCEPTED" && !n.buyer_paused && n.last_seller_cents);
+  const offers: { id: string; utility: number; heldAt: number; n: Negotiation; l: Listing; total: number }[] = [];
+  const { data: me } = await db().from("profiles").select("region, postal_code, lat, lng").eq("id", m.user_id).single();
+  for (const n of held) {
+    const l = (await db().from("listings").select("*").eq("id", n.listing_id).single()).data as Listing;
+    if (l.status !== "active") { await finish(n, "CANCELED", "The item is no longer available.", "system"); continue; }
+    const { data: seller } = await db().from("agents").select("reputation_score").eq("id", n.seller_agent_id).single();
+    const ship = n.delivery_method === "ship" ? splitShipping(await estimateShipping(l.postal_code, me?.postal_code ?? null, weightOf(l)), n.shipping_payer ?? l.shipping_payer).buyer : 0;
+    const total = Math.round(n.last_seller_cents! * (1 + taxBpsFor(me?.region) / 10000)) + ship;
+    offers.push({ id: n.id, heldAt: new Date(n.held_at ?? n.updated_at).getTime(), n, l, total, utility: buyerUtility({
+      totalCents: total, budgetCents: m.budget_cents ?? total, conditionRank: conditionRank(l.condition), reputation: Number(seller?.reputation_score ?? 5),
+      distanceMiles: n.delivery_method === "pickup" ? miles(me?.lat ?? null, me?.lng ?? null, l.lat, l.lng) : null, deliveryDays: n.delivery_method === "ship" ? l.handling_days + 4 : 1, acceptsReturns: l.accepts_returns }) });
+  }
+  const talking = all.filter((n) => n.status !== "CONDITIONALLY_ACCEPTED" && !n.buyer_paused && !n.seller_paused).length;
+  const c = chooseOffer(offers, talking, Date.now(), serverEnv.compareWindowMs);
+  if (c.action === "none") return;
+  if (c.action === "wait") return void (await emit("mission.compare", { mission_id: missionId }, { delayMs: Math.min(c.ms + 250, 10_000) }));
+  const best = offers.find((o) => o.id === c.id)!;
+  const why = offers.length > 1 ? `Chosen from ${offers.length} acceptable offers on total cost, condition, seller record, delivery and returns.` : "The only acceptable offer in time.";
+  await seal(best.n, best.l, "buyer", best.n.last_seller_cents!, `Confirmed at ${usd(best.n.last_seller_cents!)}. Let's go ahead.`, `${why} All-in about ${usd(best.total)}.`, m.user_id);
 }
 
 async function finish(n: Negotiation, status: "REJECTED" | "WITHDRAWN" | "CANCELED" | "EXPIRED", message: string, side: Side | "system", rationale?: string) {
@@ -396,6 +486,7 @@ export async function setPaused(negotiationId: string, userId: string, paused: b
   const side: Side | null = n.buyer_user_id === userId ? "buyer" : n.seller_user_id === userId ? "seller" : null;
   if (!side) throw Object.assign(new Error("You are not part of this negotiation"), { status: 403 });
   await db().from("negotiations").update(side === "buyer" ? { buyer_paused: paused } : { seller_paused: paused }).eq("id", n.id);
+  if (!paused && side === "buyer" && n.status === "CONDITIONALLY_ACCEPTED" && n.buyer_mission_id) await emit("mission.compare", { mission_id: n.buyer_mission_id }, { delayMs: 500 });
   if (!paused && n.turn === side) await emit("negotiation.turn", { negotiation_id: n.id, side, round: n.round }, { delayMs: 500 });
   return side;
 }
@@ -430,7 +521,65 @@ export async function answerQuestions(negotiationId: string, userId: string, ans
     specs[q.key] = /^\d+(\.\d+)?$/.test(a) ? Number(a) : a.slice(0, 200);
     faq.push({ q: q.question, a: a.slice(0, 300) });
   }
-  await db().from("listings").update({ specs, faq }).eq("id", n.listing_id);
+  const { data: item } = await db().from("listings").update({ specs, faq }).eq("id", n.listing_id).select("item_id").single();
+  // Remembered with the item, so a relisting never asks again.
+  if (item) await db().from("inventory_items").update({ specs }).eq("id", item.item_id);
   await db().from("approvals").update({ status: "approved", decided_at: new Date().toISOString(), response: answers }).eq("negotiation_id", n.id).eq("kind", "info_request").eq("status", "pending");
-  await emit("negotiation.turn", { negotiation_id: n.id, side: "seller", round: n.round }, { delayMs: 400 });
+  const { data: waiting } = await db().from("negotiations").select("id, round, pending_questions").eq("listing_id", n.listing_id).eq("turn", "seller").in("status", OPEN_NEGOTIATION);
+  for (const w of waiting ?? []) {
+    if (w.id !== n.id && !(w.pending_questions as unknown[]).length) continue;
+    await emit("negotiation.turn", { negotiation_id: w.id, side: "seller", round: w.round }, { delayMs: 400 });
+  }
+}
+
+// ──────────────────────────────────────────────────────────────────────────
+// Manual takeover
+// ──────────────────────────────────────────────────────────────────────────
+
+async function mySide(negotiationId: string, userId: string) {
+  const n = must(await db().from("negotiations").select("*").eq("id", negotiationId).single(), "neg") as Negotiation;
+  const side: Side | null = n.buyer_user_id === userId ? "buyer" : n.seller_user_id === userId ? "seller" : null;
+  if (!side) throw Object.assign(new Error("You are not part of this negotiation"), { status: 403 });
+  return { n, side };
+}
+
+export async function setManual(negotiationId: string, userId: string, on: boolean) {
+  const { n, side } = await mySide(negotiationId, userId);
+  if (!OPEN_NEGOTIATION.includes(n.status as never)) throw Object.assign(new Error("This negotiation has ended."), { status: 409 });
+  await db().from("negotiations").update(side === "buyer" ? { buyer_manual: on } : { seller_manual: on }).eq("id", n.id);
+  await logActivity({ userId, type: on ? "negotiation.takeover" : "negotiation.handback", title: on ? "You took over a negotiation" : "Your agent is negotiating again", refs: { negotiation_id: n.id } });
+  if (!on && n.turn === side) await emit("negotiation.turn", { negotiation_id: n.id, side, round: n.round }, { delayMs: 400 });
+}
+
+const CONTACT = /([\w.+-]+@[\w-]+\.\w{2,}|https?:\/\/|www\.|(?:\+?\d[\s().-]?){10,}|\b(venmo|cash ?app|zelle|paypal|whatsapp|telegram)\b)/i;
+
+/** A move made by the person. Their own saved limits still apply: to go past them, they change the limit first. */
+export async function manualMove(negotiationId: string, userId: string, m: { move: "offer" | "accept" | "reject"; priceCents?: number; message?: string }) {
+  const { n, side } = await mySide(negotiationId, userId);
+  const stop = (message: string, status = 400) => { throw Object.assign(new Error(message), { status }); };
+  if (!(side === "buyer" ? n.buyer_manual : n.seller_manual)) stop("Take over this negotiation first.", 409);
+  if (!["INITIATED", "ACTIVE", "OFFER_PENDING"].includes(n.status) || n.turn !== side) stop("It isn't your turn yet.", 409);
+  const l = must(await db().from("listings").select("*").eq("id", n.listing_id).single(), "listing") as Listing;
+  if (l.status !== "active") stop("The item is no longer available.", 409);
+  const intent = n.intent_id ? ((await db().from("buying_intents").select("*").eq("id", n.intent_id).single()).data as Intent) : null;
+  const ctx = side === "buyer" ? await buyerContext(n, l, intent) : await sellerContext(n, l);
+  const theirs = side === "buyer" ? n.last_seller_cents : n.last_buyer_cents;
+  const outside = (p: number) => (side === "buyer" ? p > ctx.limits.limitCents : p < ctx.limits.limitCents);
+  const blocked = side === "buyer" ? "With shipping and tax, that's over this mission's budget. Raise the budget first if you mean it." : "That would leave you with less than your minimum payout. Lower the minimum first if you mean it.";
+  const text = m.message?.trim().slice(0, 400);
+  if (text && CONTACT.test(text)) stop("Keep contact details, links and outside payments out of messages. Deals are only protected on Amidly.");
+  let move: Move;
+  if (m.move === "accept") {
+    if (theirs === null) stop("There's no offer to accept yet.");
+    if (outside(theirs!)) stop(blocked);
+    move = { action: "accept", priceCents: theirs!, tactic: "manual" };
+  } else if (m.move === "reject") move = { action: "reject", tactic: "manual" };
+  else {
+    if (!m.priceCents) stop("Enter a price.");
+    if (outside(m.priceCents!)) stop(blocked);
+    move = theirs !== null && (side === "buyer" ? m.priceCents! >= theirs : m.priceCents! <= theirs) ? { action: "accept", priceCents: theirs, tactic: "manual" } : { action: "offer", priceCents: m.priceCents!, tactic: "manual" };
+  }
+  if (text && leaksLimit(text, ctx.limits.limitCents, "priceCents" in move ? move.priceCents : undefined)) stop("That message gives away your private limit. Reword it, or leave it out.");
+  if (move.action === "offer" && n.round + 1 >= n.max_rounds) await db().from("negotiations").update({ max_rounds: n.max_rounds + 2 }).eq("id", n.id);
+  await applyMove(n, l, side, move, text || templateMessage(side, move, l, ctx, n), "You made this move yourself.", userId, side === "buyer" ? n.buyer_agent_id : n.seller_agent_id, { human: true });
 }

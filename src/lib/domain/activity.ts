@@ -16,19 +16,22 @@ export async function logActivity(e: {
 
 export type Priority = "action" | "important" | "info";
 
+export type Category = "action" | "important" | "opportunity" | "activity";
 /**
  * User-facing notification. Related notifications share a group_key so repeated
  * informational updates collapse into one (consolidation, not spam).
+ * `category` decides where it appears in the approval center; delivery by email or push follows the person's settings.
  */
-export async function notify(n: { userId: string; priority: Priority; title: string; body?: string; link?: string; groupKey?: string }) {
+export async function notify(n: { userId: string; priority: Priority; category?: Category; title: string; body?: string; link?: string; groupKey?: string }) {
+  const category: Category = n.category ?? (n.priority === "action" ? "action" : n.priority === "important" ? "important" : "activity");
   if (n.groupKey && n.priority === "info") {
-    const existing = await db().from("notifications").select("id").eq("user_id", n.userId).eq("group_key", n.groupKey).is("read_at", null).maybeSingle();
+    const existing = await db().from("notifications").select("id").eq("user_id", n.userId).eq("group_key", n.groupKey).is("read_at", null).limit(1).maybeSingle();
     if (existing.data) {
-      must(await db().from("notifications").update({ title: n.title, body: n.body ?? "", link: n.link ?? null, created_at: new Date().toISOString() }).eq("id", existing.data.id), "notify.update");
+      must(await db().from("notifications").update({ title: n.title, body: n.body ?? "", link: n.link ?? null, category, created_at: new Date().toISOString() }).eq("id", existing.data.id), "notify.update");
       return;
     }
   }
   must(await db().from("notifications").insert({
-    user_id: n.userId, priority: n.priority, title: n.title, body: n.body ?? "", link: n.link ?? null, group_key: n.groupKey ?? null,
+    user_id: n.userId, priority: n.priority, category, title: n.title, body: n.body ?? "", link: n.link ?? null, group_key: n.groupKey ?? null,
   }), "notify");
 }

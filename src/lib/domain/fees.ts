@@ -50,3 +50,23 @@ export function maxPriceWithinTotal(totalBudgetCents: number, buyerShippingCents
   const bps = taxBpsFor(region);
   return Math.floor(((totalBudgetCents - buyerShippingCents) * 10000) / (10000 + bps));
 }
+
+/** What a seller keeps from an item price. */
+export function sellerNet(priceCents: number, feeBps: number, sellerShippingCents = 0) {
+  return priceCents - Math.round((priceCents * feeBps) / 10000) - sellerShippingCents;
+}
+
+/** Lowest item price that still leaves the seller with `netCents` after the fee and any shipping they cover. */
+export function minPriceForNet(netCents: number, feeBps: number, sellerShippingCents = 0) {
+  let price = Math.ceil(((netCents + sellerShippingCents) * 10000) / (10000 - feeBps));
+  while (sellerNet(price - 1, feeBps, sellerShippingCents) >= netCents) price--;
+  while (sellerNet(price, feeBps, sellerShippingCents) < netCents) price++;
+  return price;
+}
+
+export type ShippingPayer = "buyer" | "seller" | "split";
+/** How a shipping cost divides between the two sides. */
+export function splitShipping(shippingCents: number, payer: ShippingPayer) {
+  const buyer = payer === "buyer" ? shippingCents : payer === "split" ? Math.ceil(shippingCents / 2) : 0;
+  return { buyer, seller: shippingCents - buyer };
+}

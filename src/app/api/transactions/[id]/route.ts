@@ -1,10 +1,11 @@
 import { z } from "zod";
 import { route, zText, notFound, bad, conflict, forbidden } from "@/lib/server/http";
 import { db } from "@/lib/supabase/admin";
-import { approveReturn, cancelTransaction, confirmHandover, confirmReceipt, leaveReview, openDispute, refundReturn, requestReturn } from "@/lib/domain/transactions";
+import { answerPickup, approveReturn, cancelTransaction, confirmHandover, confirmReceipt, leaveReview, openDispute, proposePickup, refundReturn, requestReturn } from "@/lib/domain/transactions";
 
 const MSG: Record<string, string> = {
   wrong_code: "That code doesn't match. Ask the buyer to read it from their transaction page.", not_pickup: "This isn't awaiting a pickup handover.",
+  too_soon: "Choose a time at least 30 minutes from now.", no_proposal: "There's no new time to answer.",
   not_delivered: "You can confirm once it's delivered.", not_eligible: "This transaction isn't eligible for that.", window_closed: "The 14-day return window has closed.",
   already_reviewed: "You've already reviewed this transaction.", not_completed: "Reviews open once the transaction completes.",
 };
@@ -15,6 +16,8 @@ export const POST = route({
   body: z.discriminatedUnion("action", [
     z.object({ action: z.literal("confirm_handover"), code: z.string().regex(/^\d{6}$/, "Enter the 6-digit code") }),
     z.object({ action: z.literal("confirm_receipt") }),
+    z.object({ action: z.literal("propose_pickup"), at: z.string().datetime(), place: zText(160).optional(), note: zText(300).optional() }),
+    z.object({ action: z.literal("answer_pickup"), accept: z.boolean() }),
     z.object({ action: z.literal("cancel"), reason: zText(300).default("Canceled by participant") }),
     z.object({ action: z.literal("request_return"), reason: zText(200).min(3), details: zText(2000).optional() }),
     z.object({ action: z.literal("approve_return"), returnId: z.string().uuid() }),
@@ -29,9 +32,12 @@ export const POST = route({
   switch (body.action) {
     case "confirm_handover": { const r = await confirmHandover(tx.id, userId, body.code); if (!r.ok) fail(r.code); return r; }
     case "confirm_receipt": { const r = await confirmReceipt(tx.id, userId); if (!r.ok) fail(r.code); return r; }
+    case "propose_pickup": { const r = await proposePickup(tx.id, userId, body); if (!r.ok) fail(r.code); return r; }
+    case "answer_pickup": { const r = await answerPickup(tx.id, userId, body.accept); if (!r.ok) fail(r.code); return r; }
     case "cancel": {
       if (!["PENDING_AUTHORIZATION", "PENDING_PAYMENT", "PAYMENT_AUTHENTICATION_REQUIRED"].includes(tx.status)) throw bad("Once paid, use a return or dispute instead of canceling.", "not_cancelable");
-      return { ok: await cancelTransaction(tx.id, body.reason) };
+      if (!(await cancelTransaction(tx.id, body.reason))) throw conflict("The payment is already going through, so this can't be canceled right now. If it completes, you can ask for a return.", "payment_in_flight");
+      return { ok: true };
     }
     case "request_return": { const r = await requestReturn(tx.id, userId, body.reason, body.details); if (!r.ok) fail(r.code); return r; }
     case "approve_return": { const r = await approveReturn(body.returnId, userId); if (!r.ok) fail(); return r; }

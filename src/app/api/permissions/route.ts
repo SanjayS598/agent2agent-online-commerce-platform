@@ -20,7 +20,7 @@ export const PUT = route({
     password: z.string().max(200).optional(),
     patch: z.object({
       max_per_transaction_cents: lim.optional(), daily_limit_cents: lim.optional(), weekly_limit_cents: lim.optional(), monthly_limit_cents: lim.optional(),
-      max_shipping_cents: lim.optional(), approval_threshold_cents: lim.optional(), auto_purchase_enabled: z.boolean().optional(), auto_sale_enabled: z.boolean().optional(),
+      max_shipping_cents: lim.optional(), approval_threshold_cents: lim.optional(), max_outstanding_cents: lim.optional(), min_seller_reputation: z.number().min(0).max(5).optional(), auto_purchase_enabled: z.boolean().optional(), auto_sale_enabled: z.boolean().optional(),
       auto_purchase_categories: cats.optional(), restricted_categories: cats.optional(), default_payment_method_id: z.string().uuid().nullish(), default_payout_account_id: z.string().uuid().nullish(),
     }).strict(),
   }),
