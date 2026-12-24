@@ -1,0 +1,53 @@
+import "server-only";
+import { db, must } from "@/lib/supabase/admin";
+import { serverEnv } from "@/lib/env";
+import { HttpError } from "@/lib/errors";
+import { LIVE_MISSION } from "./states";
+import { logActivity } from "./activity";
+
+export type Plan = "free" | "pro";
+export const PRO_PRICE_CENTS = 1499;
+export const PLAN_LIMITS: Record<Plan, { buyingMissions: number; bulkSelling: boolean; recurringUpgrades: boolean; marketAnalysis: boolean; crossMarketScanMinutes: number }> = {
+  free: { buyingMissions: 5, bulkSelling: false, recurringUpgrades: false, marketAnalysis: false, crossMarketScanMinutes: 360 },
+  pro: { buyingMissions: 50, bulkSelling: true, recurringUpgrades: true, marketAnalysis: true, crossMarketScanMinutes: 60 },
+};
+
+export interface Subscription { plan: Plan; status: string; provider: string; provider_ref: string | null; provider_customer_ref: string | null; current_period_end: string | null; cancel_at_period_end: boolean }
+
+export async function subscriptionFor(userId: string): Promise<Subscription> {
+  const { data } = await db().from("subscriptions").select("*").eq("user_id", userId).maybeSingle();
+  return (data as Subscription | null) ?? { plan: "free", status: "active", provider: "sandbox", provider_ref: null, provider_customer_ref: null, current_period_end: null, cancel_at_period_end: false };
+}
+export async function planFor(userId: string): Promise<Plan> {
+  const s = await subscriptionFor(userId);
+  const current = !s.current_period_end || new Date(s.current_period_end) > new Date();
+  return s.plan === "pro" && s.status !== "canceled" && current ? "pro" : "free";
+}
+export const feeBpsForPlan = (plan: Plan) => (plan === "pro" ? serverEnv.proFeeBps : serverEnv.platformFeeBps);
+export const feeBpsFor = async (userId: string) => feeBpsForPlan(await planFor(userId));
+
+export async function requirePro(userId: string, feature: "bulkSelling" | "recurringUpgrades" | "marketAnalysis", label: string) {
+  if (!PLAN_LIMITS[await planFor(userId)][feature]) throw new HttpError(402, "pro_required", `${label} is part of Amidly Pro.`);
+}
+export async function assertMissionCapacity(userId: string) {
+  const max = PLAN_LIMITS[await planFor(userId)].buyingMissions;
+  const { count } = await db().from("missions").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("kind", "buy").in("status", [...LIVE_MISSION]);
+  if ((count ?? 0) >= max) throw new HttpError(402, "mission_limit", `You have ${count} active buying missions, the most your plan allows. Finish or cancel one, or move to Pro.`);
+}
+
+/** Records a plan change from the sandbox or from a verified Stripe webhook. */
+export async function setSubscription(userId: string, s: Partial<Subscription> & { plan: Plan }) {
+  const before = await planFor(userId);
+  must(await db().from("subscriptions").upsert({ user_id: userId, ...s, updated_at: new Date().toISOString() }).select("user_id").single(), "subscription");
+  const after = await planFor(userId);
+  if (before !== after) await logActivity({ userId, type: "plan.changed", title: after === "pro" ? "You're on Amidly Pro" : "You're back on the Free plan", detail: `Your seller fee is now ${feeBpsForPlan(after) / 100}%.`, tone: after === "pro" ? "positive" : "neutral" });
+}
+
+/** Sandbox renewals: extend, or end the plan when the person asked to cancel. Stripe subscriptions renew by webhook. */
+export async function renewSandboxPlans() {
+  const { data } = await db().from("subscriptions").select("user_id, cancel_at_period_end").eq("provider", "sandbox").eq("plan", "pro").lt("current_period_end", new Date().toISOString()).limit(100);
+  for (const s of data ?? []) {
+    if (s.cancel_at_period_end) await setSubscription(s.user_id, { plan: "free", status: "active", current_period_end: null, cancel_at_period_end: false });
+    else await db().from("subscriptions").update({ current_period_end: new Date(Date.now() + 30 * 864e5).toISOString() }).eq("user_id", s.user_id);
+  }
+}

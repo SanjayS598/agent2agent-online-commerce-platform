@@ -1,0 +1,150 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+  --color-ink: #000000;
+  --color-ink-2: #3A3F47;
+  --color-muted: #6B7280;
+  --color-faint: #9AA0A8;
+  --color-line: #E6E8EC;
+  --color-line-2: #D5D8DE;
+  --color-surface: #F5F6F8;
+  --color-paper: #FFFFFF;
+  --color-bid: #2B44FF;
+  --color-bid-soft: #EEF0FF;
+  --color-ask: #E5142E;
+  --color-ask-soft: #FFECEE;
+  --color-good: #0E8A5F;
+  --color-good-soft: #E8F6F0;
+  --color-warn: #B45309;
+  --color-warn-soft: #FDF4E7;
+  --color-bad: #A30D1F;
+  --color-bad-soft: #FDECEC;
+  --radius-panel: 16px;
+  --radius-control: 10px;
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-snap: cubic-bezier(0.34, 1.5, 0.5, 1);
+  /* The house weights: everything sits heavier than the usual 400/500/600/700 ladder. */
+  --font-weight-normal: 480;
+  --font-weight-medium: 640;
+  --font-weight-semibold: 780;
+  --font-weight-bold: 880;
+}
+
+@layer base {
+  html { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; font-feature-settings: "ss01", "cv11"; }
+  body { @apply bg-paper text-ink; font-weight: 480; font-stretch: 100%; overflow-x: clip; }
+  ::selection { background: var(--color-bid); color: white; }
+  :focus-visible { outline: 2px solid var(--color-bid); outline-offset: 2px; border-radius: 6px; }
+  input, textarea, select, button { font: inherit; }
+}
+
+@utility display { font-stretch: 118%; letter-spacing: -0.045em; line-height: 0.92; font-weight: 900; }
+@utility wide { font-stretch: 112%; letter-spacing: -0.028em; }
+@utility narrow { font-stretch: 80%; }
+@utility num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
+@utility chevron { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Cpath d='M3 5l4 4 4-4' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E"); background-position: right 12px center; background-repeat: no-repeat; }
+@utility hairline { border-color: var(--color-line); }
+
+/* ── Motion ────────────────────────────────────────────────────────────────
+   One idea everywhere: two sides close in on each other and settle.
+   Blue comes from the left (the buyer), red from the right (the seller), black is the deal. */
+
+/* Live: a buyer dot and a seller dot meet, turn black, and part again. */
+.live-dot { position: relative; display: inline-block; width: 14px !important; height: 6px !important; background: none !important; border-radius: 0 !important; flex: none; }
+.live-dot::before, .live-dot::after { content: ""; position: absolute; top: 0; width: 6px; height: 6px; border-radius: 99px; }
+.live-dot::before { left: 0; background: var(--color-bid); animation: meet-l 1.5s ease-in-out infinite; }
+.live-dot::after { right: 0; background: var(--color-ask); animation: meet-r 1.5s ease-in-out infinite; }
+@keyframes meet-l { 0%,100% { transform: none; } 45%,60% { transform: translateX(4px) scale(1.12); background: currentColor; } }
+@keyframes meet-r { 0%,100% { transform: none; } 45%,60% { transform: translateX(-4px) scale(1.12); background: currentColor; } }
+
+/* Headlines: each glyph swells from thin and narrow to black and wide, working in from both ends. */
+.swell-w { display: inline-block; white-space: nowrap; }
+.swell-c { position: relative; display: inline-block; color: transparent; }
+.swell-c::after { content: attr(data-c); position: absolute; inset: 0; text-align: center; color: var(--swell-ink, currentcolor); animation: swell .8s var(--ease-out-quint) both; animation-delay: calc(var(--i) * 1ms); }
+.swell { --swell-ink: var(--color-ink); }
+@keyframes swell { 0% { opacity: 0; font-weight: 100; font-stretch: 62%; transform: translateY(.18em) scaleY(1.35); color: var(--from, var(--color-bid)); } 55% { color: var(--from, var(--color-bid)); } 100% { opacity: 1; font-weight: 900; font-stretch: 118%; transform: none; color: var(--swell-ink); } }
+
+/* Rows snap together from alternate sides. */
+.snap > * { animation: snap-l .6s var(--ease-out-quint) both; }
+.snap > *:nth-child(even) { animation-name: snap-r; }
+.snap > *:nth-child(2) { animation-delay: 45ms; } .snap > *:nth-child(3) { animation-delay: 90ms; } .snap > *:nth-child(4) { animation-delay: 135ms; }
+.snap > *:nth-child(5) { animation-delay: 180ms; } .snap > *:nth-child(6) { animation-delay: 225ms; } .snap > *:nth-child(7) { animation-delay: 270ms; } .snap > *:nth-child(n+8) { animation-delay: 310ms; }
+@keyframes snap-l { from { opacity: 0; transform: translateX(-36px) skewX(5deg); } }
+@keyframes snap-r { from { opacity: 0; transform: translateX(36px) skewX(-5deg); } }
+
+/* Photos open along a seam down the middle. */
+.seam { animation: seam .85s var(--ease-out-quint) both; }
+@keyframes seam { from { clip-path: inset(0 50% 0 50%); } to { clip-path: inset(0 0 0 0); } }
+.seam-img { animation: seam-img 1.1s var(--ease-out-quint) both; }
+@keyframes seam-img { from { scale: 1.28; } }
+@supports (animation-timeline: view()) {
+  .seam-scroll { animation: seam linear both; animation-timeline: view(); animation-range: entry 0% entry 55%; }
+}
+
+/* Panels: the two edges draw in and lock. */
+.lock { animation: lock .65s var(--ease-out-quint) both; }
+@keyframes lock { from { opacity: 0; transform: scaleX(.9) scaleY(1.05); } }
+
+/* Buttons and links: a blue and a red edge run in and meet under the label. */
+.meet { position: relative; isolation: isolate; overflow: hidden; }
+.meet::before, .meet::after { content: ""; position: absolute; z-index: -1; top: 0; bottom: 0; width: 51%; transition: transform .42s var(--ease-out-quint); }
+.meet::before { left: 0; background: var(--color-bid); transform: translateX(-101%); }
+.meet::after { right: 0; background: var(--color-ask); transform: translateX(101%); }
+@media (hover: hover) { .meet:not(:disabled):hover::before, .meet:not(:disabled):hover::after { transform: none; } }
+.meet-line { background: linear-gradient(var(--color-bid),var(--color-bid)) 0 100%/0 3px no-repeat, linear-gradient(var(--color-ask),var(--color-ask)) 100% 100%/0 3px no-repeat; transition: background-size .35s var(--ease-out-quint); padding-bottom: 3px; }
+.meet-line:hover, a:hover > .meet-line, .group:hover .meet-line { background-size: 50% 3px, 50% 3px; }
+
+/* Icons lean in like the strokes of the mark. */
+.lean { transition: transform .35s var(--ease-snap); }
+.group:hover .lean, a:hover > .lean, button:hover > .lean { transform: rotate(-12deg) scale(1.14); }
+
+/* Type that thickens under the pointer. */
+.thicken { transition: font-weight .28s var(--ease-out-quint), font-stretch .28s var(--ease-out-quint); }
+.group:hover .thicken, .thicken:hover { font-weight: 900; font-stretch: 108%; }
+
+/* Page change: the two sides cross the top of the screen and meet. */
+.route-l, .route-r { position: fixed; z-index: 60; top: 0; height: 5px; width: 50%; pointer-events: none; }
+.route-l { left: 0; background: var(--color-bid); transform-origin: left; animation: route .75s var(--ease-out-quint) both; }
+.route-r { right: 0; background: var(--color-ask); transform-origin: right; animation: route .75s var(--ease-out-quint) both; }
+@keyframes route { 0% { transform: scaleX(0); } 65% { transform: scaleX(1); opacity: 1; } 100% { transform: scaleX(1); opacity: 0; } }
+
+/* The mark assembling itself, used while things load. */
+.mark-l, .mark-r { stroke-dasharray: 24; animation: mark-draw 1.4s var(--ease-out-quint) infinite; }
+.mark-d { transform-box: fill-box; transform-origin: center; animation: mark-dot 1.4s var(--ease-snap) infinite; }
+@keyframes mark-draw { 0% { stroke-dashoffset: 24; } 45%,80% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -24; } }
+@keyframes mark-dot { 0%,40% { transform: scale(0); } 60%,80% { transform: scale(1); } 100% { transform: scale(0); } }
+
+@keyframes fill { from { transform: scaleX(0); } }
+.fill { transform-origin: left; animation: fill 1s var(--ease-out-quint) both .15s; }
+.fill-r { transform-origin: right; }
+@keyframes shimmer { from { background-position: -200% 0; } to { background-position: 200% 0; } }
+.skeleton { background: linear-gradient(90deg, var(--color-surface) 25%, #eceef1 50%, var(--color-surface) 75%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
+@keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
+  .live-dot::before, .live-dot::after, .mark-l, .mark-r, .mark-d { animation: none !important; }
+  .seam-scroll { animation: none !important; }
+}
+@media print { .route-l, .route-r { display: none; } }
+.mark-hover path, .mark-hover circle { transition: transform .45s var(--ease-snap); transform-box: view-box; transform-origin: 50% 20%; }
+.group:hover .mark-hover path:first-child { transform: translateX(-3px) rotate(7deg); }
+.group:hover .mark-hover path:nth-child(2) { transform: translateX(3px) rotate(-7deg); }
+.group:hover .mark-hover circle { transform: translateY(3px) scale(1.25); transform-origin: 50% 61%; }
+
+/* Error pages. The 4s run in and knock the 0; the two strokes of the mark swing and miss. */
+@keyframes crash-l { 0% { transform: translateX(-90vw) skewX(-14deg); } 55% { transform: translateX(.06em) scaleX(.86); } 75% { transform: translateX(-.05em) rotate(-5deg); } 100% { transform: rotate(-3deg); } }
+@keyframes crash-r { 0% { transform: translateX(90vw) skewX(14deg); } 55% { transform: translateX(-.06em) scaleX(.86); } 75% { transform: translateX(.05em) rotate(6deg); } 100% { transform: rotate(4deg); } }
+@keyframes crash-0 { 0%, 48% { transform: none; } 58% { transform: scaleX(.6) scaleY(1.16); } 76% { transform: translateY(-.16em) scaleX(1.06); } 100% { transform: none; } }
+@keyframes miss-l { 0% { transform: translateX(-30px) rotate(-24deg); } 55% { transform: translateX(4px) rotate(10deg); } 100% { transform: none; } }
+@keyframes miss-r { 0% { transform: translateX(30px) rotate(24deg); } 55% { transform: translateX(-4px) rotate(-10deg); } 100% { transform: none; } }
+@keyframes miss-dot { 0%, 45% { transform: translateY(-26px); } 70% { transform: none; } 82% { transform: translateY(-6px); } 100% { transform: none; } }
+.crash-l, .crash-r, .crash-0 { display: inline-block; transform-origin: 50% 100%; }
+.crash-l { animation: crash-l .95s cubic-bezier(.3, .7, .3, 1) both; }
+.crash-r { animation: crash-r .95s cubic-bezier(.3, .7, .3, 1) both; }
+.crash-0 { animation: crash-0 .95s ease-out both; }
+.miss-l, .miss-r { transform-box: fill-box; transform-origin: 50% 100%; }
+.miss-l { animation: miss-l 1s cubic-bezier(.3, .7, .3, 1) both; }
+.miss-r { animation: miss-r 1s cubic-bezier(.3, .7, .3, 1) both; }
+.miss-dot { animation: miss-dot 1s ease-in both; }
