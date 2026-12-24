@@ -79,6 +79,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         </Field>
         {error && <p role="alert" className="rounded-[10px] bg-bad-soft px-3 py-2 text-[13.5px] text-bad">{error}</p>}
         <Button type="submit" size="lg" className="w-full" loading={busy}>{mode === "login" ? "Sign in" : "Create account"}</Button>
+        {mode === "signup" && <p className="text-[13px] leading-relaxed text-ink-2">By creating an account, you confirm you&apos;re 18 or older and agree to the <Link href="/terms" className="font-bold text-ink underline underline-offset-2">terms</Link> and <Link href="/privacy" className="font-bold text-ink underline underline-offset-2">privacy policy</Link>.</p>}
       </form>
       <div className="mt-6 flex justify-between text-[13.5px]">
         {mode === "login" ? <><Link href="/signup" className="font-bold"><span className="meet-line">Create an account</span></Link><Link href="/forgot" className="font-semibold text-ink-2"><span className="meet-line">Forgot password?</span></Link></>

@@ -140,7 +140,7 @@ export function Onboarding({ start, name, categories, products }: { start: numbe
             )}
             {step === 6 && (
               <div className="space-y-5">
-                <H title="Add a way to pay" body="This is a sandbox, so use a test card. Nothing is charged. Your agent can't spend until you add one." />
+                <H title="Add a way to pay" body="Your agent can't spend anything until you add a card. This one is a test card, so nothing is charged." />
                 {card ? <div className="flex items-center gap-3 rounded-[14px] bg-ink px-5 py-4 text-white"><CreditCard className="size-5" /><span className="num flex-1">Visa •••• 4242</span><Check className="size-5" /></div>
                   : <Button variant="secondary" size="lg" className="w-full" loading={busy} onClick={async () => { setBusy(true); try { const r = await api<{ paymentMethodId: string }>("/api/wallet/payment-methods", { body: { kind: "sandbox", behavior: "success", makeDefault: true } }); setCard(r.paymentMethodId); toast.success("Test card added"); } finally { setBusy(false); } }}><CreditCard className="size-4" />Add test card 4242</Button>}
                 <Nav busy={busy} back={back} onNext={() => next({})} label={card ? "Continue" : "Skip for now"} />

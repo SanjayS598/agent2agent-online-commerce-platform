@@ -14,7 +14,7 @@ export default async function Negotiations({ searchParams }: { searchParams: Pro
   const counts = { live: all.filter((n) => OPEN.includes(n.status)).length, deals: all.filter((n) => n.status === "ACCEPTED").length };
   return (
     <>
-      <PageHeader title="Negotiations" description="Every conversation your agent is having, live. Blue is the buyer, pink is the seller." />
+      <PageHeader title="Negotiations" description="Every conversation your agent is having, live. Blue is the buyer, red is the seller." />
       <TabLinks tabs={[{ href: "/negotiations", label: `Live${counts.live ? ` ${counts.live}` : ""}` }, { href: "/negotiations?show=deals", label: `Deals${counts.deals ? ` ${counts.deals}` : ""}` }, { href: "/negotiations?show=closed", label: "No deal" }]}
         active={show === "live" ? "/negotiations" : `/negotiations?show=${show}`} />
       {rows.length ? <div className="snap -mx-3">{rows.map((n) => <NegotiationRow key={n.id} n={n} />)}</div>

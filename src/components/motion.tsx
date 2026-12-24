@@ -91,7 +91,7 @@ export function Close({ from, children, className }: { from: "left" | "right"; c
   return <div ref={ref} className={className}><motion.div className="h-full" style={reduce ? undefined : { x, rotate }}>{children}</motion.div></div>;
 }
 
-/** A burst when a deal closes: blue and pink pieces fly in, collide, and scatter. Plays once per deal, per browser. */
+/** A burst when a deal closes: blue and red pieces fly in, collide, and scatter. Plays once per deal, per browser. */
 export function DealBurst({ id }: { id: string }) {
   const reduce = useReducedMotion();
   const [on, setOn] = useState(false);

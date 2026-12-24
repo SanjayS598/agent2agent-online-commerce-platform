@@ -38,14 +38,14 @@ export const sandboxPayments: PaymentProvider = {
   async charge(i) {
     const providerRef = ref("pi", i.idempotencyKey), chargeRef = ref("ch", i.idempotencyKey);
     switch (i.testBehavior) {
-      case "decline": return { status: "failed", providerRef, failureReason: "Your card was declined (sandbox)." };
-      case "insufficient_funds": return { status: "failed", providerRef, failureReason: "Insufficient funds (sandbox)." };
+      case "decline": return { status: "failed", providerRef, failureReason: "Your card was declined." };
+      case "insufficient_funds": return { status: "failed", providerRef, failureReason: "Insufficient funds." };
       case "requires_auth": return { status: "requires_action", providerRef };
       default: return { status: "succeeded", providerRef, chargeRef };
     }
   },
   async confirmAuthentication(providerRef, outcome = "approve") {
-    return outcome === "approve" ? { status: "succeeded", providerRef, chargeRef: ref("ch", providerRef) } : { status: "failed", providerRef, failureReason: "Authentication failed (sandbox)." };
+    return outcome === "approve" ? { status: "succeeded", providerRef, chargeRef: ref("ch", providerRef) } : { status: "failed", providerRef, failureReason: "Authentication failed." };
   },
   async refund(_ref, _amount, key) { return { ok: true, providerRef: ref("re", key) }; },
   async payout(i) { return { status: "paid", providerRef: ref("po", i.idempotencyKey) }; },

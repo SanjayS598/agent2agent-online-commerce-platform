@@ -129,7 +129,7 @@ export async function decideTrade(approvalId: string, userId: string, accept: bo
     await db().from("trade_cycles").update({ status: "completed" }).eq("id", cycleId);
     for (const u of parts) {
       await db().from("missions").update({ status: "COMPLETED", completed_at: new Date().toISOString() }).eq("user_id", u).eq("kind", "trade").eq("status", "AWAITING_APPROVAL");
-      await notify({ userId: u, priority: "important", title: "Trade complete", body: "All parties accepted. Ownership transferred (sandbox).", link: "/inventory" });
+      await notify({ userId: u, priority: "important", title: "Trade complete", body: "All parties accepted. Everyone now owns what they traded for.", link: "/inventory" });
       await logActivity({ userId: u, type: "trade.completed", title: "Multi-party trade completed", tone: "positive", refs: { cycle_id: cycleId } });
     }
     return { status: "completed" };

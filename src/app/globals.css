@@ -12,13 +12,13 @@
   --color-paper: #FFFFFF;
   --color-bid: #2B44FF;
   --color-bid-soft: #EEF0FF;
-  --color-ask: #D6336C;
-  --color-ask-soft: #FCEEF3;
+  --color-ask: #E5142E;
+  --color-ask-soft: #FFECEE;
   --color-good: #0E8A5F;
   --color-good-soft: #E8F6F0;
   --color-warn: #B45309;
   --color-warn-soft: #FDF4E7;
-  --color-bad: #C81E1E;
+  --color-bad: #A30D1F;
   --color-bad-soft: #FDECEC;
   --radius-panel: 16px;
   --radius-control: 10px;
@@ -48,7 +48,7 @@
 
 /* ── Motion ────────────────────────────────────────────────────────────────
    One idea everywhere: two sides close in on each other and settle.
-   Blue comes from the left (the buyer), pink from the right (the seller), black is the deal. */
+   Blue comes from the left (the buyer), red from the right (the seller), black is the deal. */
 
 /* Live: a buyer dot and a seller dot meet, turn black, and part again. */
 .live-dot { position: relative; display: inline-block; width: 14px !important; height: 6px !important; background: none !important; border-radius: 0 !important; flex: none; }
@@ -86,7 +86,7 @@
 .lock { animation: lock .65s var(--ease-out-quint) both; }
 @keyframes lock { from { opacity: 0; transform: scaleX(.9) scaleY(1.05); } }
 
-/* Buttons and links: a blue and a pink edge run in and meet under the label. */
+/* Buttons and links: a blue and a red edge run in and meet under the label. */
 .meet { position: relative; isolation: isolate; overflow: hidden; }
 .meet::before, .meet::after { content: ""; position: absolute; z-index: -1; top: 0; bottom: 0; width: 51%; transition: transform .42s var(--ease-out-quint); }
 .meet::before { left: 0; background: var(--color-bid); transform: translateX(-101%); }
@@ -135,3 +135,19 @@
 .group:hover .mark-hover path:first-child { transform: translateX(-3px) rotate(7deg); }
 .group:hover .mark-hover path:nth-child(2) { transform: translateX(3px) rotate(-7deg); }
 .group:hover .mark-hover circle { transform: translateY(3px) scale(1.25); transform-origin: 50% 61%; }
+
+/* Error pages. The 4s run in and knock the 0; the two strokes of the mark swing and miss. */
+@keyframes crash-l { 0% { transform: translateX(-90vw) skewX(-14deg); } 55% { transform: translateX(.06em) scaleX(.86); } 75% { transform: translateX(-.05em) rotate(-5deg); } 100% { transform: rotate(-3deg); } }
+@keyframes crash-r { 0% { transform: translateX(90vw) skewX(14deg); } 55% { transform: translateX(-.06em) scaleX(.86); } 75% { transform: translateX(.05em) rotate(6deg); } 100% { transform: rotate(4deg); } }
+@keyframes crash-0 { 0%, 48% { transform: none; } 58% { transform: scaleX(.6) scaleY(1.16); } 76% { transform: translateY(-.16em) scaleX(1.06); } 100% { transform: none; } }
+@keyframes miss-l { 0% { transform: translateX(-30px) rotate(-24deg); } 55% { transform: translateX(4px) rotate(10deg); } 100% { transform: none; } }
+@keyframes miss-r { 0% { transform: translateX(30px) rotate(24deg); } 55% { transform: translateX(-4px) rotate(-10deg); } 100% { transform: none; } }
+@keyframes miss-dot { 0%, 45% { transform: translateY(-26px); } 70% { transform: none; } 82% { transform: translateY(-6px); } 100% { transform: none; } }
+.crash-l, .crash-r, .crash-0 { display: inline-block; transform-origin: 50% 100%; }
+.crash-l { animation: crash-l .95s cubic-bezier(.3, .7, .3, 1) both; }
+.crash-r { animation: crash-r .95s cubic-bezier(.3, .7, .3, 1) both; }
+.crash-0 { animation: crash-0 .95s ease-out both; }
+.miss-l, .miss-r { transform-box: fill-box; transform-origin: 50% 100%; }
+.miss-l { animation: miss-l 1s cubic-bezier(.3, .7, .3, 1) both; }
+.miss-r { animation: miss-r 1s cubic-bezier(.3, .7, .3, 1) both; }
+.miss-dot { animation: miss-dot 1s ease-in both; }

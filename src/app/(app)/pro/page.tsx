@@ -36,7 +36,7 @@ export default async function Pro({ searchParams }: { searchParams: Promise<{ do
           </div>); })}
       </div>
       <div className="mt-10"><PlanButton plan={plan} canceling={sub.cancel_at_period_end} /></div>
-      {!stripeEnabled() && <p className="mt-4 text-[14px] text-ink-2">Sandbox: turning Pro on here charges nothing.</p>}
+      
       <p className="mt-3 max-w-[62ch] text-[14px] leading-relaxed text-ink-2">Recommendations are never for sale. No one can pay to be shown to you, on either plan.</p>
     </div>
   );

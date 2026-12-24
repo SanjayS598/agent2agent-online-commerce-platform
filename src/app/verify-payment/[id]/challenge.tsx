@@ -12,13 +12,12 @@ export function ThreeDS({ id, title, amount, pending }: { id: string; title: str
   return (
     <div className="grid min-h-dvh place-items-center bg-surface p-5">
       <div className="w-full max-w-[400px] lock rounded-[32px] bg-paper p-8">
-        <div className="flex items-center gap-2 text-[14px] font-bold text-ink-2"><ShieldCheck className="size-5" />Sandbox bank verification</div>
+        <div className="flex items-center gap-2 text-[14px] font-bold text-ink-2"><ShieldCheck className="size-5" />Bank verification</div>
         <h1 className="display mt-5 text-[38px]">Confirm this payment</h1>
         <dl className="num mt-5 space-y-2 rounded-[12px] bg-surface p-4 text-[14px]"><div className="flex justify-between"><dt className="text-muted">Merchant</dt><dd>Amidly</dd></div><div className="flex justify-between gap-6"><dt className="text-muted">For</dt><dd className="truncate">{title}</dd></div><div className="flex justify-between"><dt className="text-muted">Amount</dt><dd className="font-semibold">{amount}</dd></div></dl>
         {pending ? (
           <div className="mt-6 space-y-2"><Button className="w-full" size="lg" loading={busy === "approve"} disabled={!!busy} onClick={() => go("approve")}>Approve payment</Button><Button className="w-full" variant="ghost" loading={busy === "fail"} disabled={!!busy} onClick={() => go("fail")}>Fail verification</Button></div>
         ) : <p className="mt-6 text-[14px] text-muted">This payment doesn&apos;t need verification anymore.</p>}
-        <p className="mt-5 text-[12px] leading-relaxed text-muted">In production this screen comes from your card&apos;s bank. Here you choose the outcome to see how your agent handles each.</p>
       </div>
     </div>
   );

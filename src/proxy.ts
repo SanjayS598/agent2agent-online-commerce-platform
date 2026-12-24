@@ -1,7 +1,7 @@
+import { needsSignIn } from "@/lib/routes";
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 
-const PUBLIC = [/^\/$/, /^\/login/, /^\/signup/, /^\/auth\//, /^\/developers/, /^\/track\//, /^\/legal/, /^\/forgot/, /^\/suspended/, /^\/fees/, /^\/sw\.js$/];
 
 function csp(nonce: string) {
   const supa = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
@@ -49,7 +49,7 @@ export async function proxy(request: NextRequest) {
   const signedIn = !!data?.claims?.sub;
   const path = request.nextUrl.pathname;
 
-  if (!signedIn && !PUBLIC.some((r) => r.test(path))) {
+  if (!signedIn && needsSignIn(path)) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.search = path === "/home" ? "" : `?next=${encodeURIComponent(path + request.nextUrl.search)}`;
@@ -68,7 +68,7 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     {
-      source: "/((?!api|_next/static|_next/image|favicon.ico|icon.svg|robots.txt|.*\\.(?:png|jpg|jpeg|svg|webp|ico|woff2?)$).*)",
+      source: "/((?!api|_next/static|_next/image|favicon.ico|icon.svg|robots.txt|sitemap.xml|.*\\.(?:png|jpg|jpeg|svg|webp|ico|woff2?)$).*)",
       missing: [{ type: "header", key: "next-router-prefetch" }, { type: "header", key: "purpose", value: "prefetch" }],
     },
   ],

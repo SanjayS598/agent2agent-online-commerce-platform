@@ -325,7 +325,7 @@ export async function onPaymentSucceeded(tx: Transaction) {
   await notify({ userId: tx.buyer_user_id, priority: "important", title: `Purchase confirmed: ${tx.item_title}`, body: `${usd(tx.total_cents)} paid, ${tx.reference}`, link: `/transactions/${tx.id}` });
   await notify({ userId: tx.seller_user_id, priority: "important", title: `Sold: ${tx.item_title}`, body: `Payment received. You'll get ${usd(tx.seller_net_cents)} once the buyer has had time to inspect it.`, link: `/transactions/${tx.id}` });
   for (const [u, a] of [[tx.buyer_user_id, tx.buyer_agent_id], [tx.seller_user_id, tx.seller_agent_id]] as const) {
-    await logActivity({ userId: u, agentId: a, type: "payment.succeeded", title: "Payment processed", detail: `${tx.reference}, ${tx.is_simulated ? "sandbox payment" : "live payment"}`, tone: "positive", refs: { transaction_id: tx.id } });
+    await logActivity({ userId: u, agentId: a, type: "payment.succeeded", title: "Payment processed", detail: tx.reference, tone: "positive", refs: { transaction_id: tx.id } });
   }
   await emit("fulfillment.start", { transaction_id: tx.id }, { dedupeKey: `fulfill:${tx.id}` });
   await emit("upgrade.evaluate", { transaction_id: tx.id }, { dedupeKey: `upg:paid:${tx.id}` });

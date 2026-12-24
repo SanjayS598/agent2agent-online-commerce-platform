@@ -20,7 +20,7 @@ export const POST = route({
   ]),
 }, async ({ user, userId, body, via }) => {
   if (via !== "session") throw forbidden();
-  if (body.kind === "stripe_setup") { if (!stripeEnabled()) throw bad("Live card setup isn't configured; add a sandbox test card."); return createSetupIntent(userId, user!.email); }
+  if (body.kind === "stripe_setup") { if (!stripeEnabled()) throw bad("Real cards aren't set up yet. Add a test card instead."); return createSetupIntent(userId, user!.email); }
   let row: Record<string, unknown>;
   if (body.kind === "sandbox") {
     if (stripeEnabled()) throw bad("Test cards aren't available while Stripe is connected.");

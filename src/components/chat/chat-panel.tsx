@@ -1,4 +1,5 @@
 "use client";
+import { cleanPhoto, uploadMedia } from "@/lib/client/upload";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -6,7 +7,6 @@ import { AnimatePresence, motion } from "motion/react";
 import { ArrowUp, ImagePlus, Mic, MicOff, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, usd } from "@/lib/client/api";
-import { supabaseBrowser } from "@/lib/supabase/browser";
 import { AgentMark, Chip } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
@@ -66,10 +66,8 @@ export function ChatPanel({ agentName, agentHandle, compact = false, autoFocus =
       if (f.size > 15 * 1024 * 1024) { toast.error(`${f.name} is over 15 MB`); continue; }
       setUploading((n) => n + 1);
       try {
-        const { path, token } = await api<{ path: string; token: string }>("/api/uploads", { body: { contentType: f.type, size: f.size } });
-        const { error } = await supabaseBrowser().storage.from("media").uploadToSignedUrl(path, token, f, { contentType: f.type });
-        if (error) throw error;
-        setAtts((a) => [...a, { storagePath: path, mediaType: f.type, preview: URL.createObjectURL(f) }]);
+        const clean = await cleanPhoto(f), path = await uploadMedia(clean);
+        setAtts((a) => [...a, { storagePath: path, mediaType: clean.type, preview: URL.createObjectURL(clean) }]);
       } catch (e) { if (!(e instanceof Error && e.name === "ApiError")) toast.error("Upload failed. Try again."); }
       finally { setUploading((n) => n - 1); }
     }

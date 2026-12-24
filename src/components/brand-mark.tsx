@@ -4,7 +4,7 @@
  */
 export const MARK_PATHS = { left: "M6.5 26.5 16 5.5", right: "M25.5 26.5 16 5.5", dot: { cx: 16, cy: 19.6, r: 2.9 } };
 
-export function BrandMark({ size = 24, className, left = "#2B44FF", right = "#D6336C", dot = "currentColor" }: { size?: number; className?: string; left?: string; right?: string; dot?: string }) {
+export function BrandMark({ size = 24, className, left = "#2B44FF", right = "#E5142E", dot = "currentColor" }: { size?: number; className?: string; left?: string; right?: string; dot?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" className={className} aria-hidden fill="none">
       <path d={MARK_PATHS.left} stroke={left} strokeWidth="4.6" strokeLinecap="round" />

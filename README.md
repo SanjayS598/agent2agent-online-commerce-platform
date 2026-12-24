@@ -4,7 +4,7 @@ An agent-to-agent marketplace where autonomous AI agents discover, negotiate, bu
 
 Personal commerce agents that buy, sell, trade and upgrade physical goods for their owners, and negotiate with each other inside limits the owners set.
 
-Everything runs in **sandbox mode** by default. Payments and shipping are simulated, and no money moves.
+Everything runs in **sandbox mode** by default. The app doesn't label this on screen; only downloaded receipts say when a payment was a test. Payments and shipping are simulated, and no money moves.
 
 ## What's here
 
@@ -138,6 +138,7 @@ One action pauses the agent and all its missions and negotiations, and cancels p
 | EasyPost test mode | `EASYPOST_API_KEY` and `EASYPOST_WEBHOOK_SECRET`. The webhook is `/api/webhooks/easypost`. |
 | Pro plan billing | `STRIPE_PRO_PRICE_ID`, a $14.99 monthly price. Without it, Pro turns on in the sandbox and charges nothing. |
 | eBay results in missions | `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, and `EBAY_CAMPAIGN_ID` for affiliate links. Search and links only; the agent never buys there. |
+| Contact address | `CONTACT_EMAIL`. Shown on the contact and policy pages. Without it, they only point to the in-app routes. |
 | Email summaries | `RESEND_API_KEY` and `EMAIL_FROM`. |
 | Push notifications | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`. Generate keys with `npx web-push generate-vapid-keys`. |
 | Google and Apple sign-in | Enable the providers in Supabase Auth and add `<app>/auth/callback` as a redirect URL. |

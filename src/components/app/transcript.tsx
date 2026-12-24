@@ -41,7 +41,7 @@ export function Transcript({ messages, me, handles, live }: { messages: Msg[]; m
                   {m.round > 0 && <span className="num">round {m.round}</span>}
                 </div>
                 <p className="text-[15px] font-medium leading-relaxed">{m.body}</p>
-                {p != null && <p className={cn("display num mt-2 text-[32px]", mine ? (m.side === "buyer" ? "text-[#8FA0FF]" : "text-[#FF8FB4]") : accent)}>{usd(p)}</p>}
+                {p != null && <p className={cn("display num mt-2 text-[32px]", mine ? (m.side === "buyer" ? "text-[#8FA0FF]" : "text-[#FF8A93]") : accent)}>{usd(p)}</p>}
               </div>
             </motion.div>
           );

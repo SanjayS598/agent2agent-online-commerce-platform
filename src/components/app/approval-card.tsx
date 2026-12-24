@@ -69,7 +69,7 @@ export function ApprovalCard({ a }: { a: Approval }) {
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {a.kind === "payment_authentication" ? (
-          a.title.startsWith("Add a payment") ? <Button href="/wallet" size="sm">Add payment method</Button> : <Button href={`/sandbox/3ds/${a.transaction_id}`} size="sm">Verify payment</Button>
+          a.title.startsWith("Add a payment") ? <Button href="/wallet" size="sm">Add payment method</Button> : <Button href={`/verify-payment/${a.transaction_id}`} size="sm">Verify payment</Button>
         ) : (
           <>
             <Button size="sm" variant={a.kind === "sale" ? "primary" : "bid"} onClick={() => decide("approve")} loading={busy === "approve"} disabled={!!busy}>

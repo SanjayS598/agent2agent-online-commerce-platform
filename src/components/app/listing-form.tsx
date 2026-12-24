@@ -94,7 +94,7 @@ export function ListingForm({ prefill, categories, feeBps, shipping }: { prefill
             </button>
             <input ref={file} type="file" hidden multiple accept="image/jpeg,image/png,image/webp,image/heic,video/mp4,video/quicktime" onChange={(e) => { void add(e.target.files); e.target.value = ""; }} />
           </div>
-          <p className="text-[13.5px] text-ink-2">Use your own photos and show any damage. Location data is removed.</p>
+          <p className="text-[13.5px] text-ink-2">Use your own photos and show any damage. We remove the location from photos, but not from videos.</p>
         </Block>
 
         <Block title="What it is">

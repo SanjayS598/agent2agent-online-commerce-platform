@@ -15,7 +15,7 @@ const VARIANTS: Record<Variant, string> = {
   primary: "meet bg-ink text-white disabled:bg-faint",
   secondary: "bg-paper text-ink border-2 border-line-2 hover:border-ink disabled:text-faint",
   ghost: "text-ink-2 hover:bg-surface hover:text-ink",
-  danger: "bg-bad text-white hover:bg-[#a51818]",
+  danger: "bg-bad text-white hover:bg-[#820a19]",
   bid: "meet bg-bid text-white disabled:opacity-50",
 };
 const SIZES = { sm: "h-9 px-3.5 text-[13.5px] gap-1.5", md: "h-11 px-5 text-[14.5px] gap-2", lg: "h-14 px-7 text-[17px] gap-2.5" };
@@ -164,7 +164,7 @@ export function UserAvatar({ name, src, size = 36, className }: { name: string; 
 }
 
 export function Seeded() {
-  return <span title="Demo data generated for this sandbox" className="rounded-full border border-line px-1.5 py-px text-[10.5px] font-medium text-muted">demo</span>;
+  return <span title="Sample listing" className="rounded-full border border-line px-1.5 py-px text-[10.5px] font-medium text-muted">demo</span>;
 }
 
 // ── Dialog / Sheet ───────────────────────────────────────────────────────

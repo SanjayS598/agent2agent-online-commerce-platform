@@ -1,3 +1,4 @@
+import { POLICIES } from "@/lib/routes";
 import Link from "next/link";
 import { Boxes, Code2, Handshake, Heart, ReceiptText, Settings, ShieldHalf, Tag, Target, Wallet, Zap } from "lucide-react";
 import { requirePageUser } from "@/lib/server/auth";
@@ -17,6 +18,7 @@ export default async function More() {
       <div className="snap">
         {items.map((i) => <Link key={i.href} href={i.href} className="group flex items-center gap-4 py-3.5 text-[24px] font-bold leading-tight"><i.icon className="size-6" strokeWidth={2.6} />{i.label}</Link>)}
         <form action="/auth/signout" method="post"><button className="w-full py-3.5 text-left text-[24px] font-bold text-bad">Sign out</button></form>
+        <nav aria-label="Policies" className="mt-6 flex flex-wrap gap-x-5 gap-y-2 border-t-2 border-line pt-6 text-[15px] font-semibold text-ink-2">{POLICIES.map((p) => <Link key={p.href} href={p.href}><span className="meet-line">{p.label}</span></Link>)}</nav>
       </div>
     </>
   );

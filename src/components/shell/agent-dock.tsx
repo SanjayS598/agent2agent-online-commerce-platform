@@ -26,7 +26,7 @@ export function AgentDock({ agentName, agentHandle }: { agentName: string; agent
     <DialogPrimitive.Root open={open} onOpenChange={(o) => { setOpen(o); if (!o) setSay(undefined); }}>
       <DialogPrimitive.Trigger asChild>
         <motion.button data-tour="chat" aria-label="Ask your agent" initial={{ scale: 0, rotate: -40 }} animate={{ scale: 1, rotate: 0 }} whileHover="hover" whileTap={{ scale: 0.9 }} transition={{ type: "spring", stiffness: 260, damping: 17, delay: 0.25 }}
-          className="fixed bottom-[92px] right-4 z-30 flex items-center rounded-full bg-ink p-2 text-[15px] font-bold text-white shadow-[-6px_8px_24px_-6px_rgba(43,68,255,.55),6px_8px_24px_-6px_rgba(214,51,108,.5)] lg:bottom-6 lg:right-6">
+          className="fixed bottom-[92px] right-4 z-30 flex items-center rounded-full bg-ink p-2 text-[15px] font-bold text-white shadow-[-6px_8px_24px_-6px_rgba(43,68,255,.55),6px_8px_24px_-6px_rgba(229,20,46,.5)] lg:bottom-6 lg:right-6">
           <motion.span variants={{ hover: { rotate: [0, -16, 12, 0] } }} transition={{ duration: 0.5 }}><AgentMark handle={agentHandle} size={40} /></motion.span>
           <span className="hidden items-center gap-2.5 pl-3 pr-3 lg:flex">Ask your agent<kbd className="rounded-[6px] bg-white/18 px-1.5 py-0.5 font-sans text-[11.5px] font-semibold">⌘K</kbd></span>
         </motion.button>

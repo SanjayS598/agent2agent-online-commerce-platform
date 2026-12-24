@@ -30,7 +30,6 @@ export default async function Track({ params }: { params: Promise<{ tn: string }
           </li>
         ))}
       </ol>
-      <p className="mt-12 text-[12.5px] text-muted">Sandbox shipment. Tracking is simulated.</p>
     </div>
   );
 }

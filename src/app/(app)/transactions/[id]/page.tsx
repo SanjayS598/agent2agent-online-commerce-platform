@@ -68,7 +68,7 @@ export default async function TxPage({ params }: { params: Promise<{ id: string 
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {img && <img src={img} alt="" className="seam size-24 rounded-[22px] object-cover sm:size-32" />}
         <div className="min-w-0 flex-1 basis-[200px]">
-          <p className="num text-[15px] font-semibold text-ink-2">{role === "buyer" ? "Purchase" : "Sale"} {t.reference}{t.is_simulated ? ", sandbox" : ""}</p>
+          <p className="num text-[15px] font-semibold text-ink-2">{role === "buyer" ? "Purchase" : "Sale"} {t.reference}</p>
           <h1 className="display mt-1 text-[32px] sm:text-[48px]"><Swell text={t.item_title} /></h1>
           <div className="mt-2 flex flex-wrap items-center gap-2"><Chip tone={s.tone} live={s.live}>{s.label}</Chip>{t.status_reason && <span className="text-[14px] text-ink-2">{t.status_reason}</span>}</div>
         </div>
@@ -90,7 +90,7 @@ export default async function TxPage({ params }: { params: Promise<{ id: string 
       {approval && (
         <Panel className="mt-8 flex flex-wrap items-center justify-between gap-4 border-warn/40 bg-warn-soft p-5">
           <p className="text-[17px] font-bold">{approval.kind === "payment_authentication" ? "Your bank needs you to confirm this payment." : "This deal is waiting for your approval."}</p>
-          {approval.kind === "payment_authentication" ? <Button href={`/sandbox/3ds/${t.id}`}>Verify payment</Button> : <Button href="/home#approvals">Review it</Button>}
+          {approval.kind === "payment_authentication" ? <Button href={`/verify-payment/${t.id}`}>Verify payment</Button> : <Button href="/home#approvals">Review it</Button>}
         </Panel>
       )}
 
@@ -159,7 +159,7 @@ export default async function TxPage({ params }: { params: Promise<{ id: string 
               {lines.map(([k, v, strong]) => <div key={k} className={cn("flex justify-between", strong && "wide border-t-[3px] border-ink pt-3.5 text-[22px] font-bold")}><dt className={strong ? "" : "text-ink-2"}>{k}</dt><dd>{v}</dd></div>)}
             </dl>
             {payout && <p className="num mt-4 text-[14px] font-semibold">Payout {payout.status === "paid" ? "sent" : payout.status === "held" ? "on hold" : payout.status}{payout.available_at && payout.status !== "paid" ? `, available ${new Date(payout.available_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : ""}</p>}
-            <p className="mt-4 text-[13px] leading-relaxed text-ink-2">{t.status === "PENDING_AUTHORIZATION" ? "Nothing is charged until you approve." : t.authorization_mode === "autonomous" ? "Your agent completed this inside the limits you set." : t.authorization_mode === "user_approved" ? "You approved this deal." : ""} {t.is_simulated ? "Sandbox payment: no real money moved." : ""}</p>
+            <p className="mt-4 text-[13px] leading-relaxed text-ink-2">{t.status === "PENDING_AUTHORIZATION" ? "Nothing is charged until you approve." : t.authorization_mode === "autonomous" ? "Your agent completed this inside the limits you set." : t.authorization_mode === "user_approved" ? "You approved this deal." : ""}</p>
             {t.paid_at && <a href={`/api/transactions/${t.id}/receipt`} download className="mt-4 inline-block text-[15px] font-bold"><span className="meet-line">Download receipt</span></a>}
           </div>
         </aside>

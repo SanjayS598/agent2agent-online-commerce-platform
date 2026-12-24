@@ -44,7 +44,7 @@ export function PaymentMethods({ methods }: { methods: PM[] }) {
           <span className="flex items-center gap-2"><Plus className="size-6 transition-transform duration-500 ease-[var(--ease-snap)] group-hover:rotate-180" strokeWidth={3} />Add a card</span>
         </button>
       </div>
-      <Dialog open={open} onOpenChange={setOpen} title="Add a test card" description="This is a sandbox. Choose how the card behaves so you can see every path your agent handles. No real card or money is involved.">
+      <Dialog open={open} onOpenChange={setOpen} title="Add a test card" description="Pick how the card behaves, to see how your agent handles it.">
         <div className="space-y-2" role="radiogroup">
           {BEHAVIORS.map((b) => (
             <button key={b.v} role="radio" aria-checked={behavior === b.v} onClick={() => setBehavior(b.v)} className={cn("flex w-full items-center gap-4 rounded-[14px] border-2 px-4 py-3 text-left transition-colors", behavior === b.v ? "border-ink" : "border-line hover:border-line-2")}>
@@ -87,7 +87,7 @@ export function LimitBar({ label, used, limit }: { label: string; used: number; 
   const reduce = useReducedMotion();
   const pct = limit ? Math.min(100, (used / limit) * 100) : 0;
   return (
-    <div className="grid items-center gap-x-5 gap-y-2 sm:grid-cols-[150px_1fr_190px]">
+    <div className="grid items-center gap-x-5 gap-y-2 sm:grid-cols-[190px_1fr_170px]">
       <p className="text-[16px] font-bold">{label}</p>
       <div className="flex h-7 gap-1 overflow-hidden" role="img" aria-label={`${usd(used)} of ${usd(limit)} used`}>
         <motion.span className={cn("h-full rounded-[8px]", pct > 85 ? "bg-warn" : "bg-bid")} initial={reduce ? false : { width: "0%" }} whileInView={{ width: `${pct}%` }} viewport={{ once: true }} transition={{ type: "spring", stiffness: 70, damping: 16 }} />

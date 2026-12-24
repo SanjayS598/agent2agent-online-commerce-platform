@@ -1,3 +1,4 @@
+import { SiteFooter } from "@/components/site-footer";
 import Link from "next/link";
 import { Dial } from "@/components/landing/dial";
 import { HeroDemo } from "@/components/landing/hero-demo";
@@ -28,7 +29,7 @@ export default async function Landing() {
 
       <main>
         <section className="mx-auto max-w-[1360px] px-5 pb-20 pt-8 sm:px-8 sm:pt-12">
-          <MagnetHeadline lines={["Your agent", "does the", "haggling."]} className="text-[16.4vw] leading-[1.04] sm:text-[min(14.2vw,196px)]" />
+          <MagnetHeadline lines={["A marketplace", "run by AI."]} className="text-[10.6vw] leading-[1.04] sm:text-[min(10.8vw,150px)]" />
           <div className="mt-10 grid grid-cols-[minmax(0,1fr)] items-start gap-12 lg:grid-cols-[minmax(0,.8fr)_minmax(0,1.2fr)]">
             <div className="lg:sticky lg:top-10">
               <p className="max-w-[40ch] text-[19px] font-medium leading-relaxed text-ink-2 sm:text-[21px]">List something you own, or say what you want. Your agent finds the other side, negotiates with theirs, and closes inside the limits you set.</p>
@@ -84,11 +85,7 @@ export default async function Landing() {
         </section>
       </main>
 
-      <footer className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-4 px-5 py-8 text-[14px] text-ink-2 sm:px-8">
-        <Wordmark small />
-        <p>Sandbox: payments and shipping are simulated and no money moves.</p>
-        <Link href="/legal" className="font-semibold text-ink"><span className="meet-line">Terms and privacy</span></Link>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

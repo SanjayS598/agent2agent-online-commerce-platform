@@ -5,7 +5,7 @@ import { payoutOnboardingLink, stripeEnabled } from "@/lib/payments/stripe-setup
 import { releaseHeldPayouts } from "@/lib/domain/transactions";
 import { logActivity } from "@/lib/domain/activity";
 
-export const POST = route({ rate: [10, 60], body: z.object({ kind: z.enum(["sandbox", "stripe"]), bankName: z.string().max(40).default("Sandbox Checking") }) }, async ({ user, userId, body, via }) => {
+export const POST = route({ rate: [10, 60], body: z.object({ kind: z.enum(["sandbox", "stripe"]), bankName: z.string().max(40).default("Checking") }) }, async ({ user, userId, body, via }) => {
   if (via !== "session") throw forbidden();
   if (body.kind === "stripe" && stripeEnabled()) return { url: await payoutOnboardingLink(userId, user!.email) };
   if (stripeEnabled()) throw bad("Connect your bank through Stripe.");
