@@ -54,7 +54,7 @@ async function ForYou({ userId, lat, lng }: { userId: string; lat?: number | nul
     db().from("agent_preferences").select("kind, value").eq("user_id", userId).in("kind", ["category", "brand"]),
     searchListings({ lat, lng, limit: 36 }),
   ]);
-  const real = recs.filter((r) => !r.listing.is_seeded), demo = recs.filter((r) => r.listing.is_seeded).slice(0, 8);
+  const real = recs.filter((r) => !r.listing.is_seeded);
   const shown = new Set(recs.map((r) => r.listing.id));
   const cats = (prefs ?? []).filter((p) => p.kind === "category").map((p) => p.value);
   const near = nearby.filter((l) => !l.is_seeded && l.seller_user_id !== userId && !shown.has(l.id) && (!cats.length || cats.includes(l.category))).slice(0, 12);
@@ -67,24 +67,22 @@ async function ForYou({ userId, lat, lng }: { userId: string; lat?: number | nul
           <RecGrid items={real.map((r) => ({ listing: r.listing, reason: r.reason }))} />
         </section>
       )}
-      <Suspense fallback={<Looking />}><Elsewhere userId={userId} /></Suspense>
+      <Suspense fallback={<Looking />}><Elsewhere userId={userId} alone={!real.length && !near.length} /></Suspense>
       {near.length > 0 && (
         <section>
           <h2 className="wide mb-5 text-[22px] font-bold leading-tight">{cats.length ? "More in the categories you follow" : "Fresh listings"}</h2>
           <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 lg:grid-cols-4">{near.map((l) => <ListingCard key={l.id} l={l} />)}</div>
         </section>
       )}
-      {demo.length > 0 && (
-        <section>
-          <h2 className="wide mb-1 text-[22px] font-bold leading-tight">Try it on a demo listing</h2>
-          <p className="mb-5 max-w-[68ch] text-[15px] text-ink-2">These sellers are made up, and so are their items. Send your agent after one to watch it haggle with theirs.</p>
-          <RecGrid items={demo.map((r) => ({ listing: r.listing, reason: r.reason }))} />
-        </section>
-      )}
     </div>
   );
 }
-async function Elsewhere({ userId }: { userId: string }) { return <FoundElsewhere p={await outsideFor(userId, 8)} />; }
+async function Elsewhere({ userId, alone }: { userId: string; alone: boolean }) {
+  const p = await outsideFor(userId, 8);
+  if (p.picks.length || !alone) return <FoundElsewhere p={p} />;
+  return <EmptyState title="Tell your agent what you want" body="Nobody has listed anything for you yet. Say what you're after and your agent checks here and on other marketplaces, then haggles for it."
+    action={<div className="flex flex-wrap gap-2"><Link href="/missions/new" className="meet inline-flex h-11 items-center rounded-[12px] bg-ink px-5 text-[14.5px] font-bold text-white">Have my agent find one</Link><Link href="/listings/new" className="inline-flex h-11 items-center rounded-[12px] border-2 border-line bg-white px-5 text-[14.5px] font-bold">Sell something</Link></div>} />;
+}
 function Looking() {
   return <section aria-busy="true"><p className="mb-5 flex items-center gap-2.5 text-[15px] font-semibold text-ink-2"><span className="live-dot scale-125" />Your agent is checking other marketplaces</p><div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 lg:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton aspect-[4/3.6] rounded-[14px]" />)}</div></section>;
 }
@@ -98,7 +96,7 @@ async function Products({ userId, sp, lat, lng }: { userId: string; sp: Record<s
     <div className="space-y-14">
       {results.length > 0 && <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 lg:grid-cols-4">{results.map((l) => <ListingCard key={l.id} l={l} note={l.seller_user_id === userId ? "Your listing" : undefined} />)}</div>}
       {q ? <Suspense key={`${q}:${maxCents}`} fallback={<Looking />}><SearchedElsewhere userId={userId} q={q} maxCents={maxCents} none={!results.length} mission={mission} /></Suspense>
-        : !results.length && <EmptyState title="No listings match these filters" body="Your agent can wait for one. It starts negotiating the moment a match is listed." action={mission} />}
+        : !results.length && <EmptyState title={sp.category || sp.max || sp.miles ? "No listings match these filters" : "Nothing listed yet"} body="Your agent can wait for one. It starts negotiating the moment a match is listed." action={mission} />}
     </div>
   );
 }
@@ -108,7 +106,7 @@ async function SearchedElsewhere({ userId, q, maxCents, none, mission }: { userI
   if (r?.here) return null;
   const names = r ? nameList(r.sources) : "";
   if (!r?.offers.length) return (
-    <div className="space-y-10">{none || names ? <EmptyState title={`${none ? "No" : "No real"} “${q}” ${names ? `here or on ${names}` : "here yet"}`} body="Your agent can keep watch. It checks here and elsewhere around the clock, and starts haggling when one turns up." action={mission} /> : null}<SearchYourself title={q} budgetCents={maxCents} /></div>);
+    <div className="space-y-10">{none || names ? <EmptyState title={`No “${q}” ${names ? `here or on ${names}` : "here yet"}`} body="Your agent can keep watch. It checks here and elsewhere around the clock, and starts haggling when one turns up." action={mission} /> : null}<SearchYourself title={q} budgetCents={maxCents} /></div>);
   return (
     <section>
       <div className="mb-5 flex flex-wrap items-end justify-between gap-4"><div><h2 className="wide text-[22px] font-bold leading-tight">Found on {nameList([...new Set(r.offers.map((o) => o.source))])}</h2><p className="mt-1.5 max-w-[62ch] text-[15px] text-ink-2">Nobody on Amidly is selling this right now, so your agent searched further. It can haggle for the ones that take offers.</p></div>{mission}</div>

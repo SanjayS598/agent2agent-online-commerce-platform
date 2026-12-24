@@ -72,7 +72,7 @@ const ROLES = [
   { v: "admin", label: "Admin", hint: "Everything, including users, roles and platform controls." },
 ] as const;
 
-/** Role picker for one user. Server enforces: admins only, never your own role, never the last admin. */
+/** Role picker for one user. Server enforces: admins only, never your own role, and an admin stays an admin. */
 export function RoleControl({ id, role, self }: { id: string; role: string; self: boolean }) {
   const { busy, act } = useAdmin();
   const [pending, setPending] = useState<string | null>(null);
@@ -81,12 +81,12 @@ export function RoleControl({ id, role, self }: { id: string; role: string; self
     <div>
       <div role="radiogroup" aria-label="Role" className="inline-flex rounded-[12px] bg-surface p-1">
         {ROLES.map((r) => (
-          <button key={r.v} type="button" role="radio" aria-checked={role === r.v} disabled={self || busy === "set_role"} onClick={() => r.v !== role && setPending(r.v)}
+          <button key={r.v} type="button" role="radio" aria-checked={role === r.v} disabled={self || role === "admin" || busy === "set_role"} onClick={() => r.v !== role && setPending(r.v)}
             className={`rounded-[9px] px-3.5 py-1.5 text-[13.5px] transition-colors disabled:cursor-not-allowed ${role === r.v ? "bg-white font-medium text-ink shadow-[0_1px_2px_rgba(0,0,0,0.08)]" : "text-muted hover:text-ink"}`}>{r.label}</button>
         ))}
       </div>
-      <p className="mt-2 text-[12.5px] text-muted">{self ? "You can't change your own role." : ROLES.find((r) => r.v === role)?.hint}</p>
-      <Dialog open={!!pending} onOpenChange={(o) => !o && setPending(null)} title={`Make them ${target?.label.toLowerCase() === "member" ? "a member" : `${target?.label === "Admin" ? "an" : "a"} ${target?.label.toLowerCase()}`}?`} description={target?.hint}>
+      <p className="mt-2 text-[12.5px] text-muted">{self ? "You can't change your own role." : role === "admin" ? "Admins can't be demoted." : ROLES.find((r) => r.v === role)?.hint}</p>
+      <Dialog open={!!pending} onOpenChange={(o) => !o && setPending(null)} title={`Make them ${target?.label.toLowerCase() === "member" ? "a member" : `${target?.label === "Admin" ? "an" : "a"} ${target?.label.toLowerCase()}`}?`} description={pending === "admin" ? "They'll control everything, including users, roles and platform settings. You can't undo this." : target?.hint}>
         <div className="flex gap-2">
           <Button className="flex-1" loading={busy === "set_role"} onClick={async () => { if (await act({ action: "set_role", userId: id, role: pending }, "Role updated")) setPending(null); }}>Change role</Button>
           <Button variant="secondary" onClick={() => setPending(null)}>Cancel</Button>

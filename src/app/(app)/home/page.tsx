@@ -93,14 +93,13 @@ const TOUR = [
 async function HomeRecs({ userId }: { userId: string }) {
   const [all, out] = await Promise.all([recommendFor(userId, 12), outsideFor(userId, 4)]);
   const real = all.filter((r) => !r.listing.is_seeded).slice(0, 4);
-  // Real things first: what's here, then what the agent found elsewhere. Demo listings only fill an empty page.
+  // What's here first, then what the agent found elsewhere.
   if (!real.length && out.picks.length) return <div data-tour="recs"><FoundElsewhere p={out} cols="grid-cols-2 lg:grid-cols-4" /></div>;
-  const recs = real.length ? real : all.slice(0, 4);
-  if (!recs.length) return null;
+  if (!real.length) return null;
   return (
     <section data-tour="recs">
       <H2 href="/marketplace" link="See more">Picked for you</H2>
-      <RecGrid items={recs.map((r) => ({ listing: r.listing, reason: r.reason }))} cols="grid-cols-2 lg:grid-cols-4" />
+      <RecGrid items={real.map((r) => ({ listing: r.listing, reason: r.reason }))} cols="grid-cols-2 lg:grid-cols-4" />
     </section>
   );
 }

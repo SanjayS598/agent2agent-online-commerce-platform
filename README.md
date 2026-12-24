@@ -25,11 +25,11 @@ Everything runs in **sandbox mode** by default. The app doesn't label this on sc
 cp .env.example .env.local      # fill in Supabase keys and the two app secrets
 npm install
 npm run db:migrate               # applies supabase/migrations via the Management API
-npm run db:seed                  # sample people, listings, live negotiations
+npm run db:seed                  # categories, blocked terms, feature flags
 npm run dev                      # http://localhost:3000, worker runs embedded
 ```
 
-Create an account at `/signup`. Sample sellers from the seed have random passwords and can't sign in. To make yourself an admin, set `role = 'admin'` on your row in `profiles` (an existing admin can also do it from Admin, Users).
+Create an account at `/signup`. For the first admin, set `role = 'admin'` on your row in `profiles`. After that, admins can make other people admins from Admin, Users. Nobody can demote an admin from the site.
 
 Production uses two processes: `npm start` with `EMBEDDED_WORKER=false`, and `npm run worker`. `docker compose --env-file .env.local up -d --build` runs both, with the app on http://localhost:3100 (set `EXCHANGE_PORT` to change it). Secrets are read from `.env.local` at runtime and never copied into the images. If you can only run the web process, call `POST /api/internal/tick` on a schedule with `Authorization: Bearer $INTERNAL_CRON_SECRET`.
 
