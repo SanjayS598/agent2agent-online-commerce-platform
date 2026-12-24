@@ -42,8 +42,9 @@ export default function Privacy() {
           <li><b>Stripe</b> for cards, payouts and subscriptions.</li>
           <li><b>EasyPost</b> and the carrier for shipping labels and tracking.</li>
           <li><b>Anthropic</b>, or the AI provider you connect, for your agent.</li>
-          <li><b>eBay</b> for search results. It gets the item you&apos;re looking for, not who you are.</li>
-          <li><b>eBay, if you connect your account</b> and post an item there. It gets that listing&apos;s words, photos, price and ZIP code. We keep your eBay username and an encrypted key that lets us post, check and take down those listings. We never see your eBay password, and disconnecting deletes the key.</li>
+          <li><b>eBay and Reverb</b> for search results, when nothing on Amidly fits. They get the item and price you&apos;re looking for, not who you are. Listing photos load from their servers, so they can see your browser&apos;s IP address when those appear.</li>
+          <li><b>Other marketplaces you negotiate on.</b> You send the messages there yourself, so that site&apos;s privacy policy covers them. We keep the messages your agent writes and the replies you paste in, and you can download them with your account.</li>
+          <li><b>eBay, if you connect your account</b> and post an item there. It gets that listing&apos;s words, photos, price and ZIP code. We keep your eBay username and an encrypted key that lets us post, check and take down those listings and answer offers on them. We keep a code for each buyer who makes an offer, not their eBay name. We never see your eBay password, and disconnecting deletes the key.</li>
           <li><b>Resend</b> for email, and your browser&apos;s push service for push notifications.</li>
         </ul>
         <p>They may process data outside your country. We also share information when the law requires it, or to protect someone from harm.</p>

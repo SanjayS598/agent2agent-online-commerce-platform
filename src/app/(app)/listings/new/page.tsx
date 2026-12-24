@@ -29,7 +29,7 @@ export default async function NewListing({ searchParams }: { searchParams: Promi
   };
   return (
     <>
-      <PageHeader title="Sell something" description="You write the listing. Once it's published, your agent handles the questions, offers, payment and shipping." />
+      <PageHeader title="Sell something" description="You write the listing. Once it's published, your agent deals with buyers' agents: questions, offers, payment and shipping." />
       <ListingForm prefill={prefill} feeBps={feeBps} shipping={Object.fromEntries(ship)} categories={CATEGORIES.map((c) => ({ slug: c.slug, name: c.name, questions: c.questions, subs: SUBCATEGORIES[c.slug] ?? [] }))} />
     </>
   );

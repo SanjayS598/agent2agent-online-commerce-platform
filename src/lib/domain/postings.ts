@@ -8,13 +8,14 @@ import { nextStep, type PostingStatus } from "@/lib/marketplaces/rules";
 import { ebayOffer, EbayAuthError, publishToEbay, republishOnEbay, repriceOnEbay, withdrawFromEbay } from "@/lib/marketplaces/ebay";
 import { logActivity, notify } from "./activity";
 import { emit } from "./events";
+import { syncEbayOffers } from "./outside";
 import { OPEN_NEGOTIATION } from "./states";
 import type { Listing } from "./types";
 
 type ListingBits = Pick<Listing, "id" | "title" | "status" | "item_id" | "mission_id">;
-export interface Posting { id: string; user_id: string; listing_id: string; marketplace: MarketplaceId; automatic: boolean; status: PostingStatus; url: string | null; offer_id: string | null; price_cents: number; last_error: string | null; checked_at: string | null }
+export interface Posting { id: string; user_id: string; listing_id: string; marketplace: MarketplaceId; automatic: boolean; status: PostingStatus; url: string | null; external_id?: string | null; offer_id: string | null; price_cents: number; last_error: string | null; checked_at: string | null }
 type Row = Posting & { listings: ListingBits };
-const COLS = "id, user_id, listing_id, marketplace, automatic, status, url, offer_id, price_cents, last_error, checked_at, listings!inner(id, title, status, item_id, mission_id)";
+const COLS = "id, user_id, listing_id, marketplace, automatic, status, url, external_id, offer_id, price_cents, last_error, checked_at, listings!inner(id, title, status, item_id, mission_id)";
 const CHECK_EVERY_MS = 4 * 60_000;
 
 /** Changes a posting only if nobody else got there first. True when this call made the change. */
@@ -75,7 +76,7 @@ async function step(p: Row) {
     case "offer_back":
       if (await move(p, "removed")) await notify({ userId: p.user_id, priority: "important", title: `Put ${l.title} back on ${site}?`, body: "The deal here fell through, so it's for sale again.", link: `/marketplace/${l.id}#elsewhere` });
       return;
-    default: if (p.status === "live" && p.automatic) await db().from("external_postings").update({ checked_at: new Date().toISOString(), last_error: null }).eq("id", p.id);
+    default: if (p.status === "live" && p.automatic) { await syncEbayOffers({ ...p, external_id: p.external_id ?? null }); await db().from("external_postings").update({ checked_at: new Date().toISOString(), last_error: null }).eq("id", p.id); }
   }
 }
 
@@ -135,7 +136,7 @@ export async function trackPosting(l: Listing, marketplace: MarketplaceId, url: 
   await emit("postings.sync", { listing_id: l.id }, { dedupeKey: `postings:${l.id}:new:${Date.now()}`, delayMs: 1000 });
 }
 
-export interface EbayInput { title: string; categoryId: string; conditionId: string; aspects: Record<string, string[]> }
+export interface EbayInput { title: string; categoryId: string; conditionId: string; aspects: Record<string, string[]>; takeOffers?: boolean }
 export async function postToEbay(l: Listing, input: EbayInput) {
   forSale(l);
   if (!/^\d{5}/.test(l.postal_code ?? "")) throw conflict("eBay needs the item's ZIP code. Add yours under Settings, Profile, then list again.", "no_zip");

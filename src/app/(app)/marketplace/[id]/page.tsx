@@ -25,6 +25,7 @@ import { reputationFor } from "@/lib/domain/trust";
 import type { Listing, ListingPrivate } from "@/lib/domain/types";
 import { ReportListing, SaveToWishlist } from "@/components/app/listing-extras";
 import { Elsewhere, type PostingView } from "@/components/app/elsewhere";
+import { TalkRow, talksFor } from "@/components/app/talk-row";
 import type { MarketplaceId } from "@/lib/marketplaces/catalog";
 import { recordSignal } from "@/lib/recs/engine";
 
@@ -61,6 +62,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
     db().from("external_postings").select("marketplace, status, automatic, url, price_cents, last_error, offer_id").eq("listing_id", l.id),
     db().from("marketplace_connections").select("marketplace, status").eq("user_id", user.id),
   ]) : [{ data: [] }, { data: [] }];
+  const talks = mine ? await talksFor(user.id, { listingId: l.id, statuses: ["your_turn", "sending", "waiting", "agreed"] }) : [];
   const images = [...(media ?? []).map(mediaUrl).filter(Boolean) as string[]];
   if (!images.length && catalogImage(l.product_key)) images.push(catalogImage(l.product_key)!);
   const dist = miles(me?.lat ?? null, me?.lng ?? null, l.lat, l.lng);
@@ -115,7 +117,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
           )}
           <div className="flex items-center gap-3 rounded-[14px] border border-line p-3.5">
             <AgentMark handle={agent.handle} size={36} />
-            <div className="flex-1"><p className="text-[14px] font-semibold">{agent.name}</p><p className="text-[12.5px] text-muted">Represents the seller</p></div>
+            <div className="flex-1"><p className="text-[14px] font-semibold">{agent.name}</p><p className="text-[12.5px] text-muted">Your agent deals with this one, not with the seller</p></div>
             <p className="num flex items-center gap-1 text-[13.5px] font-bold"><Star className="size-3.5 fill-ink" />{Number(rep.rating).toFixed(1)}<span className="font-medium text-ink-2">{`, ${rep.completed} deal${rep.completed === 1 ? "" : "s"}`}</span></p>
           </div>
           {!mine && <div className="flex flex-wrap items-center justify-between gap-3">
@@ -149,8 +151,9 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
           item={{ id: l.id, title: l.title, description: l.description ?? "", accessories: l.accessories ?? [], defects: l.disclosures ?? [], priceCents: l.price_cents, status: l.status, photos: (media ?? []).filter((x) => x.storage_path).map(mediaUrl).filter(Boolean) as string[], brand: l.brand, model: l.model, specs: l.specs ?? {} }} /></div>
       )}
 
+      {talks.length > 0 && <section className="mt-12"><h2 className="wide mb-2 text-[20px] font-bold leading-tight">Buyers on other marketplaces</h2><div className="snap -mx-3">{talks.map((t) => <TalkRow key={t.id} t={t} />)}</div></section>}
       {mine && negs.length > 0 && (
-        <section className="mt-12"><h2 className="wide mb-3 text-[20px] font-bold leading-tight">Buyers your agent is talking to</h2><div className="-mx-3 divide-y divide-line">{negs.map((n) => <NegotiationRow key={n.id} n={n} />)}</div></section>
+        <section className="mt-12"><h2 className="wide mb-3 text-[20px] font-bold leading-tight">Buyers' agents yours is talking to</h2><div className="-mx-3 divide-y divide-line">{negs.map((n) => <NegotiationRow key={n.id} n={n} />)}</div></section>
       )}
     </div>
   );

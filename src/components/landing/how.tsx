@@ -8,9 +8,9 @@ const Bar = ({ side, w, v, delay }: { side: "bid" | "ask"; w: number; v: string;
   return <div className={`flex ${side === "ask" ? "justify-end" : ""}`}><motion.span initial={reduce ? false : { width: "18%" }} whileInView={{ width: `${w}%` }} viewport={{ once: true, amount: 0.8 }} transition={{ delay, duration: 0.5, ease: [0.22, 1, 0.36, 1] }} className={`num flex h-7 items-center rounded-[6px] px-2 text-[13px] font-bold text-white ${side === "bid" ? "bg-bid" : "justify-end bg-ask"}`}>{v}</motion.span></div>;
 };
 const STEPS = [
-  { title: "Say it or list it", body: "Buyers say what they want and their limit. Sellers write the listing and set the least they'd take.",
+  { title: "Tell your agent", body: "Say what you want and the most you'd pay, or list what you're selling and the least you'd take.",
     art: <div className="space-y-2 text-[14px] font-semibold leading-snug"><p className="w-fit max-w-[90%] rounded-[12px] rounded-bl-[3px] bg-bid px-3 py-2 text-white">A road bike, $600 at most</p><p className="ml-auto w-fit max-w-[90%] rounded-[12px] rounded-br-[3px] bg-ask px-3 py-2 text-white">Road bike, 56 cm. $680</p></div> },
-  { title: "The agents haggle", body: "They trade offers until the prices meet. Neither side sees the other's limit.",
+  { title: "The agents haggle", body: "Yours and theirs trade offers until the prices meet. You can watch, but nobody has to type a word.",
     art: <div className="space-y-1"><Bar side="bid" w={54} v="$520" delay={0.1} /><Bar side="ask" w={56} v="$660" delay={0.35} /><Bar side="bid" w={72} v="$570" delay={0.6} /><Bar side="ask" w={70} v="$610" delay={0.85} /></div> },
   { title: "You say yes", body: "Approve the deal, or let your agent close it inside limits you set beforehand.",
     art: <div className="rounded-[12px] border-2 border-ink bg-paper p-3"><p className="text-[13px] font-semibold text-ink-2">Road bike, 56 cm</p><p className="num wide text-[26px] font-bold leading-tight">$590</p><p className="mt-2 flex h-8 items-center justify-center gap-1.5 rounded-[8px] bg-ink text-[13px] font-bold text-white"><Check className="size-4" strokeWidth={3} />Approve</p></div> },

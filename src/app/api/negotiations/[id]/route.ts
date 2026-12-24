@@ -19,7 +19,7 @@ export const PATCH = route({
     z.object({ action: z.literal("instruct"), text: zText(600).min(1) }),
     z.object({ action: z.literal("answer"), answers: z.record(z.string().max(40), zText(300)) }),
     z.object({ action: z.literal("manual"), on: z.boolean() }),
-    z.object({ action: z.literal("move"), move: z.enum(["offer", "accept", "reject"]), priceCents: zMoneyCents.optional(), message: zText(400).optional() }),
+    z.object({ action: z.literal("move"), move: z.enum(["offer", "accept", "reject"]), priceCents: zMoneyCents.optional() }),
   ]),
 }, async ({ userId, params, body, via }) => {
   const id = params.id;

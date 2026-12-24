@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Check, Copy, Download, ExternalLink } from "lucide-react";
 import { api, usd } from "@/lib/client/api";
 import { MARKETPLACE, MARKETPLACES, fitTitle, listingText, type MarketplaceId } from "@/lib/marketplaces/catalog";
-import { Button, Dialog, Field, H2, Input, Select } from "@/components/ui";
+import { Button, Dialog, Field, H2, Input, Select, Switch, Textarea } from "@/components/ui";
 import { MarketplaceTile } from "./marketplace-tile";
 
 export interface PostingView { marketplace: MarketplaceId; status: string; automatic: boolean; url: string | null; price_cents: number; last_error: string | null; offer_id: string | null }
@@ -15,13 +15,17 @@ export interface ElsewhereItem { id: string; title: string; description: string;
 /** Where else this item is for sale, and what needs doing about it. */
 export function Elsewhere({ item, postings, sites, ebayConnected }: { item: ElsewhereItem; postings: PostingView[]; sites: MarketplaceId[]; ebayConnected: boolean }) {
   const router = useRouter();
-  const [open, setOpen] = useState<MarketplaceId | null>(null);
+  const [open, setOpen] = useState<MarketplaceId | null>(null), [wrote, setWrote] = useState<MarketplaceId | null>(null), [message, setMessage] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const by = new Map(postings.map((p) => [p.marketplace, p])), live = item.status === "active";
   const rows = MARKETPLACES.filter((m) => sites.includes(m.id) || ["live", "take_down", "paused", "publishing"].includes(by.get(m.id)?.status ?? ""));
   async function act(id: MarketplaceId, body: Record<string, unknown>, msg: string) {
     setBusy(`${id}:${body.action}`);
     try { await api(`/api/listings/${item.id}/postings`, { body: { marketplace: id, ...body } }); toast.success(msg); setOpen(null); router.refresh(); } catch { /* the toast says why */ } finally { setBusy(null); }
+  }
+  async function handOver(e: React.FormEvent) {
+    e.preventDefault(); setBusy("wrote");
+    try { const r = await api<{ href: string }>("/api/outside", { body: { side: "seller", listingId: item.id, marketplace: wrote, message } }); router.push(r.href); } catch { setBusy(null); }
   }
   return (
     <section id="elsewhere" className="scroll-mt-24">
@@ -37,11 +41,12 @@ export function Elsewhere({ item, postings, sites, ebayConnected }: { item: Else
                   <MarketplaceTile id={m.id} className={up ? "border-bid bg-bid text-white" : ""} />
                   <div className="min-w-[150px] flex-1">
                     <p className="text-[15px] font-bold leading-tight">{m.name}</p>
-                    <p className="mt-0.5 text-[13.5px] text-ink-2">{up ? <>For sale at <span className="num">{usd(p.price_cents)}</span>{auto ? ". Amidly watches it." : ""}</> : p?.status === "take_down" ? "Take it down there, so it can't sell twice." : p?.status === "paused" ? "Down while it's in a deal here." : p?.status === "publishing" ? "Posting now." : p?.status === "sold" ? "Sold there." : m.goodFor}</p>
+                    <p className="mt-0.5 text-[13.5px] text-ink-2">{up ? <>For sale at <span className="num">{usd(p.price_cents)}</span>{auto ? ". Your agent answers offers." : ""}</> : p?.status === "take_down" ? "Take it down there, so it can't sell twice." : p?.status === "paused" ? "Down while it's in a deal here." : p?.status === "publishing" ? "Posting now." : p?.status === "sold" ? "Sold there." : m.goodFor}</p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {(up || p?.status === "take_down") && p?.url && <a href={p.url} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-control)] border-2 border-line-2 bg-paper px-3.5 text-[13.5px] font-semibold hover:border-ink">Open<ExternalLink className="size-3.5" strokeWidth={2.4} /></a>}
                     {up && !auto && <Button size="sm" variant="secondary" loading={b("sold")} onClick={() => { if (confirm(`Did it sell on ${m.name}? This takes it off Amidly.`)) void act(m.id, { action: "sold" }, "Marked as sold there"); }}>It sold there</Button>}
+                    {up && !auto && live && <Button size="sm" onClick={() => setWrote(m.id)}>A buyer wrote</Button>}
                     {(up || p?.status === "take_down") && <Button size="sm" variant={p?.status === "take_down" ? "primary" : "ghost"} loading={b("take_down")} onClick={() => act(m.id, { action: "take_down" }, auto ? `Taken off ${m.name}` : "Got it")}>{auto ? "Take down" : "I removed it"}</Button>}
                     {!["live", "take_down", "paused", "publishing"].includes(p?.status ?? "") && live && (m.id === "ebay" && ebayConnected && p?.status === "removed" && p.offer_id
                       ? <Button size="sm" loading={b("ebay_put_back")} onClick={() => act("ebay", { action: "ebay_put_back" }, "Back on eBay")}>Put it back</Button>
@@ -54,6 +59,9 @@ export function Elsewhere({ item, postings, sites, ebayConnected }: { item: Else
           })}
         </ul>)}
       {!live && rows.length > 0 && !postings.some((p) => p.status === "live" || p.status === "take_down") && <p className="mt-3 text-[13.5px] text-ink-2">You can post it elsewhere while it&apos;s for sale here.</p>}
+      <Dialog open={!!wrote} onOpenChange={(o) => !o && setWrote(null)} title={wrote ? `Let your agent answer on ${MARKETPLACE[wrote].name}` : ""} description="Paste what the buyer wrote. Your agent works out the price and writes the reply, and never goes under your minimum. You send it there.">
+        <form onSubmit={handOver} className="space-y-4"><Field label="Their message"><Textarea required value={message} onChange={(e) => setMessage(e.target.value)} maxLength={2000} placeholder="Would you take $80?" className="min-h-24" /></Field><Button type="submit" className="w-full" loading={busy === "wrote"}>Write my reply</Button></form>
+      </Dialog>
       <Dialog open={!!open} onOpenChange={(o) => !o && setOpen(null)} title={open ? `Post on ${MARKETPLACE[open].name}` : ""} wide>
         {open && (open === "ebay" && ebayConnected
           ? <EbayForm item={item} busy={busy === "ebay:ebay_publish"} onPost={(b) => act("ebay", { action: "ebay_publish", ...b }, "It's on eBay")} />
@@ -113,7 +121,7 @@ function known(item: ElsewhereItem, aspect: Prep["aspects"][number]) {
 }
 function EbayForm({ item, busy, onPost }: { item: ElsewhereItem; busy: boolean; onPost: (b: Record<string, unknown>) => void }) {
   const [title, setTitle] = useState(fitTitle(item.title, 80)), [prep, setPrep] = useState<Prep | null>(null), [failed, setFailed] = useState<string | null>(null);
-  const [category, setCategory] = useState<string | undefined>(), [cond, setCond] = useState(""), [vals, setVals] = useState<Record<string, string>>({});
+  const [category, setCategory] = useState<string | undefined>(), [cond, setCond] = useState(""), [vals, setVals] = useState<Record<string, string>>({}), [offers, setOffers] = useState(true);
   const [round, setRound] = useState(0);
   useEffect(() => {
     let on = true; setFailed(null);
@@ -129,7 +137,7 @@ function EbayForm({ item, busy, onPost }: { item: ElsewhereItem; busy: boolean; 
     <form className="space-y-4" onSubmit={(e) => {
       e.preventDefault();
       const aspects = Object.fromEntries(prep.aspects.map((a) => [a.name, a.many ? vals[a.name].split(",").map((s) => s.trim()).filter(Boolean) : [vals[a.name].trim()]]));
-      onPost({ title, categoryId: prep.categoryId, conditionId: cond, aspects });
+      onPost({ title, categoryId: prep.categoryId, conditionId: cond, aspects, takeOffers: offers });
     }}>
       <Field label="Title on eBay" hint={`${title.length} of 80 characters`}><Input value={title} maxLength={80} minLength={3} required onChange={(e) => setTitle(e.target.value)} /></Field>
       <Field label="Category"><Select value={prep.categoryId} onChange={(e) => setCategory(e.target.value)}>{prep.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
@@ -140,6 +148,7 @@ function EbayForm({ item, busy, onPost }: { item: ElsewhereItem; busy: boolean; 
             : <Select required value={vals[a.name] ?? ""} onChange={(e) => setVals({ ...vals, [a.name]: e.target.value })}><option value="" disabled>Choose</option>{a.values.map((v) => <option key={v}>{v}</option>)}</Select>}
         </Field>))}
       {prep.aspects.filter((a) => a.free || a.many).map((a) => <datalist key={a.name} id={`asp-${a.name}`}>{a.values.map((v) => <option key={v} value={v} />)}</datalist>)}
+      <Switch checked={offers} onCheckedChange={setOffers} label="Take offers" description="Your agent answers them inside your minimum, after about what eBay keeps. It asks you first, unless you let it sell without asking. Some categories don't allow offers." />
       <p className="text-[13.5px] leading-relaxed text-ink-2">It goes up at {usd(item.priceCents)} with your photos and description, using your shipping, payment and return settings on eBay. eBay&apos;s fees apply if it sells there.</p>
       <Button type="submit" className="w-full" loading={busy}>Post on eBay</Button>
     </form>

@@ -158,7 +158,7 @@ const EXPORT_TABLES: [string, string][] = [
   ["user_addresses", "user_id"], ["fulfillment_preferences", "user_id"], ["inventory_items", "user_id"], ["listings", "seller_user_id"],
   ["listing_private", "seller_user_id"], ["missions", "user_id"], ["buying_intents", "user_id"], ["intent_private", "user_id"],
   ["approvals", "user_id"], ["agent_events", "user_id"], ["chat_messages", "user_id"], ["notifications", "user_id"], ["provider_usage", "user_id"],
-  ["wishlist_items", "user_id"], ["external_postings", "user_id"], ["upgrade_plans", "user_id"], ["subscriptions", "user_id"], ["ledger_entries", "user_id"], ["reports", "reporter_user_id"],
+  ["wishlist_items", "user_id"], ["external_postings", "user_id"], ["external_talks", "user_id"], ["external_offers", "user_id"], ["upgrade_plans", "user_id"], ["subscriptions", "user_id"], ["ledger_entries", "user_id"], ["reports", "reporter_user_id"],
 ];
 
 export async function exportAccount(userId: string) {

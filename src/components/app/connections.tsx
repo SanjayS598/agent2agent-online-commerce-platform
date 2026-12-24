@@ -31,6 +31,7 @@ export function ConnectionList({ conns, ebayReady }: { conns: Conn[]; ebayReady:
           {ebay?.account_name && <p className="mt-3 text-[14px] text-white/80">Signed in as {ebay.account_name}</p>}
           <ul className="mt-5 flex-1 space-y-2.5 text-[15px] font-medium leading-snug">
             <li>Posts your listing with your own words and photos, when you press Post.</li>
+            <li>Answers buyers&apos; offers inside your minimum. It asks you first, unless you let it sell without asking.</li>
             <li>Watches for a sale there and takes the item off Amidly.</li>
             <li>Takes it off eBay when it gets a buyer here.</li>
           </ul>

@@ -69,6 +69,7 @@ Migration `0008_product_spec.sql` adds the tables and columns for this, plus wis
 - **Taste profile:** built from what people tell it during setup (goals, usual spend, categories, brands, products they tapped) and from what they do: views, clicks, sending their agent, purchases, chat searches and "not interested". Actions fade with a 21-day half-life.
 - **Collaborative filtering:** item-to-item. People who wanted the same things you did also wanted these.
 - **Marketplace context:** deal quality against the price estimate, fit with your usual spend and per-purchase limit, distance within your pickup radius, freshness, seller reputation and live buyer demand.
+- **Elsewhere:** `wants.ts` turns missions, searches, the wishlist and stated tastes into a short list of things to look for. For each one, `outside.ts` checks for a real listing on Amidly (demo listings don't count) and, if there is none, searches the other marketplaces. `?elsewhere=1` on the API adds those.
 - **Re-ranking:** results are re-ranked for variety, using Maximal Marginal Relevance, and every sixth slot shows something from outside your usual interests.
 - **Reasons:** every pick shows its strongest reason, such as "12% under market" or "In Laptops, which you follow".
 
@@ -152,12 +153,27 @@ Product photos come from Unsplash under the Unsplash License. They're stored in 
 
 ## Other marketplaces
 
+### Buying: when nothing here fits
+
+A buying mission, a marketplace search or a recommendation with no real match on Amidly searches the connected marketplaces by itself. Results are filtered by `src/lib/marketplaces/fit.ts`, which drops accessories, broken units and wrong models, and are cached for 20 minutes.
+
+| Source | Needs | Covers |
+|---|---|---|
+| Reverb | Nothing. Its listing search is open. | Music gear and audio |
+| eBay | `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET`, free from developer.ebay.com | Everything |
+
+Other sites have no search API open to apps, so missions link to them with the search filled in.
+
+The agent then haggles for the best listing that takes offers. It uses the same pricing rules and limits as on Amidly (`src/lib/marketplaces/talk.ts`), writes the message, reads the reply and decides the next move. **The person sends each message.** eBay's user agreement bans buying agents without its permission, Reverb offers can't be withdrawn, and we found no messaging API for the rest. Only one of these talks opens by itself per mission, because offers on eBay and Reverb commit the buyer.
+
+### Selling
+
 People choose the sites they use under **Marketplaces**, then post a live listing from its own page.
 
 | Site | How it works |
 |---|---|
-| eBay | The member connects their account with eBay's sign-in. Posting, price changes and take-downs go through eBay's Inventory API. The worker checks for sales about every four minutes. |
-| Facebook Marketplace, OfferUp, Craigslist, Mercari, Poshmark, Depop, Nextdoor | Assisted. We found no posting API open to individual sellers, so Amidly hands over the text and photos, opens the site, saves the link, and asks the seller to take it down when the item sells. |
+| eBay | The member connects their account with eBay's sign-in. Posting, price changes and take-downs go through eBay's Inventory API. The worker checks for sales and new offers about every four minutes. The agent answers offers through the Trading API, inside the seller's minimum plus a rough 15% for eBay's fees. It sends the answer itself only if the seller lets it sell without asking. |
+| Facebook Marketplace, OfferUp, Craigslist, Mercari, Poshmark, Depop, Nextdoor | Assisted. We found no posting API open to individual sellers, so Amidly hands over the text and photos, opens the site, saves the link, and asks the seller to take it down when the item sells. If a buyer writes there, the seller pastes the message and the agent writes the reply. |
 
 An item that gets a deal on Amidly comes down from eBay straight away. One that sells on eBay comes off Amidly at the next check, so a double sale is still possible in that gap; if it happens, the seller is told to cancel one. Nothing is ever posted or put back up without the seller pressing the button.
 

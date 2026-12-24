@@ -150,7 +150,6 @@ const n2 = (await db().from("negotiations").select("id").eq("buyer_mission_id", 
 if (ok(n2, "a second mission opened a negotiation")) {
   await db().from("negotiations").update({ turn: "buyer", status: "ACTIVE", buyer_manual: true }).eq("id", n2!.id).in("status", ["INITIATED", "ACTIVE", "OFFER_PENDING"]);
   ok(/budget/.test((await rejects(manualMove(n2!.id, buyer, { move: "offer", priceCents: 60000 }))) ?? ""), "a manual offer can't go past the buyer's own budget");
-  ok(/contact details/.test((await rejects(manualMove(n2!.id, buyer, { move: "offer", priceCents: 30000, message: "Text me at 512 555 0100 90" }))) ?? ""), "contact details are refused in messages");
 }
 
 console.log("\n8. Emergency stop");

@@ -44,6 +44,10 @@ export const serverEnv = {
   get ebaySandbox() { return opt("EBAY_SANDBOX") === "1"; },
   /** Sends every eBay call to one other host. For automated tests only. */
   get ebayTestHost() { return process.env.NODE_ENV === "production" ? undefined : opt("EBAY_TEST_HOST"); },
+  /** Reverb's public listing search. On unless switched off. */
+  get reverbSearch() { return opt("REVERB_SEARCH") !== "0"; },
+  /** Another host answers for Reverb in automated tests only. */
+  get reverbHost() { return (process.env.NODE_ENV === "production" ? undefined : opt("REVERB_TEST_HOST")) ?? "https://api.reverb.com"; },
   get resendApiKey() { return opt("RESEND_API_KEY"); },
   get emailFrom() { return opt("EMAIL_FROM"); },
   get vapidPublicKey() { return opt("VAPID_PUBLIC_KEY"); },

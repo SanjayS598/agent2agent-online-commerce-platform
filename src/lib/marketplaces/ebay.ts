@@ -9,7 +9,8 @@ import { EBAY_CONDITION, ebaySku } from "./rules";
 
 /**
  * eBay's selling API, acting for a member who connected their own account.
- * Everything here follows a click by that member. Nothing is listed, repriced or relisted by the agent.
+ * Listing, repricing and relisting always follow a click by that member. The agent only answers offers from buyers,
+ * inside the seller's own minimum, and by itself only when the seller lets it sell without asking.
  */
 export function ebayHosts() {
   const t = serverEnv.ebayTestHost;
@@ -181,7 +182,7 @@ async function hostImage(token: string, url: string) {
   return again;
 }
 
-export interface EbayDraft { listingId: string; title: string; description: string; priceCents: number; categoryId: string; conditionId: string; conditionNote: string; aspects: Record<string, string[]>; photoUrls: string[]; postalCode: string; weightOz: number | null }
+export interface EbayDraft { takeOffers?: boolean; listingId: string; title: string; description: string; priceCents: number; categoryId: string; conditionId: string; conditionNote: string; aspects: Record<string, string[]>; photoUrls: string[]; postalCode: string; weightOz: number | null }
 const money = (c: number) => ({ value: (c / 100).toFixed(2), currency: "USD" });
 
 /** Creates the listing on eBay. `onOffer` saves eBay's id before going live, so a crash in between can't leave a listing we don't know about. */
@@ -196,7 +197,7 @@ export async function publishToEbay(userId: string, d: EbayDraft, onOffer: (offe
     ...(d.weightOz ? { packageWeightAndSize: { weight: { value: d.weightOz, unit: "OUNCE" } } } : {}),
     product: { title: d.title, description: d.description, aspects: d.aspects, imageUrls },
   });
-  const offer = { sku, marketplaceId: MARKET, format: "FIXED_PRICE", availableQuantity: 1, categoryId: d.categoryId, listingPolicies, merchantLocationKey, listingDuration: "GTC", pricingSummary: { price: money(d.priceCents) } };
+  const offer = { sku, marketplaceId: MARKET, format: "FIXED_PRICE", availableQuantity: 1, categoryId: d.categoryId, listingPolicies: { ...listingPolicies, ...(d.takeOffers ? { bestOfferTerms: { bestOfferEnabled: true } } : {}) }, merchantLocationKey, listingDuration: "GTC", pricingSummary: { price: money(d.priceCents) } };
   let offerId = await findOffer(token, sku);
   if (offerId) await call(token, "PUT", inv(`/offer/${offerId}`), offer);
   else offerId = (await call<{ offerId: string }>(token, "POST", inv("/offer"), offer)).data.offerId;
@@ -230,6 +231,43 @@ export async function republishOnEbay(userId: string, offerId: string, priceCent
   await repriceOnEbay(userId, offerId, priceCents);
   const { data } = await call<{ listingId: string }>(await memberToken(userId), "POST", inv(`/offer/${offerId}/publish`), {});
   return { listingId: data.listingId, url: `${ebayHosts().web}/itm/${data.listingId}` };
+}
+
+// ── Offers from buyers ───────────────────────────────────────────────────
+// Best Offers are only in eBay's older XML API, which takes the same member token.
+
+const xml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const unxml = (s: string) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+const tag = (s: string, name: string) => { const m = s.match(new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`)); return m ? unxml(m[1].trim()) : null; };
+async function trading(userId: string, name: string, body: string) {
+  let r: Response;
+  try {
+    r = await fetch(`${ebayHosts().api}/ws/api.dll`, {
+      method: "POST", cache: "no-store", signal: AbortSignal.timeout(20_000), body: `<?xml version="1.0" encoding="utf-8"?><${name}Request xmlns="urn:ebay:apis:eBLBaseComponents">${body}</${name}Request>`,
+      headers: { "content-type": "text/xml", "x-ebay-api-call-name": name, "x-ebay-api-siteid": "0", "x-ebay-api-compatibility-level": "1489", "x-ebay-api-iaf-token": await memberToken(userId) },
+    });
+  } catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(502, "ebay_unreachable", "eBay didn't answer. Try again in a minute."); }
+  const text = await r.text(), ack = tag(text, "Ack");
+  if (ack === "Success" || ack === "Warning") return text;
+  if (!ack) throw new HttpError(502, "ebay_unreachable", "eBay didn't answer. Try again in a minute.");
+  const code = Number(tag(text, "ErrorCode")), message = tag(text, "LongMessage") ?? tag(text, "ShortMessage") ?? "the request failed";
+  log.warn("ebay call failed", { path: name, ids: [code] });
+  if ([931, 932, 21916984, 21917053].includes(code)) throw new EbayAuthError();
+  throw new EbayCallError(r.status, [{ errorId: code, longMessage: message }]);
+}
+export interface EbayBestOffer { id: string; priceCents: number; message: string | null; buyerRef: string }
+/** Offers waiting for the seller's answer on one listing. Buyers are kept as a code, never by name. */
+export async function ebayBestOffers(userId: string, itemId: string): Promise<EbayBestOffer[]> {
+  let text: string;
+  try { text = await trading(userId, "GetBestOffers", `<ItemID>${xml(itemId)}</ItemID><BestOfferStatus>Active</BestOfferStatus><DetailLevel>ReturnAll</DetailLevel>`); }
+  // eBay answers with an error when a listing simply has no offers.
+  catch (e) { if (e instanceof EbayCallError) return []; throw e; }
+  return [...text.matchAll(/<BestOffer>([\s\S]*?)<\/BestOffer>/g)].map(([, b]) => b).filter((b) => tag(b, "BestOfferCodeType") !== "SellerCounterOffer" && /<Price[^>]*currencyID="USD"/.test(b) && Number(tag(b, "Quantity") ?? 1) === 1).map((b) => ({
+    id: tag(b, "BestOfferID") ?? "", priceCents: Math.round(Number(tag(b, "Price")) * 100), message: tag(b, "BuyerMessage")?.slice(0, 500) || null, buyerRef: sha256(tag(b, "UserID") ?? tag(b, "BestOfferID") ?? "").slice(0, 16),
+  })).filter((o) => o.id && o.priceCents > 0);
+}
+export async function answerEbayOffer(userId: string, a: { itemId: string; offerId: string; action: "Accept" | "Counter" | "Decline"; priceCents: number | null; message: string }) {
+  await trading(userId, "RespondToBestOffer", `<ItemID>${xml(a.itemId)}</ItemID><BestOfferID>${xml(a.offerId)}</BestOfferID><Action>${a.action}</Action>${a.action === "Counter" ? `<CounterOfferPrice currencyID="USD">${(a.priceCents! / 100).toFixed(2)}</CounterOfferPrice><CounterOfferQuantity>1</CounterOfferQuantity>` : ""}${a.message ? `<SellerResponse>${xml(a.message)}</SellerResponse>` : ""}`);
 }
 
 // ── Account deletion notices ─────────────────────────────────────────────

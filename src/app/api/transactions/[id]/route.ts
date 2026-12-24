@@ -16,7 +16,7 @@ export const POST = route({
   body: z.discriminatedUnion("action", [
     z.object({ action: z.literal("confirm_handover"), code: z.string().regex(/^\d{6}$/, "Enter the 6-digit code") }),
     z.object({ action: z.literal("confirm_receipt") }),
-    z.object({ action: z.literal("propose_pickup"), at: z.string().datetime(), place: zText(160).optional(), note: zText(300).optional() }),
+    z.object({ action: z.literal("propose_pickup"), at: z.string().datetime(), place: zText(160).optional() }),
     z.object({ action: z.literal("answer_pickup"), accept: z.boolean() }),
     z.object({ action: z.literal("cancel"), reason: zText(300).default("Canceled by participant") }),
     z.object({ action: z.literal("request_return"), reason: zText(200).min(3), details: zText(2000).optional() }),

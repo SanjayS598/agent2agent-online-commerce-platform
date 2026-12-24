@@ -34,18 +34,17 @@ export function HandoverEntry({ id }: { id: string }) {
 /** Either side can suggest a new time; nothing moves until the other agrees. */
 export function PickupTime({ id, role, proposal, current }: { id: string; role: "buyer" | "seller"; proposal: { by: string; at: string; place: string | null; note: string | null } | null; current: string | null }) {
   const { busy, act } = useTx(id);
-  const [open, setOpen] = useState(false), [at, setAt] = useState(""), [place, setPlace] = useState(""), [note, setNote] = useState("");
+  const [open, setOpen] = useState(false), [at, setAt] = useState(""), [place, setPlace] = useState("");
   const when = (d: string) => new Date(d).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   return (
     <div className="space-y-3">
       {proposal && (proposal.by === role ? <p className="rounded-[16px] bg-bid-soft px-4 py-3 text-[14.5px]">You suggested <b suppressHydrationWarning>{when(proposal.at)}</b>{proposal.place ? ` at ${proposal.place}` : ""}. Waiting for their answer.</p> : (
-        <div className="rounded-[14px] bg-warn-soft p-5"><p className="text-[16px] font-bold" suppressHydrationWarning>They&apos;d like to meet {when(proposal.at)}{proposal.place ? ` at ${proposal.place}` : ""}.</p>{proposal.note && <p className="mt-1 text-[14px] text-ink-2">{proposal.note}</p>}<div className="mt-4 flex gap-2"><Button size="sm" loading={busy === "answer_pickup"} onClick={() => act({ action: "answer_pickup", accept: true }, "Pickup time confirmed")}>That works</Button><Button size="sm" variant="secondary" disabled={!!busy} onClick={() => act({ action: "answer_pickup", accept: false }, "Kept the original time")}>Can&apos;t make it</Button></div></div>))}
+        <div className="rounded-[14px] bg-warn-soft p-5"><p className="text-[16px] font-bold" suppressHydrationWarning>They&apos;d like to meet {when(proposal.at)}{proposal.place ? ` at ${proposal.place}` : ""}.</p><div className="mt-4 flex gap-2"><Button size="sm" loading={busy === "answer_pickup"} onClick={() => act({ action: "answer_pickup", accept: true }, "Pickup time confirmed")}>That works</Button><Button size="sm" variant="secondary" disabled={!!busy} onClick={() => act({ action: "answer_pickup", accept: false }, "Kept the original time")}>Can&apos;t make it</Button></div></div>))}
       <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>{current ? "Suggest another time" : "Suggest a time"}</Button>
       <Dialog open={open} onOpenChange={setOpen} title="Suggest a pickup time" description="Meet somewhere public. The current plan stands until they agree.">
-        <form className="space-y-4" onSubmit={async (e) => { e.preventDefault(); if (await act({ action: "propose_pickup", at: new Date(at).toISOString(), place: place.trim() || undefined, note: note.trim() || undefined }, "Suggestion sent")) setOpen(false); }}>
+        <form className="space-y-4" onSubmit={async (e) => { e.preventDefault(); if (await act({ action: "propose_pickup", at: new Date(at).toISOString(), place: place.trim() || undefined }, "Suggestion sent")) setOpen(false); }}>
           <Field label="When"><Input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} required /></Field>
           <Field label="Where" hint="Leave blank to keep the same place"><Input value={place} onChange={(e) => setPlace(e.target.value)} maxLength={160} /></Field>
-          <Field label="Note"><Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} /></Field>
           <Button type="submit" className="w-full" loading={busy === "propose_pickup"} disabled={!at}>Send suggestion</Button>
         </form>
       </Dialog>

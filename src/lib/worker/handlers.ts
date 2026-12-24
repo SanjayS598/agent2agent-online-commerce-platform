@@ -10,6 +10,8 @@ import { adviseSellers } from "@/lib/domain/recommend";
 import { scanWishlists } from "@/lib/domain/wishlist";
 import { dueExternalScans, scanExternal } from "@/lib/domain/external";
 import { syncPostings } from "@/lib/domain/postings";
+import { closeStaleTalks } from "@/lib/domain/outside";
+import { forgetOldSearches } from "@/lib/marketplaces/search";
 import { deliverNotifications } from "@/lib/domain/delivery";
 import { renewSandboxPlans } from "@/lib/domain/plans";
 import { emit } from "@/lib/domain/events";
@@ -70,6 +72,7 @@ async function tick() {
   const { data: held } = await db().from("negotiations").select("buyer_mission_id").eq("status", "CONDITIONALLY_ACCEPTED").lt("held_at", new Date(Date.now() - 60_000).toISOString()).not("buyer_mission_id", "is", null).limit(100);
   for (const id of new Set((held ?? []).map((n) => n.buyer_mission_id as string))) await compareOffers(id);
   await remindPickups();
+  await closeStaleTalks();
   const every = (min: number) => Math.floor(Date.now() / (min * 60e3));
   await emit("notifications.deliver", {}, { dedupeKey: `deliver:${every(1)}` });
   await emit("postings.sync", {}, { dedupeKey: `postings:${every(1)}` });
@@ -95,7 +98,7 @@ export const HANDLERS: Record<string, Handler> = {
   "external.scan": (p) => scanExternal(s(p.mission_id)),
   "postings.sync": (p) => syncPostings(p.listing_id ? s(p.listing_id) : undefined),
   "notifications.deliver": () => deliverNotifications(),
-  "plans.tick": async () => { await renewSandboxPlans(); await runUpgradePlans(); await adviseSellers(); },
+  "plans.tick": async () => { await renewSandboxPlans(); await runUpgradePlans(); await adviseSellers(); await forgetOldSearches(); },
   "fulfillment.start": (p) => startFulfillment(s(p.transaction_id)),
   "shipment.advance": (p) => applyTracking(s(p.transaction_id), s(p.to)),
   "transaction.complete": (p) => completeTransaction(s(p.transaction_id)),

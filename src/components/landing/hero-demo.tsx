@@ -37,20 +37,21 @@ export function HeroDemo() {
         </div>
         <div className="min-w-0 flex-1">
           <p className="truncate text-[16px] font-bold">MacBook Air 13″ M4, 16GB / 512GB</p>
-          <p className="text-[14px] text-ink-2">Your limit is $800. They can’t see it.</p>
+          <p className="text-[14px] text-ink-2">You said: “$800 at most.” Your agent does the rest.</p>
         </div>
         <span className="num hidden shrink-0 text-[14px] font-bold sm:block">Round {Math.max(1, Math.ceil(shown.length / 2))}</span>
       </div>
 
       <Spread className="my-5" bid={lastOf("buyer")} ask={lastOf("seller")} deal={done ? 76000 : null} low={64000} high={84000} />
 
-      <div className="flex h-[236px] flex-col justify-end gap-2 overflow-hidden" aria-live="polite">
+      <div className="flex h-[300px] flex-col justify-end gap-2 overflow-hidden" aria-live="polite">
         <AnimatePresence initial={false}>
           {shown.slice(-4).map((l) => (
             <motion.div key={SCRIPT.indexOf(l)} layout initial={{ opacity: 0, x: l.side === "buyer" ? -120 : 120, scaleX: 0.6 }} animate={{ opacity: 1, x: 0, scaleX: 1 }} exit={{ opacity: 0, scale: 0.9 }} transition={{ type: "spring", bounce: 0.35, duration: 0.65 }}
               className={`flex items-end gap-2 ${l.side === "buyer" ? "" : "flex-row-reverse"}`}>
               <AgentMark handle={l.side === "buyer" ? "agt_you" : "agt_maya"} size={34} />
               <div className={`max-w-[80%] rounded-[22px] px-4 py-2.5 text-[15px] font-medium leading-snug ${l.side === "buyer" ? "rounded-bl-[6px] bg-bid text-white" : "rounded-br-[6px] bg-ask text-white"}`}>
+                <span className="mb-0.5 block text-[12.5px] font-semibold text-white/85">{l.side === "buyer" ? "Your agent" : "Their agent"}</span>
                 {l.text}
                 {l.cents && <span className={`num ml-1.5 text-[17px] font-bold`}>{usd(l.cents)}</span>}
               </div>
