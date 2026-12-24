@@ -26,7 +26,7 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
 /** For server components / pages. */
 export async function requirePageUser(opts: { onboarded?: boolean } = { onboarded: true }) {
   const u = await getSessionUser();
-  if (!u) redirect("/login");
+  if (!u) redirect("/login?ended=1"); // `ended` stops the proxy sending them back here
   if (u.suspended) redirect("/suspended");
   if (opts.onboarded !== false && !u.onboarded) redirect("/onboarding");
   return u;

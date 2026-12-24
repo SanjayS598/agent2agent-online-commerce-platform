@@ -57,9 +57,18 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(url);
   }
   if (signedIn && (path === "/login" || path === "/signup")) {
-    const url = request.nextUrl.clone();
-    url.pathname = "/home"; url.search = "";
-    return NextResponse.redirect(url);
+    // The token can outlive its account or session (deleted, or signed out everywhere). Ask before sending
+    // them to /home, which would send them straight back here. `ended` means a page has already refused them.
+    const { data: live, error } = await supabase.auth.getUser();
+    if (live?.user && !request.nextUrl.searchParams.has("ended")) {
+      const url = request.nextUrl.clone();
+      url.pathname = "/home"; url.search = "";
+      return NextResponse.redirect(url);
+    }
+    // Only a clear "no such session" ends it. If the check itself failed, just show the form.
+    if (error && (error.status === 401 || error.status === 403)) {
+      for (const { name } of request.cookies.getAll()) if (/^sb-.*-auth-token/.test(name)) response.cookies.set(name, "", { path: "/", maxAge: 0 });
+    }
   }
 
   response.headers.set("Content-Security-Policy", policy);
