@@ -5,13 +5,14 @@ import { serverEnv } from "@/lib/env";
 import { feeBpsFor } from "./plans";
 import { ledger } from "./ledger";
 import { CATEGORY_BY_SLUG } from "@/lib/catalog";
+import { log } from "@/lib/log";
 import { usd } from "@/lib/money";
 import { emit } from "./events";
 import { logActivity, notify } from "./activity";
 import { bindingOfferOut } from "./outside";
 import { quoteDeal, splitShipping } from "./fees";
 import { recordObservation } from "./pricing";
-import { effectiveAutonomy, resumeBuyerMission } from "./negotiation/engine";
+import { effectiveAutonomy, limitCrossed, resumeBuyerMission } from "./negotiation/engine";
 import { OPEN_NEGOTIATION } from "./states";
 import { estimateShipping, shippingProvider, type Address } from "@/lib/shipping/provider";
 import { paymentProvider, type ChargeResult } from "@/lib/payments/provider";
@@ -99,6 +100,13 @@ export async function commitDeal(negotiationId: string) {
     await resumeBuyerMission(n.buyer_mission_id);
     return null;
   };
+
+  // 0. No agreement goes further if it's past what either person allows today, whoever or whatever agreed to it.
+  const crossed = await limitCrossed(n, l, n.agreed_cents);
+  if (crossed) {
+    log.error("deal stopped at a limit", { negotiation: n.id, side: crossed });
+    return abort("The price no longer fits what one side allows.");
+  }
 
   // 1. Mission lock: one deal per buying mission, even with parallel negotiations.
   if (buyerMission) {

@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { requirePageUser } from "@/lib/server/auth";
 import { db } from "@/lib/supabase/admin";
 import { usd } from "@/lib/money";
+import type { MarketplaceId } from "@/lib/marketplaces/catalog";
+import { MarketplaceTile } from "@/components/app/marketplace-tile";
 import { siteName, talkMessages, type Talk } from "@/lib/domain/outside";
 import { BINDING } from "@/lib/marketplaces/talk";
 import { Spread } from "@/components/spread";
@@ -28,7 +30,7 @@ export default async function OutsideTalk({ params }: { params: Promise<{ id: st
       <div className="flex flex-wrap items-center gap-5">
         <div className="seam size-24 overflow-hidden rounded-[14px] sm:size-32"><ItemImage src={t.image_url} title={t.title} /></div>
         <div className="min-w-0 flex-1 basis-[200px]">
-          <p className="text-[15px] font-semibold text-ink-2">{buying ? "Buying" : "Selling"} on {site}</p>
+          <p className="text-[15px] font-semibold text-ink-2"><span className="inline-flex items-center gap-2"><MarketplaceTile id={t.marketplace as MarketplaceId} className="size-6" />{buying ? "Buying" : "Selling"} on {site}</span></p>
           <h1 className="display mt-1 text-[26px] sm:text-[34px]"><Swell text={t.title} /></h1>
           <div className="mt-3 flex flex-wrap items-center gap-2"><Chip tone={s.tone}>{s.label}</Chip><span className="num text-[13px] text-muted">Asking {usd(t.ask_cents)}{t.shipping_cents ? `, ${usd(t.shipping_cents)} shipping` : ""}</span></div>
         </div>

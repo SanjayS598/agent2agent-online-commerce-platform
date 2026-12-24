@@ -38,7 +38,7 @@ export function Elsewhere({ item, postings, sites, ebayConnected }: { item: Else
             return (
               <li key={m.id} className={`px-4 py-3.5 sm:px-5 ${p?.status === "take_down" ? "bg-ask-soft" : ""}`}>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-                  <MarketplaceTile id={m.id} className={up ? "border-bid bg-bid text-white" : ""} />
+                  <MarketplaceTile id={m.id} className={up ? "ring-[3px] ring-bid" : ""} />
                   <div className="min-w-[150px] flex-1">
                     <p className="text-[15px] font-bold leading-tight">{m.name}</p>
                     <p className="mt-0.5 text-[13.5px] text-ink-2">{up ? <>For sale at <span className="num">{usd(p.price_cents)}</span>{auto ? ". Your agent answers offers." : ""}</> : p?.status === "take_down" ? "Take it down there, so it can't sell twice." : p?.status === "paused" ? "Down while it's in a deal here." : p?.status === "publishing" ? "Posting now." : p?.status === "sold" ? "Sold there." : m.goodFor}</p>

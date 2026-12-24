@@ -12,7 +12,8 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed": "tsx --conditions=react-server scripts/seed.ts",
     "test": "vitest run",
-    "e2e:mvp": "tsx --conditions=react-server scripts/e2e-mvp.ts"
+    "e2e:mvp": "tsx --conditions=react-server scripts/e2e-mvp.ts",
+    "test:ai": "tsx --conditions=react-server scripts/negotiation-lab.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.24.0",

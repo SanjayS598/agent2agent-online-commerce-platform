@@ -117,14 +117,26 @@ export function decide(side: Side, lim: PrivateLimits, pub: PublicState, strateg
  * - never regress against our own previous offer
  * - accepting is only allowed at the counterparty's actual last offer
  */
+/** True when a price is one this side's owner has not allowed. Anything that isn't a sensible number counts as not allowed. */
+export const crossesLimit = (side: Side, priceCents: number, limitCents: number) => !Number.isSafeInteger(priceCents) || !Number.isFinite(limitCents) || priceCents <= 0 || (side === "buyer" ? priceCents > limitCents : priceCents < limitCents);
+
 export function enforceGuards(side: Side, lim: PrivateLimits, pub: PublicState, move: Move): Move {
   if (move.action === "accept") {
-    if (pub.theirLast === null) return decide(side, lim, pub, "balanced");
+    // Accepting an offer that was never made: open instead, under the same checks.
+    if (pub.theirLast === null) return enforceGuards(side, lim, pub, { action: "offer", priceCents: 0, tactic: "guard_reopen" });
     const ok = side === "buyer" ? pub.theirLast <= lim.limitCents : pub.theirLast >= lim.limitCents;
     return ok ? { ...move, priceCents: pub.theirLast } : { action: "offer", priceCents: lim.limitCents, tactic: "guard_clamped" };
   }
   if (move.action !== "offer") return move;
   let price = Math.round(move.priceCents);
+  if (!Number.isFinite(price) || price <= 0) {
+    // Not a usable price. The rules' own price stands in, or the target when that rounds down to nothing.
+    const own = decide(side, lim, pub, "balanced");
+    if (own.action === "reject") return own;
+    price = "priceCents" in own && own.priceCents > 0 ? Math.round(own.priceCents) : lim.targetCents;
+  }
+  // Nobody pays, or asks for, more than the listing says.
+  price = Math.min(price, pub.askCents);
   if (side === "buyer") {
     price = Math.min(price, lim.limitCents);
     if (pub.myLast !== null) price = Math.max(price, pub.myLast);

@@ -54,6 +54,16 @@ npm run e2e:mvp   # spec §29 end to end against the real database
 
 Along the way it asserts that neither side's private limit appears in the public data or the transcript.
 
+## Limits and AI negotiation
+
+An agent can never buy above or sell below what its owner set. The system prompt states the limit as hard rules, but the protection is in code, after the model answers:
+
+1. `enforceGuards` corrects any suggested price, and `applyMove` refuses to write one past the limit.
+2. `commitDeal` checks the agreed price against both owners' limits as they are at that moment, so a limit changed mid-negotiation still counts.
+3. `unsayable` (`src/lib/domain/negotiation/speech.ts`) replaces any AI message that names the wrong price, gives the limit away, shares contact details or claims market data it doesn't have.
+
+`npm run test:ai` runs real AI against real AI through the engine, including people and listings that try to cheat. It needs `ANTHROPIC_API_KEY`, and creates throwaway accounts in the configured database.
+
 ## Listings, fees and Pro
 
 People write their own listings: photos, title, description, condition and price. The agent never invents details, edits a description or publishes. It takes over after that, answering questions, negotiating, and arranging payment and delivery. "Recommend price" is a suggestion the seller can ignore.

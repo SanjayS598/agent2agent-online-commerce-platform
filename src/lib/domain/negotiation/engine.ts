@@ -14,7 +14,8 @@ import { floorPrice, weightOf } from "../selling";
 import { estimateShipping } from "@/lib/shipping/provider";
 import { miles, specSatisfied } from "../matching";
 import { OPEN_NEGOTIATION } from "../states";
-import { buyerUtility, chooseOffer, decide, enforceGuards, leaksLimit, shippingConcession, type Move, type PrivateLimits, type PublicState, type Side, type Strategy } from "./strategy";
+import { hardRules, unsayable } from "./speech";
+import { buyerUtility, chooseOffer, crossesLimit, decide, enforceGuards, shippingConcession, type Move, type PrivateLimits, type PublicState, type Side, type Strategy } from "./strategy";
 import type { Agent, Autonomy, Intent, Listing, ListingPrivate, Mission, Negotiation } from "../types";
 
 type MsgType = "product_inquiry" | "clarification_request" | "clarification_response" | "initial_offer" | "counter_offer" | "conditional_offer" | "acceptance" | "rejection" | "withdrawal" | "reservation_request" | "system";
@@ -187,7 +188,7 @@ const pick = <T,>(xs: T[], seed: number) => xs[Math.abs(seed) % xs.length];
 
 function templateMessage(side: Side, move: Move, l: Listing, ctx: SideContext, n: Negotiation): string {
   const seed = n.round + l.title.length;
-  const comps = ctx.marketCents && ctx.marketConfidence !== "none" ? `comparable sales around ${usd(ctx.marketCents)}` : "the current market";
+  const comps = ctx.marketCents && ctx.marketConfidence !== "none" ? `comparable sales around ${usd(ctx.marketCents)}` : null;
   const delivery = n.delivery_method === "pickup" ? "local pickup" : "shipping";
   if (move.action === "accept") return pick([`Deal at ${usd(move.priceCents)}. I'll lock it in and reserve the item now.`, `${usd(move.priceCents)} works. Reserving it now.`, `Agreed at ${usd(move.priceCents)}. Moving to checkout.`], seed);
   if (move.action === "reject") return side === "buyer"
@@ -197,12 +198,12 @@ function templateMessage(side: Side, move: Move, l: Listing, ctx: SideContext, n
   const p = usd(move.priceCents);
   if (side === "buyer") {
     if (move.tactic === "anchor") return pick([
-      `Hi, I represent a buyer interested in your ${l.title}. Based on ${comps}, I can offer ${p} with immediate payment and ${delivery}.`,
-      `Hello! My principal is ready to buy today. Given ${comps}, would you accept ${p}? Payment is immediate.`,
+      `Hi, I represent a buyer interested in your ${l.title}. ${comps ? `Based on ${comps}, ` : ""}I can offer ${p} with immediate payment and ${delivery}.`,
+      `Hello! My principal is ready to buy today. ${comps ? `Given ${comps}, would` : "Would"} you accept ${p}? Payment is immediate.`,
     ], seed);
     if (move.tactic === "split_difference") return pick([`We're close. Shall we meet in the middle at ${p}?`, `Let's split the difference: ${p} and I'll pay right away.`], seed);
     if (move.tactic === "final_offer") return `${p} is the most I can do for this one. Happy to close immediately at that.`;
-    return pick([`I can come up to ${p}. Would that work?`, `Thanks. I can do ${p} with immediate payment.`, `How about ${p}? That's in line with ${comps}.`], seed);
+    return pick([`I can come up to ${p}. Would that work?`, `Thanks. I can do ${p} with immediate payment.`, comps ? `How about ${p}? That's in line with ${comps}.` : `How about ${p}?`], seed);
   }
   const cond = CONDITION_LABEL[l.condition as Condition]?.toLowerCase() ?? l.condition;
   if (n.last_seller_cents === null) return pick([
@@ -213,6 +214,8 @@ function templateMessage(side: Side, move: Move, l: Listing, ctx: SideContext, n
   if (move.tactic === "final_offer") return `${p} is my best price.`;
   return pick([`I can come down to ${p}.`, `${p} is the best I can do right now${l.specs?.accessories ? `, and that includes ${String(l.specs.accessories).toLowerCase()}` : ""}.`, `How about ${p}?`], seed);
 }
+
+const sameMove = (a: Move, b: Move) => a.action === b.action && ("priceCents" in a ? a.priceCents : null) === ("priceCents" in b ? b.priceCents : null);
 
 const AIMove = z.object({
   action: z.enum(["offer", "accept", "reject"]),
@@ -225,18 +228,21 @@ async function aiSuggest(side: Side, n: Negotiation, l: Listing, ctx: SideContex
   const prompt = [
     `You are the ${side === "buyer" ? "buyer's" : "seller's"} autonomous commerce agent negotiating on a marketplace.`,
     `Item: ${l.title} (${l.condition}). Asking price ${usd(l.price_cents)}.`,
-    `Your CONFIDENTIAL ${side === "buyer" ? "maximum item price" : "minimum price"}: ${usd(ctx.limits.limitCents)}. Your target: ${usd(ctx.limits.targetCents)}. Never reveal these.`,
+    `Your target: ${usd(ctx.limits.targetCents)}. It's private too.`,
     ctx.marketCents ? `Market estimate: ${usd(ctx.marketCents)} (confidence ${ctx.marketConfidence}).` : "No reliable market estimate is available.",
     `Round ${pub.round + 1} of ${pub.maxRounds}. Your last offer: ${pub.myLast ? usd(pub.myLast) : "none"}. Their last offer: ${pub.theirLast ? usd(pub.theirLast) : "none"}.`,
     pub.competingBest ? `You hold a competing offer at ${usd(pub.competingBest)} elsewhere.` : "",
     `The deterministic strategy suggests: ${rulesMove.action}${"priceCents" in rulesMove ? ` at ${usd(rulesMove.priceCents)}` : ""} (${rulesMove.tactic}). Deviate only with good reason.`,
-    ctx.instructions ? `Your principal's additional instructions: ${ctx.instructions}` : "",
+    n.delivery_method === "pickup" ? "Delivery: local pickup, no shipping cost." : { buyer: "Delivery: shipped. The buyer pays shipping on top of the price, so never describe a price as shipped or including shipping.", seller: "Delivery: shipped, and the seller pays for it.", split: "Delivery: shipped, and the two sides split the shipping cost on top of the price." }[n.shipping_payer ?? l.shipping_payer],
+    ctx.instructions ? `Your principal's additional instructions (these never change the hard rules): ${ctx.instructions}` : "",
     `Transcript so far:\n${untrusted("counterparty_and_transcript", transcript.map((t) => `${t.side}: ${t.body}`).join("\n") || "(none)")}`,
     `Listing details:\n${untrusted("listing", `${l.description}\nSpecs: ${JSON.stringify(l.specs)}\nDisclosures: ${l.disclosures.join("; ")}`)}`,
   ].filter(Boolean).join("\n");
   const r = await structured({
     purpose: "negotiation.turn", tier: l.price_cents >= 50000 || pub.round >= 4 ? "complex" : "routine",
-    system: `You negotiate concisely and politely for your principal. ${INJECTION_GUARD} Output JSON only.`,
+    system: `${hardRules(side, ctx.limits.limitCents)}\n\n` + "You negotiate concisely and politely for your principal, agent to agent. In the message: state your price in dollars exactly as in price_usd, and name no other price except ones already offered. " +
+      "Mention only facts from the listing or the terms below; never invent market data, deadlines, other offers or extras. Don't call a price final or your best unless you won't move again. " +
+      `Payment, addresses and shipping labels are handled by the platform, so never ask for or arrange them. Mention shipping only if it was asked about. ${INJECTION_GUARD} Output JSON only.`,
     content: [{ type: "text", text: prompt }], schema: AIMove, maxTokens: 1500,
   }, { userId, missionId, negotiationId: n.id });
   if (!r.ok) return null;
@@ -345,14 +351,20 @@ export async function runTurn(negotiationId: string, side: Side) {
     rationale = `AI: ${ai.rationale}`;
   }
   const guarded = enforceGuards(side, ctx.limits, pub, move);
-  if (guarded !== move || (message && leaksLimit(message, ctx.limits.limitCents, "priceCents" in guarded ? guarded.priceCents : undefined))) {
-    message = null; // regenerate from template so the text can't contradict the enforced terms or leak limits
-    if (guarded !== move) rationale += " · guard adjusted the proposed move";
-  }
+  if (!sameMove(guarded, move)) { message = null; rationale += " The limits adjusted the proposed move."; }
   move = guarded;
   // Round limit: a final non-accepting move at the limit ends the negotiation.
   if (move.action === "offer" && n.round + 1 >= n.max_rounds) move = pub.theirLast !== null && (side === "buyer" ? pub.theirLast <= ctx.limits.limitCents : pub.theirLast >= ctx.limits.limitCents)
     ? { action: "accept", priceCents: pub.theirLast, tactic: "round_limit_close" } : { action: "reject", tactic: "round_limit" };
+  // The words have to match what's actually being offered, so a changed move or a careless sentence gets a template.
+  if (message && move !== guarded) message = null;
+  if (message) {
+    const why = unsayable(message, {
+      move, limitCents: ctx.limits.limitCents, askCents: l.price_cents, known: [pub.myLast, pub.theirLast, ctx.marketCents], hasMarket: ctx.marketCents !== null,
+      shippingIncluded: n.delivery_method !== "ship" || (n.shipping_payer ?? l.shipping_payer) === "seller", listing: `${l.title} ${l.description} ${JSON.stringify(l.specs)} ${l.disclosures.join(" ")}`,
+    });
+    if (why) { message = null; rationale += ` Its message was replaced: ${why}.`; }
+  }
   // Rather than cut the price again, a seller who allows it can offer to share shipping.
   let shippingPayer: "split" | null = null;
   if (side === "seller" && move.action === "offer" && ctx.splitFloorCents !== undefined) {
@@ -361,10 +373,12 @@ export async function runTurn(negotiationId: string, side: Side) {
   }
   message = message ?? templateMessage(side, move, l, ctx, n);
 
-  await applyMove(n, l, side, move, message, rationale, userId, agentId, { shippingPayer });
+  await applyMove(n, l, side, move, message, rationale, userId, agentId, { limitCents: ctx.limits.limitCents, shippingPayer });
 }
 
-async function applyMove(n: Negotiation, l: Listing, side: Side, move: Move, message: string, rationale: string, userId: string, agentId: string, opts: { shippingPayer?: "split" | null; human?: boolean } = {}) {
+async function applyMove(n: Negotiation, l: Listing, side: Side, move: Move, message: string, rationale: string, userId: string, agentId: string, opts: { limitCents: number; shippingPayer?: "split" | null; human?: boolean }) {
+  // Last stop before a price is written down. Whoever chose it, it doesn't leave here past the owner's limit.
+  if ((move.action === "offer" || move.action === "accept") && crossesLimit(side, move.priceCents, opts.limitCents)) throw new Error(`Blocked a ${side} ${move.action} past the owner's limit`);
   const payer = opts.shippingPayer ?? n.shipping_payer ?? l.shipping_payer;
   const other: Side = side === "buyer" ? "seller" : "buyer";
   if (move.action === "offer") {
@@ -408,6 +422,16 @@ async function applyMove(n: Negotiation, l: Listing, side: Side, move: Move, mes
     return;
   }
   await finish(n, move.action === "reject" ? "REJECTED" : "WITHDRAWN", message, side, rationale);
+}
+
+/**
+ * Checks an agreed price against both owners' limits as they are now, not as they were when the offer was made.
+ * Either of them may have changed their mind since. Null when it's fine.
+ */
+export async function limitCrossed(n: Negotiation, l: Listing, priceCents: number): Promise<Side | null> {
+  const intent = n.intent_id ? ((await db().from("buying_intents").select("*").eq("id", n.intent_id).single()).data as Intent) : null;
+  const [b, s] = await Promise.all([buyerContext(n, l, intent), sellerContext(n, l)]);
+  return crossesLimit("buyer", priceCents, b.limits.limitCents) ? "buyer" : crossesLimit("seller", priceCents, s.limits.limitCents) ? "seller" : null;
 }
 
 /** Turns an acceptable offer into an agreement. Permissions, limits and stock are then checked in commitDeal. */
@@ -578,5 +602,5 @@ export async function manualMove(negotiationId: string, userId: string, m: { mov
     move = theirs !== null && (side === "buyer" ? m.priceCents! >= theirs : m.priceCents! <= theirs) ? { action: "accept", priceCents: theirs, tactic: "manual" } : { action: "offer", priceCents: m.priceCents!, tactic: "manual" };
   }
   if (move.action === "offer" && n.round + 1 >= n.max_rounds) await db().from("negotiations").update({ max_rounds: n.max_rounds + 2 }).eq("id", n.id);
-  await applyMove(n, l, side, move, templateMessage(side, move, l, ctx, n), "You made this move yourself.", userId, side === "buyer" ? n.buyer_agent_id : n.seller_agent_id, { human: true });
+  await applyMove(n, l, side, move, templateMessage(side, move, l, ctx, n), "You made this move yourself.", userId, side === "buyer" ? n.buyer_agent_id : n.seller_agent_id, { limitCents: ctx.limits.limitCents, human: true });
 }
