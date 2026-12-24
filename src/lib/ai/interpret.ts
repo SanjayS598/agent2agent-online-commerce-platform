@@ -140,6 +140,13 @@ export function interpretRules(text: string, now = new Date()): Command {
   return cmd;
 }
 
+/** An amount the AI read, but only if those digits are really in what the person wrote. */
+export function typed(text: string, cents: number | null): number | null {
+  if (!cents || cents <= 0) return null;
+  for (const m of text.replace(/(\d),(?=\d{3})/g, "$1").matchAll(/(\d+(?:\.\d+)?)\s?(k\b)?/gi)) if (Math.round(Number(m[1]) * (m[2] ? 1000 : 1) * 100) === cents) return cents;
+  return null;
+}
+
 /** LLM interpretation when available, validated and merged with deterministic parsing. */
 export async function interpret(text: string, userId: string): Promise<Command> {
   const rules = interpretRules(text);
@@ -155,7 +162,8 @@ export async function interpret(text: string, userId: string): Promise<Command> 
     ...ai,
     product_key: ai.product_key && CATALOG_BY_KEY[ai.product_key] ? ai.product_key : rules.product_key,
     target_product_key: ai.target_product_key && CATALOG_BY_KEY[ai.target_product_key] ? ai.target_product_key : rules.target_product_key,
-    max_cents: rules.max_cents ?? ai.max_cents, min_cents: rules.min_cents ?? ai.min_cents,
+    // A limit has to be a number the person typed. If it isn't, it's left out and they're asked.
+    max_cents: rules.max_cents ?? typed(text, ai.max_cents), min_cents: rules.min_cents ?? typed(text, ai.min_cents),
     deadline_iso: rules.deadline_iso ?? ai.deadline_iso, pause_until_iso: rules.pause_until_iso ?? ai.pause_until_iso,
   };
 }

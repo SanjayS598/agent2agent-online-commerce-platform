@@ -25,11 +25,11 @@ Everything runs in **sandbox mode** by default. The app doesn't label this on sc
 cp .env.example .env.local      # fill in Supabase keys and the two app secrets
 npm install
 npm run db:migrate               # applies supabase/migrations via the Management API
-npm run db:seed                  # sample people, listings, live negotiations
+npm run db:seed                  # categories, blocked terms, feature flags
 npm run dev                      # http://localhost:3000, worker runs embedded
 ```
 
-Create an account at `/signup`. Sample sellers from the seed have random passwords and can't sign in. To make yourself an admin, set `role = 'admin'` on your row in `profiles` (an existing admin can also do it from Admin, Users).
+Create an account at `/signup`. For the first admin, set `role = 'admin'` on your row in `profiles`. After that, admins can make other people admins from Admin, Users. Nobody can demote an admin from the site.
 
 Production uses two processes: `npm start` with `EMBEDDED_WORKER=false`, and `npm run worker`. `docker compose --env-file .env.local up -d --build` runs both, with the app on http://localhost:3100 (set `EXCHANGE_PORT` to change it). Secrets are read from `.env.local` at runtime and never copied into the images. If you can only run the web process, call `POST /api/internal/tick` on a schedule with `Authorization: Bearer $INTERNAL_CRON_SECRET`.
 
@@ -53,6 +53,16 @@ npm run e2e:mvp   # spec §29 end to end against the real database
 8. Both leave reviews.
 
 Along the way it asserts that neither side's private limit appears in the public data or the transcript.
+
+## Limits and AI negotiation
+
+An agent can never buy above or sell below what its owner set. The system prompt states the limit as hard rules, but the protection is in code, after the model answers:
+
+1. `enforceGuards` corrects any suggested price, and `applyMove` refuses to write one past the limit.
+2. `commitDeal` checks the agreed price against both owners' limits as they are at that moment, so a limit changed mid-negotiation still counts.
+3. `unsayable` (`src/lib/domain/negotiation/speech.ts`) replaces any AI message that names the wrong price, gives the limit away, shares contact details or claims market data it doesn't have.
+
+`npm run test:ai` runs real AI against real AI through the engine, including people and listings that try to cheat. It needs `ANTHROPIC_API_KEY`, and creates throwaway accounts in the configured database.
 
 ## Listings, fees and Pro
 

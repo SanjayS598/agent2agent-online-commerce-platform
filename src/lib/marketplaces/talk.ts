@@ -82,6 +82,8 @@ export function wording(side: Side, m: Move, first: boolean): string {
 /** AI wording may only name the price being offered or one the other side already said. */
 export function wordingOk(text: string, m: Move, askCents: number, theirs: number | null) {
   if (text.length < 4 || text.length > 400 || /https?:|<|>|\{|\}/.test(text)) return false;
+  // Promises and excuses nobody made: the owner decides on pickup and timing, and limits aren't discussed.
+  if (/\b(pick (it )?up|come get|today|tomorrow|tonight|this week(end)?|cash)\b|\b(can'?t|cannot|not able to|unable to|couldn'?t) (go|do|pay|spend|afford|accept)\b/i.test(text) && m.action !== "end") return false;
   const named = pricesIn(text, askCents);
   if (m.action === "end" ? named.length : !named.includes(m.priceCents!)) return false;
   return named.every((c) => c === m.priceCents || c === askCents || c === theirs);

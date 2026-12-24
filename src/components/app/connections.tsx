@@ -27,7 +27,7 @@ export function ConnectionList({ conns, ebayReady }: { conns: Conn[]; ebayReady:
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)]">
       {ebayReady && (
         <section className="lock flex flex-col rounded-[var(--radius-panel)] bg-ink p-6 text-white">
-          <div className="flex items-center gap-3"><MarketplaceTile id="ebay" className="text-ink" /><h2 className="wide flex-1 text-[22px] font-bold">eBay</h2>{linked && <Chip tone="good">Connected</Chip>}{ebay?.status === "expired" && <Chip tone="warn">Reconnect</Chip>}</div>
+          <div className="flex items-center gap-3"><MarketplaceTile id="ebay" /><h2 className="wide flex-1 text-[22px] font-bold">eBay</h2>{linked && <Chip tone="good">Connected</Chip>}{ebay?.status === "expired" && <Chip tone="warn">Reconnect</Chip>}</div>
           {ebay?.account_name && <p className="mt-3 text-[14px] text-white/80">Signed in as {ebay.account_name}</p>}
           <ul className="mt-5 flex-1 space-y-2.5 text-[15px] font-medium leading-snug">
             <li>Posts your listing with your own words and photos, when you press Post.</li>
@@ -44,7 +44,7 @@ export function ConnectionList({ conns, ebayReady }: { conns: Conn[]; ebayReady:
         <div className="overflow-hidden rounded-[var(--radius-panel)] border border-line bg-paper">
           <div className="border-b border-line bg-surface px-5 py-4"><h2 className="text-[16px] font-bold">Post with our help</h2><p className="mt-1 max-w-[70ch] text-[13.5px] leading-relaxed text-ink-2">You press the button on these sites yourself{ebayReady ? ", because they don't let apps post for you" : ""}. Amidly hands you the text and photos, opens their form, then reminds you to take the item down once it sells.</p></div>
           <ul className={ebayReady ? "divide-y divide-line" : "grid gap-px bg-line sm:grid-cols-2"}>
-            {assisted.map((m) => <li key={m.id} className="flex items-center gap-3.5 bg-paper px-5 py-3"><MarketplaceTile id={m.id} className={by.has(m.id) ? "border-bid bg-bid text-white" : ""} /><span className="min-w-0 flex-1"><span className="block text-[15px] font-bold leading-tight">{m.name}</span><span className="text-[13px] text-ink-2">{m.goodFor}</span></span>{toggle(m.id, m.name)}</li>)}
+            {assisted.map((m) => <li key={m.id} className="flex items-center gap-3.5 bg-paper px-5 py-3"><MarketplaceTile id={m.id} className={by.has(m.id) ? "ring-[3px] ring-bid" : ""} /><span className="min-w-0 flex-1"><span className="block text-[15px] font-bold leading-tight">{m.name}</span><span className="text-[13px] text-ink-2">{m.goodFor}</span></span>{toggle(m.id, m.name)}</li>)}
           </ul>
         </div>
       </section>

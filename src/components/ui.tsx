@@ -164,10 +164,6 @@ export function UserAvatar({ name, src, size = 36, className }: { name: string; 
   );
 }
 
-export function Seeded() {
-  return <span title="Sample listing" className="rounded-full border border-line px-1.5 py-px text-[10.5px] font-medium text-muted">demo</span>;
-}
-
 // ── Dialog / Sheet ───────────────────────────────────────────────────────
 export function Dialog({ open, onOpenChange, title, description, children, wide }: { open: boolean; onOpenChange: (o: boolean) => void; title: string; description?: React.ReactNode; children: React.ReactNode; wide?: boolean }) {
   return (

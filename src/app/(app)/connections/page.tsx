@@ -35,7 +35,7 @@ export default async function Connections({ searchParams }: { searchParams: Prom
           <ul className="divide-y divide-line overflow-hidden rounded-[var(--radius-panel)] border border-line bg-paper">
             {posts.map((p) => (
               <li key={p.id}><Link href={`/marketplace/${p.listing_id}#elsewhere`} className="group flex items-center gap-4 px-4 py-3 hover:bg-surface sm:px-5">
-                <MarketplaceTile id={p.marketplace as MarketplaceId} className="size-9 text-[13px]" />
+                <MarketplaceTile id={p.marketplace as MarketplaceId} className="size-9" />
                 <span className="min-w-0 flex-1"><span className="thicken block truncate text-[15px] font-bold">{(p.listings as unknown as { title: string } | null)?.title}</span><span className="block text-[13.5px] text-ink-2">{MARKETPLACE[p.marketplace as MarketplaceId].name}</span>
                 {p.status === "take_down" && <span className="block text-[13.5px] font-bold text-ask">Needs taking down</span>}
                 {p.status === "paused" && <span className="block text-[13.5px] font-semibold text-ink-2">Down during a deal</span>}</span>

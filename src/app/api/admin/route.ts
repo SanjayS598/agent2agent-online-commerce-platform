@@ -47,7 +47,7 @@ export const POST = route({ auth: "admin", rate: [60, 60], body: Body }, async (
       await audit("listing", body.listingId); break;
     case "suspend_user":
       if (body.userId === admin.id) throw forbidden("You can't suspend yourself.");
-      { const { data: t } = await db().from("profiles").select("role").eq("id", body.userId).maybeSingle(); if (t?.role === "admin") throw forbidden("Remove their admin role before suspending them."); }
+      { const { data: t } = await db().from("profiles").select("role").eq("id", body.userId).maybeSingle(); if (t?.role === "admin") throw forbidden("Admins can't be suspended."); }
       await emergencyStop(body.userId).catch(() => {});
       await db().from("profiles").update({ suspended_at: new Date().toISOString() }).eq("id", body.userId);
       await db().from("agents").update({ status: "suspended", pause_reason: body.reason }).eq("user_id", body.userId);
@@ -62,11 +62,11 @@ export const POST = route({ auth: "admin", rate: [60, 60], body: Body }, async (
       if (body.userId === admin.id) throw forbidden("You can't change your own role.");
       const { data: before } = await db().from("profiles").select("role").eq("id", body.userId).maybeSingle();
       if (!before) throw notFound("User");
-      if (before.role === "admin" && body.role !== "admin") {
-        const { count } = await db().from("profiles").select("id", { count: "exact", head: true }).eq("role", "admin").is("suspended_at", null);
-        if ((count ?? 0) <= 1) throw forbidden("There must always be at least one admin.");
-      }
-      await db().from("profiles").update({ role: body.role }).eq("id", body.userId);
+      if (before.role === body.role) break;
+      if (before.role === "admin") throw forbidden("Admins can't be demoted.");
+      // The database refuses this too, so two admins acting at once can't get around it.
+      const { data: changed } = await db().from("profiles").update({ role: body.role }).eq("id", body.userId).neq("role", "admin").select("id").maybeSingle();
+      if (!changed) throw forbidden("Admins can't be demoted.");
       await notify({ userId: body.userId, priority: "important", title: body.role === "user" ? "Your staff access was removed" : `You now have ${body.role} access`, body: body.role === "admin" ? "You can manage users, listings, disputes and platform controls." : body.role === "support" ? "You can review disputes, returns and listings." : "Your account is a regular member account.", link: body.role === "user" ? "/home" : "/admin" });
       await audit("user", body.userId, { from: before.role, to: body.role }); break;
     }

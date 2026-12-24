@@ -4,9 +4,11 @@ import { useRouter } from "next/navigation";
 import { ExternalLink } from "lucide-react";
 import { api, usd } from "@/lib/client/api";
 import { Button, Dialog, Field, MoneyInput } from "@/components/ui";
+import type { MarketplaceId } from "@/lib/marketplaces/catalog";
 import { ItemImage } from "./item-image";
+import { MarketplaceTile } from "./marketplace-tile";
 
-export interface OutsideView { ref: { key: string; externalId: string } | { offerId: string }; id: string; site: string; title: string; priceCents: number; shippingCents: number | null; condition: string | null; takesOffers: boolean; image: string | null; url: string; reason?: string; maxCents?: number | null }
+export interface OutsideView { ref: { key: string; externalId: string } | { offerId: string }; id: string; market: string; site: string; title: string; priceCents: number; shippingCents: number | null; condition: string | null; takesOffers: boolean; image: string | null; url: string; reason?: string; maxCents?: number | null }
 
 /** A listing on another marketplace. The agent goes after it the same way, as far as that site lets it. */
 export function OutsideCard({ o }: { o: OutsideView }) {
@@ -23,7 +25,7 @@ export function OutsideCard({ o }: { o: OutsideView }) {
       <a href={o.url} target="_blank" rel="noopener noreferrer nofollow" className="block">
         <div className="seam seam-scroll relative aspect-[4/3.6] overflow-hidden rounded-[14px] bg-surface transition-[border-radius] duration-500 ease-[var(--ease-out-quint)] group-hover:rounded-[44px_8px_44px_8px]">
           <ItemImage src={o.image} title={o.title} imgClassName="transition-transform duration-700 ease-[var(--ease-out-quint)] group-hover:scale-[1.06]" />
-          <span className="absolute left-2.5 top-2.5 rounded-full bg-ink px-2.5 py-1 text-[12px] font-bold text-white">On {o.site}</span>
+          <span className="absolute left-2.5 top-2.5 flex items-center gap-1.5 rounded-[10px] bg-paper py-1 pl-1 pr-2.5 text-[12.5px] font-bold text-ink shadow-sm"><MarketplaceTile id={o.market as MarketplaceId} className="size-6" />{o.site}</span>
         </div>
         <div className="mt-3 flex flex-wrap items-start justify-between gap-x-3">
           <p className="thicken line-clamp-2 min-w-0 flex-1 basis-[110px] text-[15px] font-semibold leading-snug">{o.title}</p>

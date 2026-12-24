@@ -180,6 +180,9 @@ export async function deleteAccount(userId: string) {
     .or(`buyer_user_id.eq.${userId},seller_user_id.eq.${userId}`)
     .in("status", ["PENDING_AUTHORIZATION", "PENDING_PAYMENT", "PAYMENT_AUTHENTICATION_REQUIRED", "PAID", "AWAITING_FULFILLMENT", "SHIPPED", "DELIVERED", "DISPUTED"]);
   if (count) throw new HttpError(409, "open_transactions", `You have ${count} transaction(s) in progress. Complete or cancel them first.`);
+  // Only an admin can make another one, so the last one has to hand over first.
+  const { data: admins } = await db().from("profiles").select("id").eq("role", "admin").is("deleted_at", null).limit(2);
+  if (admins?.length === 1 && admins[0].id === userId) throw new HttpError(409, "last_admin", "You're the only admin. Make someone else an admin before deleting your account.");
   await emergencyStop(userId).catch(() => {});
   await db().from("listings").update({ status: "withdrawn" }).eq("seller_user_id", userId).in("status", ["active", "draft"]);
   await db().from("external_agent_credentials").update({ revoked_at: new Date().toISOString(), revoked_reason: "Account deleted" }).eq("user_id", userId).is("revoked_at", null);
