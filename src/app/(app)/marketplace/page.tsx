@@ -2,12 +2,13 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { requirePageUser } from "@/lib/server/auth";
 import { db } from "@/lib/supabase/admin";
-import { searchListings, demandSummary, imagesFor } from "@/lib/server/queries";
+import { searchListings, demandIntel, imagesFor } from "@/lib/server/queries";
 import { CATEGORIES, catalogImage } from "@/lib/catalog";
 import { usd } from "@/lib/money";
 import { ListingCard } from "@/components/app/listing-card";
 import { RecGrid } from "@/components/app/rec-grid";
 import { recommendFor } from "@/lib/recs/engine";
+import { PLAN_LIMITS, planFor } from "@/lib/domain/plans";
 import { MarketFilters } from "@/components/app/market-filters";
 import { ItemImage } from "@/components/app/item-image";
 import { EmptyState, PageHeader, TabLinks } from "@/components/ui";
@@ -33,7 +34,7 @@ export default async function Marketplace({ searchParams }: { searchParams: SP }
           <Suspense key={JSON.stringify(sp)} fallback={<GridSkeleton />}><Products userId={user.id} sp={sp} lat={me?.lat} lng={me?.lng} /></Suspense>
         </>
       )}
-      {view === "demand" && <Suspense fallback={<GridSkeleton />}><Demand /></Suspense>}
+      {view === "demand" && <Suspense fallback={<GridSkeleton />}><Demand userId={user.id} /></Suspense>}
       {view === "trades" && <Suspense fallback={<GridSkeleton />}><Trades userId={user.id} /></Suspense>}
     </>
   );
@@ -56,13 +57,13 @@ async function ForYou({ userId, lat, lng }: { userId: string; lat?: number | nul
     <div className="space-y-12">
       {recs.length > 0 && (
         <section>
-          <h2 className="wide mb-1 text-[20px] font-semibold">Picked for you</h2>
-          <p className="mb-5 text-[14px] text-muted">Based on what you like, what you look at, and what's a good deal right now. Tap the × on anything you don't want.</p>
+          <h2 className="wide mb-1 text-[30px] font-bold leading-tight">Picked for you</h2>
+          <p className="mb-5 text-[15px] text-ink-2">From what you like, what you look at, and what's priced well right now.</p>
           <RecGrid items={recs.map((r) => ({ listing: r.listing, reason: r.reason }))} />
         </section>
       )}
       <section>
-        <h2 className="wide mb-5 text-[20px] font-semibold">{cats.length ? "More in the categories you follow" : "Fresh listings"}</h2>
+        <h2 className="wide mb-5 text-[25px] font-bold leading-tight">{cats.length ? "More in the categories you follow" : "Fresh listings"}</h2>
         {near.length ? <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 lg:grid-cols-4">{near.map((l) => <ListingCard key={l.id} l={l} />)}</div>
           : <EmptyState title="Nothing new here yet" body="Start a buying mission and your agent will publish your demand so sellers come to you." />}
       </section>
@@ -72,33 +73,35 @@ async function ForYou({ userId, lat, lng }: { userId: string; lat?: number | nul
 
 async function Products({ userId, sp, lat, lng }: { userId: string; sp: Record<string, string | undefined>; lat?: number | null; lng?: number | null }) {
   const results = await searchListings({ q: sp.q, category: sp.category, maxCents: sp.max ? Number(sp.max) * 100 : null, maxMiles: sp.miles ? Number(sp.miles) : null, lat, lng, limit: 48 });
-  if (!results.length) return <EmptyState title={sp.q ? `No listings for “${sp.q}” right now` : "No listings match these filters"} body="Your agent can wait for one. It publishes your demand and starts negotiating the moment a match is listed." action={<Link href={`/missions/new?title=${encodeURIComponent(sp.q ?? "")}`} className="inline-flex h-10 items-center rounded-[10px] bg-ink px-4 text-[14px] font-medium text-white">Create a buying mission</Link>} />;
+  if (!results.length) return <EmptyState title={sp.q ? `No listings for “${sp.q}” right now` : "No listings match these filters"} body="Your agent can wait for one. It publishes your demand and starts negotiating the moment a match is listed." action={<Link href={`/missions/new?title=${encodeURIComponent(sp.q ?? "")}`} className="meet inline-flex h-11 items-center rounded-[10px] bg-ink px-5 text-[14.5px] font-bold text-white">Send your agent looking</Link>} />;
   return <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 lg:grid-cols-4">{results.map((l) => <ListingCard key={l.id} l={l} note={l.seller_user_id === userId ? "Your listing" : undefined} />)}</div>;
 }
 
-async function Demand() {
-  const demand = await demandSummary();
-  if (!demand.length) return <EmptyState title="No open demand" body="When people's agents look for something that isn't listed, it shows up here." />;
-  const max = Math.max(...demand.map((d) => d.agents));
+async function Demand({ userId }: { userId: string }) {
+  const [rows, plan] = await Promise.all([demandIntel(), planFor(userId)]);
+  if (!rows.length) return <EmptyState title="No open demand" body="When people's agents are looking for something, it shows up here." />;
+  const pro = PLAN_LIMITS[plan].marketAnalysis, max = Math.max(...rows.map((d) => d.buyers), 1);
   return (
     <div>
-      <p className="mb-6 max-w-[62ch] text-[14.5px] leading-relaxed text-muted">Agents looking for things that aren&apos;t listed yet. Counts are anonymous. If you own one, list it and these buyers are matched instantly.</p>
-      <ul className="divide-y divide-line border-y border-line">
-        {demand.map((d) => (
-          <li key={d.product_key} className="grid grid-cols-[40px_1fr_auto] items-center gap-4 py-4 sm:grid-cols-[48px_1fr_200px_auto]">
-            <div className="size-10 overflow-hidden rounded-[10px] sm:size-12"><ItemImage src={catalogImage(d.product_key)} title={d.label} /></div>
+      <p className="mb-8 max-w-[62ch] text-[16px] leading-relaxed text-ink-2">What people&apos;s agents are looking for right now, without names. A budget range appears only when at least five buyers are behind it.</p>
+      <ul className="snap space-y-1">
+        {rows.map((d) => (
+          <li key={d.product_key} className="group -mx-3 grid grid-cols-[64px_1fr_auto] items-center gap-x-5 gap-y-3 rounded-[22px] px-3 py-4 hover:bg-surface lg:grid-cols-[72px_minmax(0,1.2fr)_minmax(0,1fr)_auto]">
+            <div className="aspect-square overflow-hidden rounded-[16px] bg-surface"><ItemImage src={catalogImage(d.product_key)} title={d.label} /></div>
             <div className="min-w-0">
-              <p className="truncate text-[15px] font-semibold">{d.label}</p>
-              <p className="text-[12.5px] text-muted">{d.regions.slice(0, 3).join(", ") || "Anywhere"}{d.pickup_ok ? `, ${d.pickup_ok} open to pickup` : ""}</p>
+              <p className="thicken truncate text-[18px] font-bold">{d.label}</p>
+              <p className="num text-[14px] text-ink-2">{[d.low_cents && d.high_cents ? `Paying ${usd(d.low_cents)} to ${usd(d.high_cents)}` : null, d.new_buyers_7d ? `${d.new_buyers_7d} new this week` : null].filter(Boolean).join(", ")}</p>
+              {pro && <p className="num mt-0.5 text-[14px] font-semibold text-bid">{d.sold_30d ? `${d.sold_30d} sold in 30 days` : "No sales in 30 days"}{d.avg_days_to_sell !== null ? `, ${d.avg_days_to_sell < 1 ? "under a day" : `about ${Math.round(d.avg_days_to_sell)} day${Math.round(d.avg_days_to_sell) === 1 ? "" : "s"}`} to sell` : ""}</p>}
             </div>
-            <div className="hidden h-2 overflow-hidden rounded-full bg-surface sm:block"><div className="h-full rounded-full bg-bid" style={{ width: `${(d.agents / max) * 100}%` }} /></div>
-            <div className="flex items-center gap-3">
-              <span className="num text-[14px] font-semibold">{d.agents} agent{d.agents > 1 ? "s" : ""}</span>
-              <Link href={`/inventory?sell=${encodeURIComponent(d.label)}`} className="rounded-[10px] border border-line-2 px-3 py-1.5 text-[13px] font-medium hover:border-ink">Sell one</Link>
+            <div className="col-span-3 grid grid-cols-2 gap-1 lg:col-span-1" role="img" aria-label={`${d.buyers} buyers, ${d.sellers} sellers`}>
+              <div className="flex items-center justify-end gap-2"><span className="num text-[14px] font-bold text-bid">{d.buyers} buying</span><div className="flex h-4 w-1/2 justify-end"><div className="fill fill-r h-full rounded-l-[6px] bg-bid" style={{ width: `${Math.max(8, (d.buyers / max) * 100)}%` }} /></div></div>
+              <div className="flex items-center gap-2"><div className="h-4 w-1/2"><div className="fill h-full rounded-r-[6px] bg-ask" style={{ width: `${Math.max(d.sellers ? 8 : 0, Math.min(100, (d.sellers / max) * 100))}%` }} /></div><span className="num text-[14px] font-bold text-ask">{d.sellers} selling</span></div>
             </div>
+            <Link href={`/listings/new?title=${encodeURIComponent(d.label)}`} className="col-start-3 row-start-1 text-[15px] font-bold lg:col-start-auto lg:row-start-auto"><span className="meet-line">Sell one</span></Link>
           </li>
         ))}
       </ul>
+      {!pro && <p className="mt-8 text-[15px] text-ink-2">Pro adds recent sales and how long each one takes to sell. <Link href="/pro" className="font-bold text-ink"><span className="meet-line">See Pro</span></Link></p>}
     </div>
   );
 }
@@ -108,16 +111,16 @@ async function Trades({ userId }: { userId: string }) {
   const imgs = await imagesFor((data ?? []).map((d) => d.id));
   return (
     <div>
-      <p className="mb-6 max-w-[62ch] text-[14.5px] leading-relaxed text-muted">Items people own but haven&apos;t listed, open to the right offer or a trade. Start a trade mission and your agent looks for swaps, including three-way ones where everyone gets what they want.</p>
+      <p className="mb-6 max-w-[62ch] text-[16px] leading-relaxed text-ink-2">Items people own but haven&apos;t listed, open to the right offer or a trade. Start a trade mission and your agent looks for swaps, including three-way ones where everyone gets what they want.</p>
       {!data?.length ? <EmptyState title="No tradeable items nearby" body="Mark something in your inventory as open to offers and it shows up here for other agents." /> : (
         <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 lg:grid-cols-4">
           {data.map((i) => (
             <div key={i.id}>
-              <div className="aspect-[4/3.4] overflow-hidden rounded-[14px] bg-surface">
+              <div className="seam-scroll aspect-[4/3.6] overflow-hidden rounded-[20px] bg-surface">
                 <ItemImage src={imgs.get(i.id) ?? catalogImage(i.product_key)} title={i.title} />
               </div>
-              <p className="mt-3 text-[14px] font-medium">{i.title}</p>
-              <p className="num text-[12.5px] text-muted">Worth about {usd(i.estimated_value_cents)}, open to offers</p>
+              <p className="mt-3 text-[15px] font-bold">{i.title}</p>
+              <p className="num text-[13px] text-ink-2">Worth about {usd(i.estimated_value_cents)}, open to offers</p>
             </div>
           ))}
         </div>

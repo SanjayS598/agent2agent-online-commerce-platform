@@ -3,4 +3,4 @@ export const MISSION_STATUS: Record<string, { label: string; tone: "bid" | "good
   NEGOTIATING: { label: "Negotiating", tone: "bid", live: true }, AWAITING_APPROVAL: { label: "Needs you", tone: "warn" }, EXECUTING: { label: "Completing", tone: "bid", live: true },
   COMPLETED: { label: "Done", tone: "good" }, PAUSED: { label: "Paused", tone: "warn" }, EXPIRED: { label: "Expired", tone: "neutral" }, CANCELED: { label: "Canceled", tone: "neutral" }, FAILED: { label: "Didn't work out", tone: "bad" },
 };
-export const MISSION_KIND: Record<string, string> = { buy: "Buying", sell: "Selling", trade: "Trading", upgrade: "Upgrading", liquidate: "Clearing out" };
+export const MISSION_KIND: Record<string, string> = { buy: "Buying", sell: "Selling", trade: "Trading", upgrade: "Upgrading", liquidate: "Selling several" };

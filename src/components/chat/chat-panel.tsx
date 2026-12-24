@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowUp, ImagePlus, Loader2, Mic, MicOff, X } from "lucide-react";
+import { ArrowUp, ImagePlus, Mic, MicOff, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, usd } from "@/lib/client/api";
 import { supabaseBrowser } from "@/lib/supabase/browser";
@@ -16,13 +16,14 @@ type Card =
   | { type: "estimate"; title: string; cents: number | null; lowCents: number | null; highCents: number | null; confidence: string; sampleSize: number }
   | { type: "upgrade"; sellTitle: string; sellCents: number | null; buyTitle: string; buyCents: number | null; maxNetCents: number; missionId: string }
   | { type: "suggestions"; items: string[] }
+  | { type: "link"; title: string; note: string; href: string }
   | { type: "status"; rows: { label: string; value: string; href?: string }[] };
 type Msg = { id: string; role: "user" | "agent"; content: string; attachments: { storagePath: string; mediaType: string }[]; cards: Card[]; created_at: string; pending?: boolean };
 type Attachment = { storagePath: string; mediaType: string; preview: string };
 
-const STARTERS = ["Sell my MacBook Air. Don't go below $700.", "Find me a PS5 under $400 all-in", "What is my stuff worth?", "Upgrade my iPhone 15 to a 17, spend at most $250"];
+const STARTERS = ["What can I sell right now?", "Find me a PS5 under $400 all-in", "What is my stuff worth?", "Upgrade my iPhone 15 to a 17, spend at most $250"];
 
-export function ChatPanel({ agentName, agentHandle, compact = false, autoFocus = false }: { agentName: string; agentHandle: string; compact?: boolean; autoFocus?: boolean }) {
+export function ChatPanel({ agentName, agentHandle, compact = false, autoFocus = false, initial }: { agentName: string; agentHandle: string; compact?: boolean; autoFocus?: boolean; initial?: string }) {
   const router = useRouter();
   const [messages, setMessages] = useState<Msg[] | null>(null);
   const [text, setText] = useState("");
@@ -54,6 +55,10 @@ export function ChatPanel({ agentName, agentHandle, compact = false, autoFocus =
       setText(body);
     } finally { setSending(false); }
   }, [text, atts, sending, uploading, router]);
+
+  // Said from somewhere else, such as the box on Home: send it once the history is in.
+  const said = useRef(false);
+  useEffect(() => { if (initial && messages && !said.current) { said.current = true; void send(initial); } }, [initial, messages, send]);
 
   async function attach(files: FileList | null) {
     if (!files) return;
@@ -91,12 +96,12 @@ export function ChatPanel({ agentName, agentHandle, compact = false, autoFocus =
         {!messages && <div className="space-y-3">{[60, 80, 45].map((w) => <div key={w} className="skeleton h-10 rounded-[14px]" style={{ width: `${w}%` }} />)}</div>}
         {empty && (
           <div className="flex h-full flex-col justify-end gap-4 pb-2">
-            <div className="flex items-center gap-3"><AgentMark handle={agentHandle} size={36} /><p className="text-[15px] leading-snug text-ink-2">I&apos;m {agentName}. Tell me what to buy or sell, or send a photo of something you own.</p></div>
+            <div className="flex items-center gap-3"><AgentMark handle={agentHandle} size={36} /><p className="text-[15px] leading-snug text-ink-2">I&apos;m {agentName}. Tell me what to find, or ask what your things are worth. You write your own listings; I do the selling.</p></div>
           </div>
         )}
         <AnimatePresence initial={false}>
           {messages?.map((m) => (
-            <motion.div key={m.id} layout="position" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ type: "spring", bounce: 0.1, duration: 0.45 }}
+            <motion.div key={m.id} layout="position" initial={{ opacity: 0, x: m.role === "user" ? 60 : -60, scaleX: 0.8 }} animate={{ opacity: 1, x: 0, scaleX: 1 }} transition={{ type: "spring", bounce: 0.3, duration: 0.5 }}
               className={cn("flex gap-2.5", m.role === "user" && "justify-end")}>
               {m.role === "agent" && <AgentMark handle={agentHandle} size={26} className="mt-0.5" />}
               <div className={cn("min-w-0 max-w-[86%] space-y-2", m.role === "user" && "items-end")}>
@@ -109,7 +114,7 @@ export function ChatPanel({ agentName, agentHandle, compact = false, autoFocus =
                   </div>
                 )}
                 {m.content && (
-                  <div className={cn("whitespace-pre-wrap rounded-[16px] px-3.5 py-2.5 text-[14px] leading-relaxed", m.role === "user" ? "rounded-br-[5px] bg-ink text-white" : "rounded-bl-[5px] bg-surface text-ink", m.pending && "opacity-70")}>
+                  <div className={cn("whitespace-pre-wrap rounded-[18px] px-4 py-2.5 text-[14.5px] font-medium leading-relaxed", m.role === "user" ? "rounded-br-[5px] bg-ink text-white" : "rounded-bl-[5px] bg-surface text-ink", m.pending && "opacity-70")}>
                     <Rich text={m.content} />
                   </div>
                 )}
@@ -122,15 +127,15 @@ export function ChatPanel({ agentName, agentHandle, compact = false, autoFocus =
           <div className="flex items-center gap-2.5">
             <AgentMark handle={agentHandle} size={26} />
             <div className="flex gap-1 rounded-[16px] rounded-bl-[5px] bg-surface px-4 py-3.5">
-              {[0, 1, 2].map((i) => <motion.span key={i} className="size-1.5 rounded-full bg-muted" animate={{ opacity: [0.3, 1, 0.3], y: [0, -2, 0] }} transition={{ duration: 1, repeat: Infinity, delay: i * 0.15 }} />)}
+              <span className="live-dot scale-150" />
             </div>
           </div>
         )}
       </div>
 
-      {empty && <div className="flex flex-wrap gap-1.5 pb-3">{STARTERS.map((s) => <button key={s} onClick={() => send(s)} className="rounded-full border border-line px-3 py-1.5 text-[13px] text-ink-2 transition-colors hover:border-ink hover:text-ink">{s}</button>)}</div>}
+      {empty && <div className="flex flex-wrap gap-1.5 pb-3">{STARTERS.map((s) => <button key={s} onClick={() => send(s)} className="rounded-full border-2 border-line px-3.5 py-1.5 text-[13.5px] font-semibold text-ink-2 transition-colors hover:border-ink hover:text-ink">{s}</button>)}</div>}
 
-      <div className="rounded-[16px] border border-line-2 bg-paper p-2 transition-colors focus-within:border-ink">
+      <div className="rounded-[18px] border-2 border-line-2 bg-paper p-2 transition-[border,box-shadow] focus-within:border-ink focus-within:shadow-[-5px_0_0_-1px_var(--color-bid),5px_0_0_-1px_var(--color-ask)]">
         {(atts.length > 0 || uploading > 0) && (
           <div className="flex flex-wrap gap-2 px-1 pb-2 pt-1">
             {atts.map((a) => (
@@ -140,7 +145,7 @@ export function ChatPanel({ agentName, agentHandle, compact = false, autoFocus =
                 <button onClick={() => setAtts((x) => x.filter((y) => y !== a))} className="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full bg-ink text-white" aria-label="Remove attachment"><X className="size-3" /></button>
               </div>
             ))}
-            {uploading > 0 && <div className="grid size-14 place-items-center rounded-[10px] bg-surface"><Loader2 className="size-4 animate-spin text-muted" /></div>}
+            {uploading > 0 && <div className="grid size-14 place-items-center rounded-[10px] bg-surface"><span className="live-dot" /></div>}
           </div>
         )}
         <div className="flex items-end gap-1">
@@ -167,7 +172,7 @@ function Rich({ text }: { text: string }) {
 const CONF: Record<string, "good" | "bid" | "warn" | "neutral"> = { high: "good", medium: "bid", low: "warn", none: "neutral" };
 
 function ChatCard({ card, onSuggest }: { card: Card; onSuggest: (s: string) => void }) {
-  const shell = "block rounded-[14px] border border-line bg-paper p-3.5 transition-colors hover:border-line-2";
+  const shell = "block lock rounded-[16px] border-2 border-line bg-paper p-4 transition-colors hover:border-ink";
   switch (card.type) {
     case "listing": return (
       <Link href={`/marketplace/${card.listingId}`} className={cn(shell, "flex gap-3")}>
@@ -195,7 +200,12 @@ function ChatCard({ card, onSuggest }: { card: Card; onSuggest: (s: string) => v
         </div>
         <p className="num mt-2 border-t border-line pt-2 text-[12.5px] text-muted">Net cost capped at {usd(card.maxNetCents)}</p>
       </Link>);
-    case "suggestions": return <div className="flex flex-wrap gap-1.5">{card.items.map((s) => <button key={s} onClick={() => onSuggest(s)} className="rounded-full border border-line px-3 py-1.5 text-[13px] text-ink-2 hover:border-ink hover:text-ink">{s}</button>)}</div>;
+    case "link": return (
+      <Link href={card.href} className={cn(shell, "group")}>
+        <p className="text-[15px] font-bold"><span className="meet-line">{card.title}</span></p>
+        <p className="mt-1.5 text-[13px] leading-snug text-ink-2">{card.note}</p>
+      </Link>);
+    case "suggestions": return <div className="flex flex-wrap gap-1.5">{card.items.map((s) => <button key={s} onClick={() => onSuggest(s)} className="rounded-full border-2 border-line px-3.5 py-1.5 text-[13.5px] font-semibold text-ink-2 hover:border-ink hover:text-ink">{s}</button>)}</div>;
     case "status": return (
       <div className={cn(shell, "divide-y divide-line p-0")}>
         {card.rows.map((r) => {

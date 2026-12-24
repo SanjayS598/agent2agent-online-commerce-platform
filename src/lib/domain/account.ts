@@ -26,7 +26,9 @@ export function isEscalation(before: Record<string, unknown>, patch: PermissionP
   if (patch.min_seller_reputation !== undefined && patch.min_seller_reputation < Number(before.min_seller_reputation)) return true;
   if (patch.auto_purchase_enabled && !before.auto_purchase_enabled) return true;
   if (patch.auto_sale_enabled && !before.auto_sale_enabled) return true;
-  if (patch.auto_purchase_categories?.some((c) => !(before.auto_purchase_categories as string[]).includes(c))) return true;
+  // An empty list means every category, so clearing it widens authority and filling an empty one narrows it.
+  const was = before.auto_purchase_categories as string[], next = patch.auto_purchase_categories;
+  if (next && was.length && (!next.length || next.some((c) => !was.includes(c)))) return true;
   if (patch.restricted_categories && (before.restricted_categories as string[]).some((c) => !patch.restricted_categories!.includes(c))) return true;
   return false;
 }

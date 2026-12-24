@@ -2,14 +2,21 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Camera, Trash2 } from "lucide-react";
+import { BadgeCheck, Camera, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/client/api";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { Button, Field, Input, Select, UserAvatar } from "@/components/ui";
 import { US_STATES } from "@/lib/geo";
 
-type P = { id: string; display_name: string; handle: string | null; bio: string | null; city: string | null; region: string | null; postal_code: string | null; avatar_url: string | null };
+type P = { id: string; display_name: string; handle: string | null; bio: string | null; city: string | null; region: string | null; postal_code: string | null; avatar_url: string | null; verification_status: string };
+
+const V: Record<string, [string, string]> = {
+  unverified: ["Not verified yet", "A person on our team checks your account. Verified sellers get a badge buyers' agents can see."],
+  pending: ["Verification requested", "Someone on our team is looking at it."],
+  verified: ["Verified", "Your profile and listings carry the badge."],
+  rejected: ["We couldn't verify you", "You can ask again once you've completed a few deals."],
+};
 
 /** Square-crops and shrinks a photo to 512px JPEG. Re-encoding also drops EXIF data such as GPS location. */
 async function toAvatar(file: File): Promise<Blob> {
@@ -28,6 +35,8 @@ export function ProfileSettings({ profile }: { profile: P }) {
   const [uploading, setUploading] = useState(false);
   const [f, setF] = useState({ name: profile.display_name, handle: profile.handle ?? "", bio: profile.bio ?? "", city: profile.city ?? "", region: profile.region ?? "CA", zip: profile.postal_code ?? "" });
   const [busy, setBusy] = useState(false);
+
+  const [asking, setAsking] = useState(false);
 
   async function upload(picked: File) {
     if (!/^image\//.test(picked.type)) return toast.error("Choose a photo.");
@@ -71,7 +80,13 @@ export function ProfileSettings({ profile }: { profile: P }) {
           </div>
         </div>
         <input ref={file} type="file" accept="image/jpeg,image/png,image/webp,image/heic" className="hidden" onChange={(e) => { const x = e.target.files?.[0]; if (x) void upload(x); }} />
-        <Link href={`/profile/${profile.handle ?? profile.id}`} className="ml-auto text-[14px] font-medium underline-offset-4 hover:underline">View your public profile</Link>
+        <Link href={`/profile/${profile.handle ?? profile.id}`} className="ml-auto text-[15px] font-bold"><span className="meet-line">View your public profile</span></Link>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-4 rounded-[22px] bg-surface p-5">
+        <BadgeCheck className={profile.verification_status === "verified" ? "size-8 fill-bid text-white" : "size-8 text-faint"} strokeWidth={2.2} />
+        <div className="min-w-0 flex-1 basis-[220px]"><p className="text-[17px] font-bold">{V[profile.verification_status]?.[0] ?? V.unverified[0]}</p><p className="text-[14px] text-ink-2">{V[profile.verification_status]?.[1] ?? V.unverified[1]}</p></div>
+        {["unverified", "rejected"].includes(profile.verification_status) && <Button size="sm" loading={asking} onClick={async () => { setAsking(true); try { await api("/api/verification", { body: {} }); toast.success("Request sent"); router.refresh(); } catch { /* the toast says why */ } finally { setAsking(false); } }}>Request verification</Button>}
       </div>
 
       <form onSubmit={save} className="space-y-5">
@@ -84,7 +99,7 @@ export function ProfileSettings({ profile }: { profile: P }) {
         </div>
         <Field label="About you" hint={`${f.bio.length}/300. Shown on your profile.`}>
           <textarea value={f.bio} onChange={(e) => setF({ ...f, bio: e.target.value.slice(0, 300) })} rows={3} placeholder="Collector of film cameras. Quick to reply, happy to meet near downtown."
-            className="w-full resize-none rounded-[10px] border border-line-2 bg-paper px-3 py-2.5 text-[14.5px] placeholder:text-faint focus:border-ink focus:outline-none" />
+            className="w-full resize-none rounded-[10px] border-2 border-line-2 bg-paper px-3 py-2.5 text-[15px] font-medium placeholder:text-faint focus:border-ink focus:outline-none" />
         </Field>
         <div className="grid grid-cols-[1fr_90px_110px] gap-3">
           <Field label="City"><Input value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })} autoComplete="address-level2" /></Field>

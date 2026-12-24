@@ -5,25 +5,28 @@ import { Check, Copy, KeyRound, MapPin, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError, usd } from "@/lib/client/api";
 import { Button, Chip, Dialog, Field, Input, MoneyInput, Segmented, Select, Switch } from "@/components/ui";
+import { PushToggle } from "./push-toggle";
 import { useStepUp } from "./step-up";
 import { US_STATES } from "@/lib/geo";
 import { cn } from "@/lib/cn";
 
 /* ---------------- Notifications & delivery ---------------- */
-type Notif = { email_digest: "off" | "daily" | "weekly"; push: boolean; quiet_hours: { enabled: boolean; start: string; end: string }; immediate: ("action" | "important" | "info")[] };
+type Notif = { email_digest: "off" | "daily" | "weekly"; push: boolean; quiet_hours: { enabled: boolean; start: string; end: string }; immediate: ("action" | "important" | "info")[]; timezone?: string };
 type Fulfil = { preferred_carriers: string[]; delivery_speed: "economy" | "standard" | "express"; local_preference: "local" | "shipped" | "either"; pickup_radius_miles: number; max_shipping_cents: number };
-export function NotificationSettings({ notif, fulfil }: { notif: Notif; fulfil: Fulfil }) {
+export function NotificationSettings({ notif, fulfil, autoAdd, emailOn }: { notif: Notif; fulfil: Fulfil; autoAdd: boolean; emailOn: boolean }) {
   const router = useRouter();
   const [n, setN] = useState<Notif>({ ...notif, immediate: notif.immediate ?? ["action", "important"] });
   const [f, setF] = useState<Fulfil>(fulfil);
+  const [add, setAdd] = useState(autoAdd);
   const [busy, setBusy] = useState(false);
-  async function save() { setBusy(true); try { await api("/api/profile", { method: "PATCH", body: { notifications: n, fulfillment: f } }); toast.success("Saved"); router.refresh(); } finally { setBusy(false); } }
+  async function save() { setBusy(true); try { await api("/api/profile", { method: "PATCH", body: { notifications: { ...n, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }, fulfillment: f, autoAddPurchases: add } }); toast.success("Preferences saved"); router.refresh(); } catch { /* the toast says why */ } finally { setBusy(false); } }
   return (
     <div className="space-y-10">
       <div>
-        <h3 className="mb-3 text-[15px] font-semibold">Notifications</h3>
+        <h3 className="wide mb-3 text-[22px] font-bold">Notifications</h3>
         <div className="divide-y divide-line border-y border-line">
-          <Switch checked={n.push} onCheckedChange={(v) => setN({ ...n, push: v })} label="In-app alerts" description="Pop up when something needs you." />
+          <Switch checked={n.push} onCheckedChange={(v) => setN({ ...n, push: v })} label="Push notifications" description="Send alerts to the devices you've turned on. Everything also appears under the bell." />
+          <PushToggle onEnabled={() => setN((x) => ({ ...x, push: true }))} />
           <Switch checked={n.immediate.includes("important")} onCheckedChange={(v) => setN({ ...n, immediate: v ? [...new Set([...n.immediate, "important" as const])] : n.immediate.filter((x) => x !== "important") })} label="Tell me about progress right away" description="Deals agreed, shipments, payouts. Decisions that need you always notify." />
           <Switch checked={n.quiet_hours.enabled} onCheckedChange={(v) => setN({ ...n, quiet_hours: { ...n.quiet_hours, enabled: v } })} label="Quiet hours" description="Hold everything except urgent decisions overnight." />
         </div>
@@ -33,10 +36,10 @@ export function NotificationSettings({ notif, fulfil }: { notif: Notif; fulfil: 
             <Field label="Until"><Input type="time" value={n.quiet_hours.end} onChange={(e) => setN({ ...n, quiet_hours: { ...n.quiet_hours, end: e.target.value } })} /></Field>
           </div>
         )}
-        <Field label="Email summary" className="mt-4 max-w-xs"><Segmented value={n.email_digest} onChange={(v) => setN({ ...n, email_digest: v })} options={[{ value: "off", label: "Off" }, { value: "daily", label: "Daily" }, { value: "weekly", label: "Weekly" }]} /></Field>
+        <Field label="Email summary" hint={emailOn ? "A digest of what your agent did" : "Email isn't set up on this server yet, so nothing is sent for now"} className="mt-5 max-w-sm"><Segmented value={n.email_digest} onChange={(v) => setN({ ...n, email_digest: v })} options={[{ value: "off", label: "Off" }, { value: "daily", label: "Daily" }, { value: "weekly", label: "Weekly" }]} /></Field>
       </div>
       <div>
-        <h3 className="mb-3 text-[15px] font-semibold">Delivery preferences</h3>
+        <h3 className="wide mb-3 text-[22px] font-bold">Delivery preferences</h3>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Prefer"><Segmented value={f.local_preference} onChange={(v) => setF({ ...f, local_preference: v })} options={[{ value: "either", label: "Either" }, { value: "local", label: "Local pickup" }, { value: "shipped", label: "Shipping" }]} /></Field>
           <Field label="Shipping speed"><Segmented value={f.delivery_speed} onChange={(v) => setF({ ...f, delivery_speed: v })} options={[{ value: "economy", label: "Economy" }, { value: "standard", label: "Standard" }, { value: "express", label: "Express" }]} /></Field>
@@ -45,6 +48,7 @@ export function NotificationSettings({ notif, fulfil }: { notif: Notif; fulfil: 
         </div>
         <div className="mt-4 flex flex-wrap gap-1.5">{["USPS", "UPS", "FedEx", "DHL"].map((c) => { const on = f.preferred_carriers.includes(c); return <button key={c} onClick={() => setF({ ...f, preferred_carriers: on ? f.preferred_carriers.filter((x) => x !== c) : [...f.preferred_carriers, c] })} className={`h-8 rounded-full px-3.5 text-[13px] font-medium transition-colors ${on ? "bg-ink text-white" : "bg-surface text-ink-2 hover:bg-line"}`}>{c}</button>; })}</div>
       </div>
+      <Switch checked={add} onCheckedChange={setAdd} label="Add what I buy to my inventory" description="Keeps the value of what you own up to date, ready for upgrades later." />
       <Button onClick={save} loading={busy}>Save preferences</Button>
     </div>
   );
@@ -65,7 +69,7 @@ export function AddressSettings({ addresses, defaultName }: { addresses: Addr[];
       <p className="max-w-[62ch] text-[14px] text-muted">Your agent never shares these until a deal is paid. Pickup spots should be public places.</p>
       <div className="grid gap-3 sm:grid-cols-2">
         {addresses.map((x) => (
-          <div key={x.id} className="flex gap-3 rounded-[14px] border border-line p-4">
+          <div key={x.id} className="flex gap-3 rounded-[20px] bg-surface p-5">
             <MapPin className="mt-0.5 size-4 shrink-0" />
             <div className="min-w-0 flex-1 text-[14px]">
               <div className="mb-1 flex items-center gap-2"><span className="font-semibold">{KIND[x.kind]}</span>{x.is_default && <Chip className="h-5 text-[11px]">Default</Chip>}</div>
@@ -144,7 +148,7 @@ export function AiSettings({ conns, usage, platformAi, localAllowed }: { conns: 
     <div className="space-y-5">
       <p className="max-w-[64ch] text-[14px] text-muted">Your agent thinks with the option marked In use. Connect any model you like and pay the provider directly. Keys are encrypted and never shown again.</p>
       {conns.map((x) => x.provider === "platform" ? (
-        <div key={x.id} className="flex flex-wrap items-center gap-4 rounded-[14px] border border-line p-4">
+        <div key={x.id} className="flex flex-wrap items-center gap-4 rounded-[20px] bg-surface p-5">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2"><p className="text-[15px] font-semibold">Amidly built-in</p>{(x.is_default || !conns.some((c) => c.is_default)) && <Chip tone="ink" className="h-5 text-[11px]">In use</Chip>}</div>
             <p className="text-[13px] text-muted">{platformAi ? "Included. No key needed." : "AI is off on this server, so your agent follows its built-in rules."}</p>
@@ -152,7 +156,7 @@ export function AiSettings({ conns, usage, platformAi, localAllowed }: { conns: 
           {!x.is_default && conns.some((c) => c.is_default) && <Button size="sm" variant="secondary" onClick={() => patch(x.id, { makeDefault: true })}>Use this</Button>}
         </div>
       ) : (
-        <div key={x.id} className="flex flex-wrap items-center gap-4 rounded-[14px] border border-line p-4">
+        <div key={x.id} className="flex flex-wrap items-center gap-4 rounded-[20px] bg-surface p-5">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2"><p className="text-[15px] font-semibold">{x.label}</p>{x.is_default && <Chip tone="ink" className="h-5 text-[11px]">In use</Chip>}{x.status !== "active" && <Chip tone="warn" className="h-5 text-[11px]">{x.status === "error" ? "Needs attention" : x.status}</Chip>}</div>
             <p className="num truncate text-[13px] text-muted">{x.model ?? "Default model"}{x.provider === "openai_compatible" && x.base_url ? `, ${host(x.base_url)}` : `, ${WIRE_NAME[x.provider] ?? x.provider}`}{x.credential_hint && x.credential_hint !== "none" ? `, key ${x.credential_hint}` : ""}{usage[x.id] ? `, ${usage[x.id].toLocaleString()} tokens this month` : ""}</p>
@@ -195,7 +199,7 @@ export function AiSettings({ conns, usage, platformAi, localAllowed }: { conns: 
 
 /* ---------------- Developer keys ---------------- */
 type Key = { id: string; name: string; key_prefix: string; scopes: string[]; last_used_at: string | null; expires_at: string | null; revoked_at: string | null; created_at: string };
-const SCOPES = [{ v: "read", label: "Read", body: "See listings, missions, negotiations and transactions." }, { v: "listings:write", label: "List items", body: "Create and edit your listings." }, { v: "missions:write", label: "Start missions", body: "Create buying missions in Scout mode." }, { v: "negotiate", label: "Negotiate", body: "Send your agent after listings, steer negotiations." }, { v: "transact", label: "Transact", body: "Confirm handovers and manage returns. Never approves spending." }] as const;
+const SCOPES = [{ v: "read", label: "Read", body: "See listings, missions, negotiations and transactions." }, { v: "listings:write", label: "Add items", body: "Add items to your inventory. You publish them yourself." }, { v: "missions:write", label: "Start missions", body: "Create buying missions in Scout mode." }, { v: "negotiate", label: "Negotiate", body: "Send your agent after listings, steer negotiations." }, { v: "transact", label: "Transact", body: "Confirm handovers and manage returns. Never approves spending." }] as const;
 export function DeveloperSettings({ keys }: { keys: Key[] }) {
   const router = useRouter();
   const stepUp = useStepUp();
@@ -215,10 +219,10 @@ export function DeveloperSettings({ keys }: { keys: Key[] }) {
       <p className="max-w-[64ch] text-[14px] text-muted">Let an agent you run elsewhere use Amidly through the REST API or MCP. Keys can never raise spending limits, approve purchases or change your settings. <a href="/developers" className="font-medium text-ink underline">Read the docs</a></p>
       {secret && (
         <div className="rounded-[16px] bg-ink p-5 text-white">
-          <p className="text-[13px] text-white/60">Copy your key now. You won&apos;t see it again.</p>
+          <p className="text-[14px] font-semibold text-white/85">Copy your key now. You won&apos;t see it again.</p>
           <div className="mt-2 flex items-center gap-2"><code className="num min-w-0 flex-1 truncate rounded-[10px] bg-white/10 px-3 py-2 text-[13px]">{secret}</code>
             <Button size="sm" variant="secondary" onClick={() => { navigator.clipboard.writeText(secret); setCopied(true); }}>{copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}{copied ? "Copied" : "Copy"}</Button></div>
-          <button onClick={() => { setSecret(null); setCopied(false); }} className="mt-3 text-[13px] text-white/60 hover:text-white">I&apos;ve saved it</button>
+          <button onClick={() => { setSecret(null); setCopied(false); }} className="mt-3 text-[14px] font-semibold text-white">I&apos;ve saved it</button>
         </div>
       )}
       {live.length > 0 && (
@@ -257,10 +261,10 @@ export function DataSettings({ agentStopped }: { agentStopped: boolean }) {
   async function del(e: React.FormEvent) { e.preventDefault(); setBusy(true); try { await api("/api/account", { method: "DELETE", body: { password: pw, confirm: confirmText } }); window.location.href = "/"; } finally { setBusy(false); } }
   return (
     <div className="space-y-8">
-      <div><h3 className="text-[15px] font-semibold">Download your data</h3><p className="mt-1 max-w-[62ch] text-[14px] text-muted">Everything you and your agent created: listings, missions, negotiation transcripts, transactions and memory. Secrets aren&apos;t included.</p>
+      <div><h3 className="wide text-[22px] font-bold">Download your data</h3><p className="mt-1 max-w-[62ch] text-[14px] text-muted">Everything you and your agent created: listings, missions, negotiation transcripts, transactions and memory. Secrets aren&apos;t included.</p>
         <a href="/api/account/export" download className="mt-3 inline-flex h-10 items-center rounded-[10px] border border-line-2 px-4 text-[14px] font-medium hover:border-ink">Download JSON</a></div>
-      <div><h3 className="text-[15px] font-semibold">Emergency stop</h3><p className="mt-1 max-w-[62ch] text-[14px] text-muted">{agentStopped ? "Your agent is stopped. Resume it from the top bar." : "Stops your agent, pauses every mission and negotiation, and cancels pending purchases. Paid deliveries keep moving."}</p></div>
-      <div className="rounded-[16px] border border-bad/30 p-5"><h3 className="text-[15px] font-semibold text-bad">Delete account</h3><p className="mt-1 max-w-[62ch] text-[14px] text-muted">Removes your profile, agent, listings and memory. Records of completed transactions are kept, anonymized, as the law requires. You can&apos;t delete while a transaction is in progress.</p>
+      <div><h3 className="wide text-[22px] font-bold">Emergency stop</h3><p className="mt-1 max-w-[62ch] text-[14px] text-muted">{agentStopped ? "Your agent is stopped. Resume it from the top bar." : "Stops your agent, pauses every mission and negotiation, and cancels pending purchases. Paid deliveries keep moving."}</p></div>
+      <div className="rounded-[16px] border border-bad/30 p-5"><h3 className="wide text-[22px] font-bold text-bad">Delete account</h3><p className="mt-1 max-w-[62ch] text-[14px] text-muted">Removes your profile, agent, listings and memory. Records of completed transactions are kept, anonymized, as the law requires. You can&apos;t delete while a transaction is in progress.</p>
         <Button variant="danger" className="mt-3" onClick={() => setOpen(true)}>Delete my account</Button></div>
       <Dialog open={open} onOpenChange={setOpen} title="Delete your account?" description="This can't be undone.">
         <form onSubmit={del} className="space-y-4">

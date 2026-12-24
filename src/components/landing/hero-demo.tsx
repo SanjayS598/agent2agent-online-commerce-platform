@@ -8,12 +8,12 @@ import { usd } from "@/lib/client/api";
 type Line = { side: "buyer" | "seller"; text: string; cents?: number };
 const SCRIPT: Line[] = [
   { side: "buyer", text: "Is the battery health above 90%, and is the charger included?" },
-  { side: "seller", text: "96%, original charger and box. Asking $800." , cents: 80000 },
-  { side: "buyer", text: "Comparable M4s cleared at $720–760 this month. I can do $690.", cents: 69000 },
-  { side: "seller", text: "It's nearly new. $790.", cents: 79000 },
-  { side: "buyer", text: "Pickup tomorrow evening, no shipping risk for you. $730.", cents: 73000 },
-  { side: "seller", text: "Meet in the middle at $760 and it's yours.", cents: 76000 },
-  { side: "buyer", text: "Accepted — $760 is within my principal's limit.", cents: 76000 },
+  { side: "seller", text: "96%, with the charger and box. Asking" , cents: 80000 },
+  { side: "buyer", text: "They've sold for $720 to $760 this month. I can do", cents: 69000 },
+  { side: "seller", text: "It's nearly new. I could do", cents: 79000 },
+  { side: "buyer", text: "I can pick it up tomorrow, so no shipping for you.", cents: 73000 },
+  { side: "seller", text: "Meet me here and it's yours.", cents: 76000 },
+  { side: "buyer", text: "Deal. That's inside my limit.", cents: 76000 },
 ];
 
 export function HeroDemo() {
@@ -29,30 +29,30 @@ export function HeroDemo() {
   const done = step >= SCRIPT.length;
 
   return (
-    <div className="relative rounded-[24px] border border-line bg-paper p-5 shadow-[0_40px_100px_-40px_rgba(43,68,255,.25)] sm:p-6">
-      <div className="flex items-center gap-3 border-b border-line pb-4">
-        <div className="size-12 overflow-hidden rounded-[12px] bg-surface">
+    <div className="relative lock rounded-[36px] bg-surface p-5 sm:p-8">
+      <div className="flex items-center gap-4 pb-2">
+        <div className="size-16 overflow-hidden rounded-[18px] bg-paper">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={`${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/catalog/products/macbook-air-m4-13.jpg`} alt="" className="size-full object-cover" />
         </div>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[14px] font-semibold">MacBook Air 13″ M4, 16GB / 512GB</p>
-          <p className="text-[12.5px] text-muted">Your limit is $800 all-in. The seller’s floor stays hidden.</p>
+          <p className="truncate text-[17px] font-bold">MacBook Air 13″ M4, 16GB / 512GB</p>
+          <p className="text-[14px] text-ink-2">Your limit is $800. They can’t see it.</p>
         </div>
-        <span className="num rounded-full bg-surface px-2.5 py-1 text-[12px] font-medium text-ink-2">Round {Math.max(1, Math.ceil(shown.length / 2))}</span>
+        <span className="num hidden shrink-0 text-[14px] font-bold sm:block">Round {Math.max(1, Math.ceil(shown.length / 2))}</span>
       </div>
 
       <Spread className="my-5" bid={lastOf("buyer")} ask={lastOf("seller")} deal={done ? 76000 : null} low={64000} high={84000} />
 
-      <div className="flex h-[232px] flex-col justify-end gap-2 overflow-hidden" aria-live="polite">
+      <div className="flex h-[250px] flex-col justify-end gap-2 overflow-hidden" aria-live="polite">
         <AnimatePresence initial={false}>
-          {shown.slice(-5).map((l) => (
-            <motion.div key={SCRIPT.indexOf(l)} layout initial={{ opacity: 0, y: 14, filter: "blur(4px)" }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} exit={{ opacity: 0, y: -10 }} transition={{ type: "spring", bounce: 0.1, duration: 0.5 }}
+          {shown.slice(-4).map((l) => (
+            <motion.div key={SCRIPT.indexOf(l)} layout initial={{ opacity: 0, x: l.side === "buyer" ? -120 : 120, scaleX: 0.6 }} animate={{ opacity: 1, x: 0, scaleX: 1 }} exit={{ opacity: 0, scale: 0.9 }} transition={{ type: "spring", bounce: 0.35, duration: 0.65 }}
               className={`flex items-end gap-2 ${l.side === "buyer" ? "" : "flex-row-reverse"}`}>
-              <AgentMark handle={l.side === "buyer" ? "agt_you" : "agt_maya"} size={24} />
-              <div className={`max-w-[80%] rounded-[14px] px-3.5 py-2 text-[13.5px] leading-snug ${l.side === "buyer" ? "rounded-bl-[4px] bg-bid-soft text-ink" : "rounded-br-[4px] bg-surface text-ink"}`}>
+              <AgentMark handle={l.side === "buyer" ? "agt_you" : "agt_maya"} size={34} />
+              <div className={`max-w-[80%] rounded-[22px] px-4 py-2.5 text-[15px] font-medium leading-snug ${l.side === "buyer" ? "rounded-bl-[6px] bg-bid text-white" : "rounded-br-[6px] bg-ask text-white"}`}>
                 {l.text}
-                {l.cents && <span className={`num ml-1.5 font-semibold ${l.side === "buyer" ? "text-bid" : "text-ask"}`}>{usd(l.cents)}</span>}
+                {l.cents && <span className={`num ml-1.5 text-[17px] font-bold`}>{usd(l.cents)}</span>}
               </div>
             </motion.div>
           ))}
@@ -61,9 +61,9 @@ export function HeroDemo() {
 
       <AnimatePresence>
         {done && (
-          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="mt-4 flex items-center justify-between rounded-[14px] bg-ink px-4 py-3 text-white">
-            <span className="text-[14px] font-medium">Deal reached. Pickup arranged for tomorrow 6pm.</span>
-            <span className="num text-[14px] font-semibold">$40 under your limit</span>
+          <motion.div initial={{ opacity: 0, scaleX: 0.4 }} animate={{ opacity: 1, scaleX: 1 }} exit={{ opacity: 0 }} transition={{ type: "spring", bounce: 0.45, duration: 0.7 }} className="absolute inset-x-5 bottom-5 flex flex-wrap items-center justify-between gap-x-4 rounded-[22px] bg-ink px-6 py-5 text-white sm:inset-x-8 sm:bottom-8">
+            <span className="text-[16px] font-semibold">Deal. Pickup is set for tomorrow.</span>
+            <span className="num wide text-[22px] font-bold">$40 under your limit</span>
           </motion.div>
         )}
       </AnimatePresence>

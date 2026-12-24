@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 
-const PUBLIC = [/^\/$/, /^\/login/, /^\/signup/, /^\/auth\//, /^\/developers/, /^\/track\//, /^\/legal/, /^\/forgot/, /^\/suspended/];
+const PUBLIC = [/^\/$/, /^\/login/, /^\/signup/, /^\/auth\//, /^\/developers/, /^\/track\//, /^\/legal/, /^\/forgot/, /^\/suspended/, /^\/fees/, /^\/sw\.js$/];
 
 function csp(nonce: string) {
   const supa = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";

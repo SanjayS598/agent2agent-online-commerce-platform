@@ -100,3 +100,28 @@ export function SignOutUser({ id }: { id: string }) {
   const { busy, act } = useAdmin();
   return <Button size="sm" variant="secondary" loading={busy === "sign_out_user"} onClick={() => { if (confirm("End all of this person's sessions? They'll need to sign in again.")) act({ action: "sign_out_user", userId: id }, "Signed out everywhere"); }}>Sign out everywhere</Button>;
 }
+
+export function ReportActions({ id }: { id: string }) {
+  const { busy, act } = useAdmin();
+  const [open, setOpen] = useState<null | "actioned" | "dismissed">(null);
+  const [text, setText] = useState("");
+  return (
+    <div className="flex gap-2">
+      <Button size="sm" onClick={() => setOpen("actioned")}>Act on it</Button><Button size="sm" variant="secondary" onClick={() => setOpen("dismissed")}>Dismiss</Button>
+      <Dialog open={!!open} onOpenChange={(o) => !o && setOpen(null)} title={open === "actioned" ? "Act on this report" : "Dismiss this report"} description={open === "actioned" ? "Closes the report as valid. The person who sent it is told you took action." : "The listing stays up. The person who sent it is told you found no problem."}>
+        <form className="space-y-4" onSubmit={async (e) => { e.preventDefault(); if (await act({ action: "resolve_report", reportId: id, outcome: open, resolution: text }, "Report closed")) { setOpen(null); setText(""); } }}>
+          <Field label="Staff note"><Textarea value={text} onChange={(e) => setText(e.target.value)} minLength={3} maxLength={500} required /></Field>
+          <Button type="submit" className="w-full" loading={busy === "resolve_report"}>{open === "actioned" ? "Act on it" : "Dismiss"}</Button>
+        </form>
+      </Dialog>
+    </div>
+  );
+}
+export function RiskActions({ id }: { id: string }) {
+  const { busy, act } = useAdmin();
+  return <div className="flex gap-2"><Button size="sm" variant="secondary" loading={busy === "clear"} onClick={() => act({ action: "resolve_risk", id, outcome: "cleared" }, "Cleared", "clear")}>Looks fine</Button><Button size="sm" variant="ghost" className="text-bad" loading={busy === "confirm"} onClick={() => act({ action: "resolve_risk", id, outcome: "confirmed" }, "Marked as fraud risk", "confirm")}>It&apos;s a problem</Button></div>;
+}
+export function VerificationActions({ id }: { id: string }) {
+  const { busy, act } = useAdmin();
+  return <div className="flex gap-2"><Button size="sm" loading={busy === "yes"} onClick={() => act({ action: "decide_verification", userId: id, ok: true }, "Verified", "yes")}>Verify</Button><Button size="sm" variant="secondary" loading={busy === "no"} onClick={() => act({ action: "decide_verification", userId: id, ok: false }, "Declined", "no")}>Decline</Button></div>;
+}

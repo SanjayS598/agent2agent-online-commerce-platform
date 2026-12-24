@@ -13,8 +13,17 @@ import { Gallery } from "@/components/app/gallery";
 import { SendAgent } from "@/components/app/send-agent";
 import { OwnerListingControls } from "@/components/app/owner-listing";
 import { AgentMark, Chip, UserAvatar } from "@/components/ui";
+import { Swell } from "@/components/swell";
+import { Odometer } from "@/components/motion";
 import { NegotiationRow } from "@/components/app/negotiation-row";
 import { negotiationRows } from "@/lib/server/negotiations";
+import { feeBpsFor } from "@/lib/domain/plans";
+import { sellerNet } from "@/lib/domain/fees";
+import { typicalSellerShipping } from "@/lib/domain/selling";
+import { repriceFor } from "@/lib/domain/recommend";
+import { reputationFor } from "@/lib/domain/trust";
+import type { Listing, ListingPrivate } from "@/lib/domain/types";
+import { ReportListing, SaveToWishlist } from "@/components/app/listing-extras";
 import { recordSignal } from "@/lib/recs/engine";
 
 const COND: Record<string, string> = { new: "New", like_new: "Like new", good: "Good", fair: "Fair", poor: "Poor" };
@@ -36,10 +45,16 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
     db().from("inventory_media").select("storage_path, url, position").eq("item_id", l.item_id).eq("kind", "image").order("position"),
     estimateValue(l.product_key, l.condition),
     db().from("profiles").select("lat, lng, postal_code").eq("id", user.id).single(),
-    mine ? db().from("listing_private").select("min_price_cents, auto_sell").eq("listing_id", l.id).single() : Promise.resolve({ data: null }),
-    db().from("profiles").select("id, display_name, handle, avatar_path, city, region").eq("id", l.seller_user_id).single(),
+    mine ? db().from("listing_private").select("*").eq("listing_id", l.id).single() : Promise.resolve({ data: null }),
+    db().from("profiles").select("id, display_name, handle, avatar_path, city, region, verification_status").eq("id", l.seller_user_id).single(),
   ]);
   if (!mine) { void db().from("listings").update({ view_count: (l.view_count ?? 0) + 1 }).eq("id", l.id).then(() => {}); void recordSignal(user.id, "view", { listingId: l.id, productKey: l.product_key, category: l.category, brand: l.brand, priceCents: l.price_cents }); }
+  const lp = priv.data as ListingPrivate | null;
+  const [rep, { data: wish }, feeBps, sellerShip, advice] = await Promise.all([
+    reputationFor(l.seller_user_id),
+    db().from("wishlist_items").select("id").eq("user_id", user.id).eq("listing_id", l.id).eq("status", "watching").limit(1).maybeSingle(),
+    mine ? feeBpsFor(user.id) : 0, mine ? typicalSellerShipping(l) : 0, mine ? repriceFor(l as Listing, lp) : null,
+  ]);
   const images = [...(media ?? []).map(mediaUrl).filter(Boolean) as string[]];
   if (!images.length && catalogImage(l.product_key)) images.push(catalogImage(l.product_key)!);
   const dist = miles(me?.lat ?? null, me?.lng ?? null, l.lat, l.lng);
@@ -61,8 +76,8 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
               {l.status !== "active" && <Chip tone="warn">{l.status === "reserved" ? "In a deal" : l.status}</Chip>}
               {l.is_seeded && <Chip>Demo listing</Chip>}
             </div>
-            <h1 className="display text-[32px] sm:text-[40px]">{l.title}</h1>
-            <p className="num wide mt-4 text-[34px] font-semibold">{usd(l.price_cents)}</p>
+            <h1 className="display text-[36px] sm:text-[48px]"><Swell text={l.title} /></h1>
+            <p className="display mt-5 text-[52px] text-ask"><Odometer value={usd(l.price_cents)} /></p>
             {est.cents != null && (
               <p className="mt-2 flex flex-wrap items-center gap-2 text-[13.5px] text-muted">
                 Market estimate <span className="num font-medium text-ink">{usd(est.cents)}</span>
@@ -72,8 +87,12 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
             )}
           </div>
 
-          {mine ? <OwnerListingControls id={l.id} status={l.status} priceCents={l.price_cents} minCents={priv.data?.min_price_cents ?? l.price_cents} autoSell={!!priv.data?.auto_sell} />
-            : l.status === "active" ? <SendAgent listingId={l.id} title={l.title} priceCents={l.price_cents} estimateCents={est.cents} shippingCents={ship?.cents ?? 0} />
+          {mine ? <OwnerListingControls key={`${l.price_cents}:${l.status}:${lp?.min_net_cents}`} l={{
+              id: l.id, title: l.title, description: l.description ?? "", defects: l.disclosures ?? [], accessories: l.accessories ?? [], category: l.category, productKey: l.product_key, condition: l.condition, specs: l.specs ?? {}, ships: l.ships, shippingPayer: l.shipping_payer,
+              status: l.status, priceCents: l.price_cents, minNetCents: lp?.min_net_cents ?? sellerNet(lp?.min_price_cents ?? l.price_cents, feeBps, sellerShip), feeBps, sellerShippingCents: sellerShip, waiting: !!lp?.publish_after_mission && l.status === "draft", advice,
+              terms: { strategy: l.strategy === "auto_reduce" ? "balanced" : l.strategy, deadline: l.deadline_at?.slice(0, 10) ?? "", autoSell: !!lp?.auto_sell, allowAutoReduce: !!lp?.allow_auto_reduce, everyHours: l.auto_reduce?.every_hours ?? 168, stepPct: l.auto_reduce?.step_pct ?? 5, maxReductionPct: lp?.max_reduction_pct || 15, allowShippingNegotiation: !!lp?.allow_shipping_negotiation, comparableRequiresApproval: !!lp?.comparable_requires_approval },
+            }} />
+            : l.status === "active" ? <div className="flex flex-wrap gap-2"><div className="min-w-[200px] flex-1"><SendAgent listingId={l.id} title={l.title} priceCents={l.price_cents} estimateCents={est.cents} shippingCents={ship?.cents ?? 0} /></div><SaveToWishlist listingId={l.id} saved={wish?.id ?? null} /></div>
             : <p className="rounded-[12px] bg-surface px-4 py-3 text-[14px] text-ink-2">This item is in a deal with another buyer. <Link href={`/missions/new?title=${encodeURIComponent(l.title)}${l.product_key ? `&productKey=${l.product_key}` : ""}`} className="font-medium underline">Have your agent find another</Link></p>}
 
           <div className="grid grid-cols-2 gap-3 text-[13.5px]">
@@ -84,38 +103,43 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
           {seller && (
             <Link href={`/profile/${seller.handle ?? seller.id}`} className="group flex items-center gap-3 rounded-[14px] border border-line p-3.5 transition-colors hover:border-line-2">
               <UserAvatar name={seller.display_name} src={seller.avatar_path ? `/api/media/${seller.avatar_path}` : null} size={40} />
-              <div className="min-w-0 flex-1"><p className="text-[12.5px] text-muted">{mine ? "You're selling this" : "Seller"}</p><p className="truncate text-[14.5px] font-semibold group-hover:underline">{seller.display_name}</p></div>
+              <div className="min-w-0 flex-1"><p className="text-[12.5px] text-muted">{mine ? "You're selling this" : "Seller"}</p><p className="truncate text-[14.5px] font-semibold "><span className="meet-line">{seller.display_name}</span>{seller.verification_status === "verified" && <Chip tone="good" className="ml-2 align-middle">Verified</Chip>}</p></div>
               {(seller.city || seller.region) && <p className="text-[13px] text-muted">{[seller.city, seller.region].filter(Boolean).join(", ")}</p>}
             </Link>
           )}
           <div className="flex items-center gap-3 rounded-[14px] border border-line p-3.5">
             <AgentMark handle={agent.handle} size={36} />
             <div className="flex-1"><p className="text-[14px] font-semibold">{agent.name}</p><p className="text-[12.5px] text-muted">Represents the seller</p></div>
-            <p className="num flex items-center gap-1 text-[13.5px] font-medium"><Star className="size-3.5 fill-ink" />{`${Number(agent.reputation_score).toFixed(1)}`}<span className="font-normal text-muted">{`, ${agent.completed_transactions} deals`}</span></p>
+            <p className="num flex items-center gap-1 text-[13.5px] font-bold"><Star className="size-3.5 fill-ink" />{Number(rep.rating).toFixed(1)}<span className="font-medium text-ink-2">{`, ${rep.completed} deal${rep.completed === 1 ? "" : "s"}`}</span></p>
           </div>
+          {!mine && <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-[13.5px] text-ink-2">{l.accepts_returns ? "Returns accepted within 14 days." : "No returns, unless it isn't as described."} Ships within {l.handling_days ?? 2} day{l.handling_days === 1 ? "" : "s"}.</p>
+            <ReportListing listingId={l.id} />
+          </div>}
         </div>
       </div>
 
       <div className="mt-14 grid gap-12 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <div className="space-y-10">
-          {l.description && <section><h2 className="wide mb-3 text-[19px] font-semibold">About this item</h2><p className="max-w-[68ch] whitespace-pre-wrap text-[15px] leading-relaxed text-ink-2">{l.description}</p></section>}
+          {l.description && <section><h2 className="wide mb-3 text-[25px] font-bold leading-tight">About this item</h2><p className="max-w-[68ch] whitespace-pre-wrap text-[15px] leading-relaxed text-ink-2">{l.description}</p></section>}
+          {l.accessories?.length > 0 && <section><h2 className="wide mb-3 text-[25px] font-bold leading-tight">What&apos;s included</h2><ul className="snap flex flex-wrap gap-2">{l.accessories.map((a: string) => <li key={a} className="rounded-full bg-surface px-4 py-2 text-[14px] font-semibold">{a}</li>)}</ul></section>}
           {l.disclosures?.length > 0 && (
-            <section><h2 className="wide mb-3 text-[19px] font-semibold">Disclosed by the seller</h2>
+            <section><h2 className="wide mb-3 text-[25px] font-bold leading-tight">Disclosed by the seller</h2>
               <ul className="space-y-2">{l.disclosures.map((d: string) => <li key={d} className="rounded-[12px] bg-warn-soft px-3.5 py-2.5 text-[14px] text-ink">{d}</li>)}</ul></section>
           )}
           {l.faq?.length > 0 && (
-            <section><h2 className="wide mb-3 text-[19px] font-semibold">Questions agents asked</h2>
+            <section><h2 className="wide mb-3 text-[25px] font-bold leading-tight">Questions agents asked</h2>
               <dl className="divide-y divide-line border-y border-line">{(l.faq as { q: string; a: string }[]).slice(0, 10).map((f, i) => <div key={i} className="py-3"><dt className="text-[14px] font-medium">{f.q}</dt><dd className="mt-0.5 text-[14px] text-muted">{f.a}</dd></div>)}</dl></section>
           )}
         </div>
         {specs.length > 0 && (
-          <section><h2 className="wide mb-3 text-[19px] font-semibold">Specs</h2>
+          <section><h2 className="wide mb-3 text-[25px] font-bold leading-tight">Specs</h2>
             <dl className="divide-y divide-line border-y border-line">{specs.map(([k, v]) => <div key={k} className="flex justify-between gap-6 py-2.5 text-[14px]"><dt className="capitalize text-muted">{k.replace(/_/g, " ").replace(/\bgb\b/i, "(GB)").replace(/\bin\b/, "(in)")}</dt><dd className="num text-right font-medium">{String(v)}</dd></div>)}</dl></section>
         )}
       </div>
 
       {mine && negs.length > 0 && (
-        <section className="mt-14"><h2 className="wide mb-3 text-[19px] font-semibold">Buyers your agent is talking to</h2><div className="-mx-3 divide-y divide-line">{negs.map((n) => <NegotiationRow key={n.id} n={n} />)}</div></section>
+        <section className="mt-14"><h2 className="wide mb-3 text-[25px] font-bold leading-tight">Buyers your agent is talking to</h2><div className="-mx-3 divide-y divide-line">{negs.map((n) => <NegotiationRow key={n.id} n={n} />)}</div></section>
       )}
     </div>
   );

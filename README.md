@@ -12,7 +12,7 @@ Everything runs in **sandbox mode** by default. Payments and shipping are simula
 | --- | --- |
 | App (Next.js 16 App Router, React 19, Tailwind 4, motion) | `src/app` |
 | Domain logic: missions, matching, negotiation engine, transactions, trading, pricing | `src/lib/domain` |
-| Conversational agent (listing creation, missions, status) | `src/lib/agent/chat.ts` |
+| Conversational agent (missions, limits, status; it never writes listings) | `src/lib/agent/chat.ts` |
 | Provider-agnostic AI gateway (Anthropic, OpenAI, Gemini, OpenAI-compatible; falls back to rules) | `src/lib/ai` |
 | Event worker (outbox queue, retries, scheduled ticks) | `src/lib/worker`, `scripts/worker.ts` |
 | HTTP layer: auth modes, scopes, rate limits, idempotency, validation | `src/lib/server/http.ts` |
@@ -43,7 +43,7 @@ npm run e2e:mvp   # spec §29 end to end against the real database
 
 `e2e:mvp` creates two throwaway users each run, then checks the whole flow:
 
-1. A seller lists a MacBook by chatting with their agent.
+1. A seller writes and publishes a MacBook listing.
 2. A buyer asks their agent to find one.
 3. The two agents match and negotiate.
 4. The buyer approves the deal.
@@ -53,6 +53,14 @@ npm run e2e:mvp   # spec §29 end to end against the real database
 8. Both leave reviews.
 
 Along the way it asserts that neither side's private limit appears in the public data or the transcript.
+
+## Listings, fees and Pro
+
+People write their own listings: photos, title, description, condition and price. The agent never invents details, edits a description or publishes. It takes over after that, answering questions, negotiating, and arranging payment and delivery. "Recommend price" is a suggestion the seller can ignore.
+
+Sellers pay 8% of the sale, or 4% on Pro ($14.99 a month). Buyers pay no platform fee. `/fees` has a public calculator. Change the rates with `PLATFORM_FEE_BPS` and `PRO_FEE_BPS`.
+
+Migration `0008_product_spec.sql` adds the tables and columns for this, plus wishlists, verification, reports and manual takeover. Run `npm run db:migrate` before deploying this version.
 
 ## Recommendations
 
@@ -128,6 +136,10 @@ One action pauses the agent and all its missions and negotiations, and cancels p
 | Real AI | `ANTHROPIC_API_KEY` (every step runs on `claude-haiku-5-5`, the cheapest current model, at low effort; override with `PLATFORM_MODEL_COMPLEX` / `PLATFORM_MODEL_ROUTINE`), or let users connect their own provider in Settings. |
 | Stripe test mode | `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`. Point the webhook at `/api/webhooks/stripe`. |
 | EasyPost test mode | `EASYPOST_API_KEY` and `EASYPOST_WEBHOOK_SECRET`. The webhook is `/api/webhooks/easypost`. |
+| Pro plan billing | `STRIPE_PRO_PRICE_ID`, a $14.99 monthly price. Without it, Pro turns on in the sandbox and charges nothing. |
+| eBay results in missions | `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, and `EBAY_CAMPAIGN_ID` for affiliate links. Search and links only; the agent never buys there. |
+| Email summaries | `RESEND_API_KEY` and `EMAIL_FROM`. |
+| Push notifications | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`. Generate keys with `npx web-push generate-vapid-keys`. |
 | Google and Apple sign-in | Enable the providers in Supabase Auth and add `<app>/auth/callback` as a redirect URL. |
 
 Moving real money needs compliance review, and the `live_payments` flag stays off until then.

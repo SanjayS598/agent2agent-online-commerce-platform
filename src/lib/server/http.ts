@@ -1,3 +1,4 @@
+import { IDEMPOTENCY_KEY } from "@/lib/idempotency";
 import "server-only";
 import { NextResponse, type NextRequest } from "next/server";
 import { z, ZodError } from "zod";
@@ -105,7 +106,7 @@ export function route<S extends z.ZodType | undefined = undefined>(
       if (opts.idempotent && req.method !== "GET") {
         const k = req.headers.get("idempotency-key");
         if (k) {
-          if (!/^[\w-]{8,100}$/.test(k)) throw bad("Invalid Idempotency-Key");
+          if (!IDEMPOTENCY_KEY.test(k)) throw bad("Invalid Idempotency-Key");
           idemKey = `${userId}:${req.nextUrl.pathname}:${k}`;
           const { data: prev } = await db().from("idempotency_keys").select("response").eq("key", idemKey).maybeSingle();
           if (prev?.response) return NextResponse.json(prev.response, { headers: { "idempotent-replay": "true", "x-request-id": requestId } });

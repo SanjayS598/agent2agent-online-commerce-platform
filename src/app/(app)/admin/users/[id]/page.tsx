@@ -41,11 +41,11 @@ export default async function AdminUser({ params }: { params: Promise<{ id: stri
   ];
   return (
     <div className="max-w-[1040px]">
-      <Link href="/admin?tab=users" className="mb-6 inline-block text-[13.5px] font-medium text-muted hover:text-ink">Users</Link>
+      <Link href="/admin?tab=users" className="mb-6 inline-block text-[15px] font-bold">Users</Link>
       <header className="flex flex-wrap items-start gap-5">
         <span className="grid size-14 place-items-center rounded-full bg-ink text-[22px] font-semibold text-white">{(p.display_name || u?.email || "?")[0].toUpperCase()}</span>
         <div className="min-w-0 flex-1">
-          <h1 className="display text-[34px] leading-tight">{p.display_name || "Unnamed"}</h1>
+          <h1 className="display text-[44px] sm:text-[60px]">{p.display_name || "Unnamed"}</h1>
           <div className="mt-2 flex flex-wrap gap-1.5">{p.role !== "user" && <Chip tone="ink">{p.role}</Chip>}{p.suspended_at && <Chip tone="bad">Suspended {date(p.suspended_at)}</Chip>}{p.is_seeded && <Chip>demo</Chip>}{id === admin.id && <Chip tone="bid">You</Chip>}</div>
         </div>
         {id !== admin.id && <div className="flex flex-wrap gap-2"><SignOutUser id={id} />{p.role !== "admin" && <UserModeration id={id} suspended={!!p.suspended_at} />}</div>}
@@ -54,40 +54,40 @@ export default async function AdminUser({ params }: { params: Promise<{ id: stri
       <div className="mt-10 grid gap-10 lg:grid-cols-[1fr_340px]">
         <div className="space-y-10">
           <section>
-            <h2 className="wide mb-3 text-[17px] font-semibold">Role</h2>
+            <h2 className="wide mb-3 text-[25px] font-bold">Role</h2>
             <RoleControl id={id} role={p.role} self={id === admin.id} />
           </section>
           <section>
-            <h2 className="wide mb-3 text-[17px] font-semibold">Transactions</h2>
+            <h2 className="wide mb-3 text-[25px] font-bold">Transactions</h2>
             {!txs?.length ? <p className="text-[14px] text-muted">No transactions.</p> : (
-              <ul className="divide-y divide-line border-y border-line">{txs.map((t) => { const st = TX_STATUS[t.status] ?? { label: t.status, tone: "neutral" as const }; return (
-                <li key={t.id}><Link href={`/admin/transactions/${t.id}`} className="-mx-3 flex items-center gap-4 rounded-[12px] px-3 py-2.5 hover:bg-surface">
+              <ul className="snap">{txs.map((t) => { const st = TX_STATUS[t.status] ?? { label: t.status, tone: "neutral" as const }; return (
+                <li key={t.id}><Link href={`/admin/transactions/${t.id}`} className="-mx-3 flex items-center gap-4 rounded-[16px] px-3 py-2.5 hover:bg-surface">
                   <span className={`w-12 text-[12.5px] font-medium ${t.buyer_user_id === id ? "text-bid" : "text-ask"}`}>{t.buyer_user_id === id ? "Bought" : "Sold"}</span>
                   <span className="min-w-0 flex-1 truncate text-[14px]">{t.item_title}</span><Chip tone={st.tone}>{st.label}</Chip><span className="num w-20 text-right text-[14px]">{usd(t.total_cents)}</span>
                 </Link></li>); })}</ul>)}
           </section>
           <section>
-            <h2 className="wide mb-3 text-[17px] font-semibold">Listings</h2>
+            <h2 className="wide mb-3 text-[25px] font-bold">Listings</h2>
             {!listings?.length ? <p className="text-[14px] text-muted">No listings.</p> : (
-              <ul className="divide-y divide-line border-y border-line">{listings.map((l) => (
-                <li key={l.id}><Link href={`/marketplace/${l.id}`} className="-mx-3 flex items-center gap-4 rounded-[12px] px-3 py-2.5 hover:bg-surface"><span className="min-w-0 flex-1 truncate text-[14px]">{l.title}</span><Chip tone={l.flagged ? "bad" : l.status === "active" ? "good" : "neutral"}>{l.flagged ? "Taken down" : l.status}</Chip><span className="num w-20 text-right text-[14px]">{usd(l.price_cents)}</span></Link></li>))}</ul>)}
+              <ul className="snap">{listings.map((l) => (
+                <li key={l.id}><Link href={`/marketplace/${l.id}`} className="-mx-3 flex items-center gap-4 rounded-[16px] px-3 py-2.5 hover:bg-surface"><span className="min-w-0 flex-1 truncate text-[14px]">{l.title}</span><Chip tone={l.flagged ? "bad" : l.status === "active" ? "good" : "neutral"}>{l.flagged ? "Taken down" : l.status}</Chip><span className="num w-20 text-right text-[14px]">{usd(l.price_cents)}</span></Link></li>))}</ul>)}
           </section>
           <section>
-            <h2 className="wide mb-3 text-[17px] font-semibold">Missions</h2>
+            <h2 className="wide mb-3 text-[25px] font-bold">Missions</h2>
             {!missions?.length ? <p className="text-[14px] text-muted">No missions.</p> : (
-              <ul className="divide-y divide-line border-y border-line">{missions.map((m) => <li key={m.id} className="flex items-center gap-4 py-2.5"><span className="min-w-0 flex-1 truncate text-[14px]">{m.title}</span><Chip>{m.status.toLowerCase().replace(/_/g, " ")}</Chip></li>)}</ul>)}
+              <ul className="snap">{missions.map((m) => <li key={m.id} className="flex items-center gap-4 py-2.5"><span className="min-w-0 flex-1 truncate text-[14px]">{m.title}</span><Chip>{m.status.toLowerCase().replace(/_/g, " ")}</Chip></li>)}</ul>)}
           </section>
         </div>
         <aside className="space-y-8">
-          <dl className="divide-y divide-line rounded-[16px] border border-line">{facts.map(([k, v]) => <div key={k} className="px-4 py-3"><dt className="text-[12.5px] text-muted">{k}</dt><dd className="mt-0.5 break-words text-[14px]">{v}</dd></div>)}</dl>
+          <dl className="rounded-[22px] bg-surface">{facts.map(([k, v]) => <div key={k} className="px-4 py-3"><dt className="text-[13px] text-ink-2">{k}</dt><dd className="mt-0.5 break-words text-[14px]">{v}</dd></div>)}</dl>
           <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-[16px] border border-line p-4"><p className="text-[12.5px] text-muted">Spent</p><p className="num mt-1 text-[20px] font-semibold">{usd(bought)}</p></div>
-            <div className="rounded-[16px] border border-line p-4"><p className="text-[12.5px] text-muted">Sold</p><p className="num mt-1 text-[20px] font-semibold">{usd(sold)}</p></div>
+            <div className="rounded-[22px] bg-surface p-4"><p className="text-[13px] text-ink-2">Spent</p><p className="num mt-1 text-[20px] font-semibold">{usd(bought)}</p></div>
+            <div className="rounded-[22px] bg-surface p-4"><p className="text-[13px] text-ink-2">Sold</p><p className="num mt-1 text-[20px] font-semibold">{usd(sold)}</p></div>
           </div>
           <section>
             <h2 className="wide mb-3 text-[15px] font-semibold">Staff actions on this account</h2>
             {!audit?.length ? <p className="text-[13.5px] text-muted">None yet.</p> : (
-              <ul className="space-y-2.5 text-[13.5px]">{audit.map((a) => <li key={a.id}><span className="font-medium">{a.action.replace(/_/g, " ")}</span>{(a.detail as { to?: string })?.to ? ` to ${(a.detail as { to: string }).to}` : ""}<span className="block text-[12.5px] text-muted">{(a.profiles as unknown as { display_name: string })?.display_name}, {date(a.created_at)}</span></li>)}</ul>)}
+              <ul className="space-y-2.5 text-[13.5px]">{audit.map((a) => <li key={a.id}><span className="font-medium">{a.action.replace(/_/g, " ")}</span>{(a.detail as { to?: string })?.to ? ` to ${(a.detail as { to: string }).to}` : ""}<span className="block text-[13px] text-ink-2">{(a.profiles as unknown as { display_name: string })?.display_name}, {date(a.created_at)}</span></li>)}</ul>)}
           </section>
         </aside>
       </div>

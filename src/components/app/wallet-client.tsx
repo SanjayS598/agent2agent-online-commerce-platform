@@ -1,16 +1,17 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { motion, useReducedMotion } from "motion/react";
 import { CreditCard, Landmark, Plus } from "lucide-react";
 import { toast } from "sonner";
-import { api } from "@/lib/client/api";
+import { api, usd } from "@/lib/client/api";
 import { cn } from "@/lib/cn";
 import { Button, Chip, Dialog } from "@/components/ui";
 
 type PM = { id: string; brand: string | null; last4: string | null; exp_month: number | null; exp_year: number | null; is_default: boolean; test_behavior: string | null; provider: string };
 const BEHAVIORS = [
   { v: "success", label: "Always approves", body: "Payments go straight through.", card: "4242" },
-  { v: "requires_auth", label: "Asks to verify", body: "Your bank asks you to confirm each payment.", card: "3155" },
+  { v: "requires_auth", label: "Asks to verify", body: "Your bank asks you to confirm each payment.", card: "3184" },
   { v: "decline", label: "Gets declined", body: "See how your agent handles a failed payment.", card: "0002" },
   { v: "insufficient_funds", label: "Insufficient funds", body: "Declined for lack of funds.", card: "9995" },
 ] as const;
@@ -26,29 +27,29 @@ export function PaymentMethods({ methods }: { methods: PM[] }) {
     <div>
       <div className="grid gap-3 sm:grid-cols-2">
         {methods.map((m) => (
-          <div key={m.id} className={cn("relative overflow-hidden rounded-[16px] p-5", m.is_default ? "bg-ink text-white" : "border border-line")}>
-            <div className="flex items-start justify-between"><CreditCard className="size-5" />{m.is_default && <span className="text-[12px] text-white/60">Default</span>}</div>
-            <p className="num wide mt-8 text-[20px] font-semibold tracking-wide">•••• {m.last4}</p>
-            <div className={cn("mt-1 flex items-center justify-between text-[12.5px]", m.is_default ? "text-white/60" : "text-muted")}>
+          <div key={m.id} className={cn("relative overflow-hidden rounded-[26px] p-6 transition-transform duration-500 ease-[var(--ease-snap)] hover:-rotate-1 hover:scale-[1.02]", m.is_default ? "bg-ink text-white" : "bg-surface")}>
+            <div className="flex items-start justify-between"><CreditCard className="size-7" strokeWidth={2.4} />{m.is_default && <span className="text-[14px] font-bold">Default</span>}</div>
+            <p className="display num mt-9 text-[34px]">•••• {m.last4}</p>
+            <div className={cn("mt-1 flex items-center justify-between text-[14px]", m.is_default ? "text-white/80" : "text-ink-2")}>
               <span>{m.brand ? m.brand[0].toUpperCase() + m.brand.slice(1) : "Card"}{m.test_behavior ? `, ${BEHAVIORS.find((b) => b.v === m.test_behavior)?.label.toLowerCase()}` : ""}</span>
               <span className="num">{String(m.exp_month).padStart(2, "0")}/{String(m.exp_year).slice(-2)}</span>
             </div>
             <div className="mt-4 flex gap-1.5">
               {!m.is_default && <Button size="sm" variant="secondary" loading={busy === m.id + "make_default"} onClick={() => patch(m.id, "make_default")}>Make default</Button>}
-              <Button size="sm" variant="ghost" className={m.is_default ? "text-white/70 hover:bg-white/10 hover:text-white" : ""} loading={busy === m.id + "remove"} onClick={() => patch(m.id, "remove")}>Remove</Button>
+              <Button size="sm" variant="ghost" className={m.is_default ? "text-white hover:bg-white/15 hover:text-white" : ""} loading={busy === m.id + "remove"} onClick={() => patch(m.id, "remove")}>Remove</Button>
             </div>
           </div>
         ))}
-        <button onClick={() => setOpen(true)} className="grid min-h-[168px] place-items-center rounded-[16px] border border-dashed border-line-2 text-[14px] font-medium text-muted transition-colors hover:border-ink hover:text-ink">
-          <span className="flex items-center gap-2"><Plus className="size-4" />Add a card</span>
+        <button onClick={() => setOpen(true)} className="grid group min-h-[190px] place-items-center rounded-[26px] border-[3px] border-dashed border-line-2 text-[17px] font-bold transition-colors hover:border-ink hover:text-ink">
+          <span className="flex items-center gap-2"><Plus className="size-6 transition-transform duration-500 ease-[var(--ease-snap)] group-hover:rotate-180" strokeWidth={3} />Add a card</span>
         </button>
       </div>
       <Dialog open={open} onOpenChange={setOpen} title="Add a test card" description="This is a sandbox. Choose how the card behaves so you can see every path your agent handles. No real card or money is involved.">
         <div className="space-y-2" role="radiogroup">
           {BEHAVIORS.map((b) => (
-            <button key={b.v} role="radio" aria-checked={behavior === b.v} onClick={() => setBehavior(b.v)} className={cn("flex w-full items-center gap-4 rounded-[12px] border px-4 py-3 text-left transition-colors", behavior === b.v ? "border-ink ring-1 ring-ink" : "border-line hover:border-line-2")}>
+            <button key={b.v} role="radio" aria-checked={behavior === b.v} onClick={() => setBehavior(b.v)} className={cn("flex w-full items-center gap-4 rounded-[14px] border-2 px-4 py-3 text-left transition-colors", behavior === b.v ? "border-ink" : "border-line hover:border-line-2")}>
               <span className="num w-14 text-[13px] text-muted">•{b.card}</span>
-              <span className="flex-1"><span className="block text-[14.5px] font-medium">{b.label}</span><span className="text-[12.5px] text-muted">{b.body}</span></span>
+              <span className="flex-1"><span className="block text-[15px] font-bold">{b.label}</span><span className="text-[12.5px] text-muted">{b.body}</span></span>
             </button>
           ))}
         </div>
@@ -58,22 +59,41 @@ export function PaymentMethods({ methods }: { methods: PM[] }) {
   );
 }
 
-export function PayoutSetup({ account }: { account: { bank_name: string | null; last4: string | null; status: string } | null }) {
+export type Account = { id: string; bank_name: string | null; last4: string | null; status: string; is_default: boolean };
+export function PayoutSetup({ accounts }: { accounts: Account[] }) {
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  async function connect() { setBusy(true); try { const r = await api<{ url?: string }>("/api/wallet/payouts", { body: { kind: "sandbox" } }); if (r.url) location.href = r.url; else { toast.success("Payout account connected"); router.refresh(); } } finally { setBusy(false); } }
-  if (account) return (
-    <div className="flex items-center gap-4 rounded-[16px] border border-line p-5">
-      <Landmark className="size-5" />
-      <div className="flex-1"><p className="text-[15px] font-semibold">{account.bank_name}</p><p className="num text-[13px] text-muted">•••• {account.last4}</p></div>
-      <Chip tone={account.status === "active" ? "good" : "warn"}>{account.status === "active" ? "Ready for payouts" : account.status}</Chip>
+  const [busy, setBusy] = useState<string | null>(null);
+  async function connect() { setBusy("add"); try { const r = await api<{ url?: string }>("/api/wallet/payouts", { body: { kind: "sandbox" } }); if (r.url) location.href = r.url; else { toast.success("Payout account connected"); router.refresh(); } } catch { /* the toast says why */ } finally { setBusy(null); } }
+  async function patch(id: string, action: "make_default" | "remove") { setBusy(id + action); try { await api("/api/wallet/payouts", { method: "PATCH", body: { id, action } }); toast.success(action === "remove" ? "Bank account removed" : "Payouts go here now"); router.refresh(); } catch { /* the toast says why */ } finally { setBusy(null); } }
+  return (
+    <div className="snap space-y-2">
+      {accounts.map((a) => (
+        <div key={a.id} className="flex flex-wrap items-center gap-4 rounded-[22px] bg-surface p-5">
+          <Landmark className="size-7" strokeWidth={2.4} />
+          <div className="min-w-0 flex-1"><p className="text-[17px] font-bold">{a.bank_name}</p><p className="num text-[14px] text-ink-2">Ending {a.last4}{a.is_default ? ", your payouts go here" : ""}</p></div>
+          {a.status !== "active" && <Chip tone="warn">{a.status === "pending" ? "Finish setup" : a.status}</Chip>}
+          {!a.is_default && a.status === "active" && <Button size="sm" variant="secondary" loading={busy === a.id + "make_default"} onClick={() => patch(a.id, "make_default")}>Use this one</Button>}
+          <Button size="sm" variant="ghost" loading={busy === a.id + "remove"} onClick={() => { if (confirm("Remove this bank account?")) void patch(a.id, "remove"); }}>Remove</Button>
+        </div>
+      ))}
+      {!accounts.length && <p className="max-w-[54ch] pb-2 text-[15px] leading-relaxed text-ink-2">Connect an account before your first sale. Payouts leave two days after the buyer confirms.</p>}
+      <Button variant={accounts.length ? "secondary" : "primary"} onClick={connect} loading={busy === "add"}>{accounts.length ? "Add another bank" : "Connect a bank account"}</Button>
     </div>
   );
+}
+
+/** One bar per limit: what's used fills from the left, and the room left closes in from the right. */
+export function LimitBar({ label, used, limit }: { label: string; used: number; limit: number }) {
+  const reduce = useReducedMotion();
+  const pct = limit ? Math.min(100, (used / limit) * 100) : 0;
   return (
-    <div className="rounded-[16px] border border-dashed border-line-2 p-5">
-      <p className="text-[15px] font-semibold">Where should your earnings go?</p>
-      <p className="mt-1 text-[13.5px] text-muted">Connect an account before your first sale. Payouts arrive two days after the buyer confirms.</p>
-      <Button className="mt-4" onClick={connect} loading={busy}>Connect a sandbox bank</Button>
+    <div className="grid items-center gap-x-5 gap-y-2 sm:grid-cols-[150px_1fr_190px]">
+      <p className="text-[16px] font-bold">{label}</p>
+      <div className="flex h-7 gap-1 overflow-hidden" role="img" aria-label={`${usd(used)} of ${usd(limit)} used`}>
+        <motion.span className={cn("h-full rounded-[8px]", pct > 85 ? "bg-warn" : "bg-bid")} initial={reduce ? false : { width: "0%" }} whileInView={{ width: `${pct}%` }} viewport={{ once: true }} transition={{ type: "spring", stiffness: 70, damping: 16 }} />
+        <motion.span className="h-full flex-1 origin-right rounded-[8px] bg-line" initial={reduce ? false : { scaleX: 0 }} whileInView={{ scaleX: 1 }} viewport={{ once: true }} transition={{ type: "spring", stiffness: 70, damping: 16 }} />
+      </div>
+      <p className="num text-[15px] sm:text-right"><b className="wide text-[19px]">{usd(used)}</b> <span className="text-ink-2">of {usd(limit)}</span></p>
     </div>
   );
 }

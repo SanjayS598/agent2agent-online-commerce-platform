@@ -22,22 +22,22 @@ export default async function Transactions({ searchParams }: { searchParams: Pro
       <PageHeader title="Transactions" description="Receipts, deliveries and payouts for every deal your agent closed." />
       <TabLinks tabs={[{ href: "/transactions", label: "All" }, { href: "/transactions?side=bought", label: "Bought" }, { href: "/transactions?side=sold", label: "Sold" }]} active={side ? `/transactions?side=${side}` : "/transactions"} />
       {!rows.length ? <EmptyState title="No transactions yet" body="When your agent closes a deal, the receipt, tracking and payout show up here." /> : (
-        <ul className="divide-y divide-line border-y border-line">
+        <ul className="snap space-y-1">
           {rows.map((t) => {
             const bought = t.buyer_user_id === user.id;
             const s = TX_STATUS[t.status] ?? { label: t.status, tone: "neutral" as const };
             const img = imgs.get(t.listings.item_id) ?? catalogImage(t.listings.product_key);
             return (
               <li key={t.id}>
-                <Link href={`/transactions/${t.id}`} className="-mx-3 grid grid-cols-[44px_1fr_auto] items-center gap-4 rounded-[12px] px-3 py-3.5 hover:bg-surface sm:grid-cols-[44px_1fr_170px_110px]">
+                <Link href={`/transactions/${t.id}`} className="group -mx-3 grid grid-cols-[60px_1fr_auto] items-center gap-4 rounded-[20px] px-3 py-3.5 hover:bg-surface sm:grid-cols-[60px_1fr_190px_130px]">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  {img ? <img src={img} alt="" className="size-11 rounded-[10px] object-cover" /> : <div className="size-11 rounded-[10px] bg-surface" />}
+                  {img ? <img src={img} alt="" className="size-[60px] rounded-[14px] object-cover transition-[border-radius] duration-500 group-hover:rounded-[26px_6px_26px_6px]" /> : <div className="size-[60px] rounded-[14px] bg-line" />}
                   <div className="min-w-0">
-                    <p className="truncate text-[14.5px] font-semibold">{t.item_title}</p>
-                    <p className="num text-[12.5px] text-muted">{bought ? "Bought" : "Sold"}, {new Date(t.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}, {t.reference}</p>
+                    <p className="thicken truncate text-[16px] font-bold">{t.item_title}</p>
+                    <p className="num text-[13px] text-ink-2">{bought ? "Bought" : "Sold"}, {new Date(t.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}, {t.reference}</p>
                   </div>
                   <div className="hidden sm:block"><Chip tone={s.tone} live={s.live}>{s.label}</Chip></div>
-                  <p className={`num text-right text-[15px] font-semibold ${bought ? "" : "text-good"}`}>{bought ? `−${usd(t.total_cents)}` : `+${usd(t.seller_net_cents)}`}</p>
+                  <p className={`num wide text-right text-[18px] font-bold ${bought ? "" : "text-good"}`}>{bought ? `−${usd(t.total_cents)}` : `+${usd(t.seller_net_cents)}`}</p>
                 </Link>
               </li>
             );

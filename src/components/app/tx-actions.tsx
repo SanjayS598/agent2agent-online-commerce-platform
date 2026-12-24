@@ -1,8 +1,10 @@
 "use client";
+import { transactionKey } from "@/lib/idempotency";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Star } from "lucide-react";
+import { Camera, Star } from "lucide-react";
 import { toast } from "sonner";
+import { uploadMedia } from "@/lib/client/upload";
 import { api } from "@/lib/client/api";
 import { cn } from "@/lib/cn";
 import { Button, Dialog, Field, Input, Select, Textarea } from "@/components/ui";
@@ -12,7 +14,7 @@ function useTx(id: string) {
   const [busy, setBusy] = useState<string | null>(null);
   async function act(body: Record<string, unknown>, msg: string) {
     setBusy(String(body.action));
-    try { await api(`/api/transactions/${id}`, { body, idempotencyKey: `${id}:${body.action}:${JSON.stringify(body).length}:${Date.now() >> 12}` }); toast.success(msg); router.refresh(); return true; }
+    try { await api(`/api/transactions/${id}`, { body, idempotencyKey: transactionKey(id, body) }); toast.success(msg); router.refresh(); return true; }
     catch { return false; } finally { setBusy(null); }
   }
   return { busy, act };
@@ -23,9 +25,31 @@ export function HandoverEntry({ id }: { id: string }) {
   const [code, setCode] = useState("");
   return (
     <form onSubmit={(e) => { e.preventDefault(); act({ action: "confirm_handover", code }, "Handover confirmed. Payment is released after the inspection window."); }} className="flex gap-2">
-      <Input inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} placeholder="Buyer's 6-digit code" className="num max-w-[200px] text-center text-[18px] tracking-[0.3em]" aria-label="Buyer's code" />
+      <Input inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} placeholder="Buyer's 6-digit code" className="num max-w-[240px] text-center text-[20px] font-bold tracking-[0.3em]" aria-label="Buyer's code" />
       <Button type="submit" loading={busy === "confirm_handover"} disabled={code.length !== 6}>Confirm handover</Button>
     </form>
+  );
+}
+
+/** Either side can suggest a new time; nothing moves until the other agrees. */
+export function PickupTime({ id, role, proposal, current }: { id: string; role: "buyer" | "seller"; proposal: { by: string; at: string; place: string | null; note: string | null } | null; current: string | null }) {
+  const { busy, act } = useTx(id);
+  const [open, setOpen] = useState(false), [at, setAt] = useState(""), [place, setPlace] = useState(""), [note, setNote] = useState("");
+  const when = (d: string) => new Date(d).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return (
+    <div className="space-y-3">
+      {proposal && (proposal.by === role ? <p className="rounded-[16px] bg-bid-soft px-4 py-3 text-[14.5px]">You suggested <b suppressHydrationWarning>{when(proposal.at)}</b>{proposal.place ? ` at ${proposal.place}` : ""}. Waiting for their answer.</p> : (
+        <div className="rounded-[20px] bg-warn-soft p-5"><p className="text-[16px] font-bold" suppressHydrationWarning>They&apos;d like to meet {when(proposal.at)}{proposal.place ? ` at ${proposal.place}` : ""}.</p>{proposal.note && <p className="mt-1 text-[14px] text-ink-2">{proposal.note}</p>}<div className="mt-4 flex gap-2"><Button size="sm" loading={busy === "answer_pickup"} onClick={() => act({ action: "answer_pickup", accept: true }, "Pickup time confirmed")}>That works</Button><Button size="sm" variant="secondary" disabled={!!busy} onClick={() => act({ action: "answer_pickup", accept: false }, "Kept the original time")}>Can&apos;t make it</Button></div></div>))}
+      <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>{current ? "Suggest another time" : "Suggest a time"}</Button>
+      <Dialog open={open} onOpenChange={setOpen} title="Suggest a pickup time" description="Meet somewhere public. The current plan stands until they agree.">
+        <form className="space-y-4" onSubmit={async (e) => { e.preventDefault(); if (await act({ action: "propose_pickup", at: new Date(at).toISOString(), place: place.trim() || undefined, note: note.trim() || undefined }, "Suggestion sent")) setOpen(false); }}>
+          <Field label="When"><Input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} required /></Field>
+          <Field label="Where" hint="Leave blank to keep the same place"><Input value={place} onChange={(e) => setPlace(e.target.value)} maxLength={160} /></Field>
+          <Field label="Note"><Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} /></Field>
+          <Button type="submit" className="w-full" loading={busy === "propose_pickup"} disabled={!at}>Send suggestion</Button>
+        </form>
+      </Dialog>
+    </div>
   );
 }
 
@@ -38,7 +62,7 @@ export function BuyerActions({ id, status, canReturn, canCancel }: { id: string;
       {status === "DELIVERED" && <Button loading={busy === "confirm_receipt"} onClick={() => act({ action: "confirm_receipt" }, "Thanks. The seller gets paid now.")}>It arrived as described</Button>}
       {canReturn && <Button variant="secondary" onClick={() => setRet(true)}>Request a return</Button>}
       {["SHIPPED", "DELIVERED", "COMPLETED", "AWAITING_FULFILLMENT"].includes(status) && <Button variant="ghost" onClick={() => setDis(true)}>Report a problem</Button>}
-      {canCancel && <Button variant="ghost" className="text-bad" loading={busy === "cancel"} onClick={() => { if (confirm("Cancel this purchase? Any payment is refunded in full.")) act({ action: "cancel", reason: "Canceled by buyer" }, "Canceled and refunded"); }}>Cancel purchase</Button>}
+      {canCancel && <Button variant="ghost" className="text-bad" loading={busy === "cancel"} onClick={() => { if (confirm("Cancel this purchase? You haven't been charged.")) act({ action: "cancel", reason: "Canceled by buyer" }, "Canceled. Nothing was charged."); }}>Cancel purchase</Button>}
       <Dialog open={ret} onOpenChange={setRet} title="Request a return" description="The seller has two days to respond. If it isn't as described, you're covered either way.">
         <form className="space-y-4" onSubmit={async (e) => { e.preventDefault(); if (await act({ action: "request_return", reason: reason.replace(/_/g, " "), details }, "Return requested")) setRet(false); }}>
           <Field label="Why"><Select value={reason} onChange={(e) => setReason(e.target.value)}><option value="not_as_described">Not as described</option><option value="damaged">Arrived damaged</option><option value="missing_parts">Missing parts</option><option value="changed_mind">Changed my mind</option></Select></Field>
@@ -64,8 +88,7 @@ export function SellerActions({ id, status, returns }: { id: string; status: str
         </div>
       ))}
       <div className="flex flex-wrap gap-2">
-        {["PAID", "AWAITING_FULFILLMENT"].includes(status) && <Button variant="ghost" className="text-bad" loading={busy === "cancel"} onClick={() => { if (confirm("Cancel this sale? The buyer is refunded and it may affect your rating.")) act({ action: "cancel", reason: "Canceled by seller" }, "Sale canceled"); }}>Cancel sale</Button>}
-        {["SHIPPED", "DELIVERED", "COMPLETED", "DISPUTED"].includes(status) && status !== "DISPUTED" && <Button variant="ghost" onClick={() => setDis(true)}>Report a problem</Button>}
+        {["AWAITING_FULFILLMENT", "SHIPPED", "DELIVERED", "COMPLETED"].includes(status) && <Button variant="ghost" onClick={() => setDis(true)}>Report a problem</Button>}
       </div>
       <Dispute id={id} open={dis} onOpenChange={setDis} />
     </div>
@@ -75,13 +98,19 @@ export function SellerActions({ id, status, returns }: { id: string; status: str
 function Dispute({ id, open, onOpenChange }: { id: string; open: boolean; onOpenChange: (o: boolean) => void }) {
   const { busy, act } = useTx(id);
   const [reason, setReason] = useState("Item not received"); const [details, setDetails] = useState(""); const [evidence, setEvidence] = useState("");
+  const [photos, setPhotos] = useState<string[]>([]); const [uploading, setUploading] = useState(false);
+  async function pick(files: FileList | null) { if (!files?.length) return; setUploading(true); try { const paths = await Promise.all(Array.from(files).slice(0, 8 - photos.length).map(uploadMedia)); setPhotos((p) => [...p, ...paths]); } catch (e) { toast.error((e as Error).message); } finally { setUploading(false); } }
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title="Report a problem" description="A person on our team reviews every dispute. Payouts are held until it's resolved.">
-      <form className="space-y-4" onSubmit={async (e) => { e.preventDefault(); if (await act({ action: "dispute", reason, details, evidence: evidence.trim() ? [{ kind: "text", text: evidence.trim() }] : [] }, "Dispute opened. We'll be in touch within a day.")) onOpenChange(false); }}>
+      <form className="space-y-4" onSubmit={async (e) => { e.preventDefault(); if (await act({ action: "dispute", reason, details, evidence: [...(evidence.trim() ? [{ kind: "text", text: evidence.trim() }] : []), ...photos.map((p) => ({ kind: "photo", url: `/api/media/${p}` }))] }, "Dispute opened. We'll be in touch within a day.")) onOpenChange(false); }}>
         <Field label="What happened"><Select value={reason} onChange={(e) => setReason(e.target.value)}>{["Item not received", "Not as described", "Damaged in transit", "Counterfeit", "Buyer didn't show up", "Other"].map((r) => <option key={r}>{r}</option>)}</Select></Field>
         <Field label="Describe it" hint="At least a sentence"><Textarea value={details} onChange={(e) => setDetails(e.target.value)} minLength={10} maxLength={4000} required /></Field>
         <Field label="Evidence" hint="Optional. Tracking notes, what you observed."><Textarea value={evidence} onChange={(e) => setEvidence(e.target.value)} maxLength={1000} className="min-h-16" /></Field>
-        <Button type="submit" className="w-full" loading={busy === "dispute"}>Open dispute</Button>
+        <div className="flex flex-wrap gap-2">
+          {photos.map((p) => <span key={p} className="relative size-16 overflow-hidden rounded-[12px]">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={`/api/media/${p}`} alt="Evidence" className="size-full object-cover" /></span>)}
+          {photos.length < 8 && <label className="grid size-16 cursor-pointer place-items-center rounded-[12px] border-2 border-dashed border-line-2 hover:border-ink focus-within:border-ink">{uploading ? <span className="live-dot" /> : <Camera className="size-5" strokeWidth={2.6} />}<input type="file" accept="image/*" multiple className="sr-only" aria-label="Add photos" onChange={(e) => { void pick(e.target.files); e.target.value = ""; }} /></label>}
+        </div>
+        <Button type="submit" className="w-full" disabled={uploading} loading={busy === "dispute"}>Open dispute</Button>
       </form>
     </Dialog>
   );
@@ -101,9 +130,9 @@ export function ReviewForm({ id, role }: { id: string; role: "buyer" | "seller" 
 }
 function Stars({ label, value, onChange }: { label: string; value: number; onChange: (n: number) => void }) {
   return (
-    <div><p className="mb-1.5 text-[13.5px] font-medium">{label}</p>
+    <div><p className="mb-1.5 text-[15px] font-bold">{label}</p>
       <div className="flex gap-1" role="radiogroup" aria-label={label}>{[1, 2, 3, 4, 5].map((n) => (
-        <button key={n} type="button" role="radio" aria-checked={value === n} aria-label={`${n} star${n > 1 ? "s" : ""}`} onClick={() => onChange(n)} className="p-0.5"><Star className={cn("size-6 transition-colors", n <= value ? "fill-ink text-ink" : "text-line-2")} /></button>
+        <button key={n} type="button" role="radio" aria-checked={value === n} aria-label={`${n} star${n > 1 ? "s" : ""}`} onClick={() => onChange(n)} className="p-0.5"><Star className={cn("size-9 transition-[color,scale] duration-300 ease-[var(--ease-snap)]", n <= value ? "scale-110 fill-ink text-ink" : "text-line-2")} /></button>
       ))}</div>
     </div>
   );

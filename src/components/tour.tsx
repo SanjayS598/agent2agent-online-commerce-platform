@@ -74,17 +74,17 @@ export function Tour({ steps, show }: { steps: TourStep[]; show: boolean }) {
   return createPortal(
     <div className="fixed inset-0 z-[90]" role="dialog" aria-modal="true" aria-labelledby="tour-title">
       {rect ? (
-        <motion.div aria-hidden className="pointer-events-none absolute rounded-[16px] ring-2 ring-white"
+        <motion.div aria-hidden className="pointer-events-none absolute rounded-[18px] ring-4 ring-white"
           initial={false} animate={{ left: rect.left - PAD, top: rect.top - PAD, width: rect.width + PAD * 2, height: rect.height + PAD * 2 }}
-          transition={{ type: "spring", stiffness: 260, damping: 30 }} style={{ boxShadow: "0 0 0 9999px rgba(10,10,12,.55)" }} />
+          transition={{ type: "spring", stiffness: 190, damping: 19 }} style={{ boxShadow: "0 0 0 9999px rgba(10,10,12,.55)" }} />
       ) : <div aria-hidden className="absolute inset-0 bg-[rgba(10,10,12,.55)]" />}
       <div className="absolute inset-0" onClick={(e) => e.stopPropagation()} />
       <AnimatePresence mode="wait">
-        <motion.div ref={cardRef} key={i} initial={{ opacity: 0, y: below ? -6 : 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}
-          className="absolute rounded-[16px] bg-paper p-5 shadow-[0_24px_64px_-16px_rgba(0,0,0,.45)]" style={{ left: cardLeft, top: cardTop, width: Math.min(CARD_W, vw - 24) }}>
-          <p className="num text-[12.5px] text-muted">{i + 1} of {steps.length}</p>
-          <h2 id="tour-title" className="wide mt-1 text-[18px] font-semibold">{step.title}</h2>
-          <p className="mt-1.5 text-[14px] leading-relaxed text-ink-2">{step.body}</p>
+        <motion.div ref={cardRef} key={i} initial={{ opacity: 0, x: 60, skewX: -5 }} animate={{ opacity: 1, x: 0, skewX: 0 }} exit={{ opacity: 0, x: -60, skewX: 5 }} transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+          className="absolute rounded-[26px] bg-paper p-6 shadow-[0_24px_64px_-16px_rgba(0,0,0,.45)]" style={{ left: cardLeft, top: cardTop, width: Math.min(CARD_W, vw - 24) }}>
+          <p className="num text-[13px] font-semibold text-ink-2">{i + 1} of {steps.length}</p>
+          <h2 id="tour-title" className="wide mt-1 text-[24px] font-bold leading-tight">{step.title}</h2>
+          <p className="mt-1.5 text-[15px] leading-relaxed text-ink-2">{step.body}</p>
           <div className="mt-4 flex items-center gap-2">
             <button type="button" onClick={finish} className="text-[13.5px] text-muted hover:text-ink">Skip tour</button>
             <div className="ml-auto flex gap-2">

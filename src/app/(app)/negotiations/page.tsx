@@ -17,8 +17,8 @@ export default async function Negotiations({ searchParams }: { searchParams: Pro
       <PageHeader title="Negotiations" description="Every conversation your agent is having, live. Blue is the buyer, pink is the seller." />
       <TabLinks tabs={[{ href: "/negotiations", label: `Live${counts.live ? ` ${counts.live}` : ""}` }, { href: "/negotiations?show=deals", label: `Deals${counts.deals ? ` ${counts.deals}` : ""}` }, { href: "/negotiations?show=closed", label: "No deal" }]}
         active={show === "live" ? "/negotiations" : `/negotiations?show=${show}`} />
-      {rows.length ? <div className="-mx-3 divide-y divide-line">{rows.map((n) => <NegotiationRow key={n.id} n={n} />)}</div>
-        : <EmptyState title={show === "live" ? "No live negotiations" : "Nothing here yet"} body="Start a buying mission or list something and your agent will begin negotiating as soon as there's a match." action={<Button href="/missions/new">New mission</Button>} />}
+      {rows.length ? <div className="snap -mx-3">{rows.map((n) => <NegotiationRow key={n.id} n={n} />)}</div>
+        : <EmptyState title={show === "live" ? "Nobody at the table" : "Nothing here yet"} body="Start a buying mission or list something and your agent will begin negotiating as soon as there's a match." action={<Button href="/missions/new">New mission</Button>} />}
     </>
   );
 }

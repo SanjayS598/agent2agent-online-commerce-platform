@@ -4,7 +4,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { cn } from "@/lib/cn";
 import { usd } from "@/lib/client/api";
 
-const spring = { type: "spring" as const, stiffness: 140, damping: 22, mass: 0.9 };
+const spring = { type: "spring" as const, stiffness: 120, damping: 14, mass: 0.9 };
 
 /**
  * The spread: bid (buyer) and ask (seller) on one price axis. As the agents concede the
@@ -20,18 +20,18 @@ export function Spread({ bid, ask, deal, low, high, className, showLabels = true
   const pct = (v: number) => `${Math.min(100, Math.max(0, ((v - lo) / (hi - lo || 1)) * 100))}%`;
   const done = deal != null;
   return (
-    <div className={cn("relative", compact ? "h-6" : "h-14", className)}>
-      <div className={cn("absolute inset-x-0 rounded-full bg-surface", compact ? "top-2.5 h-1" : "top-[26px] h-1.5")} />
+    <div className={cn("relative", compact ? "h-6" : "h-[60px]", className)}>
+      <div className={cn("absolute inset-x-0 rounded-full bg-surface", compact ? "top-2.5 h-1.5" : "top-[30px] h-2")} />
       {bid != null && ask != null && !done && (
-        <motion.div className={cn("absolute rounded-full", compact ? "top-2.5 h-1" : "top-[26px] h-1.5")} style={{ background: "repeating-linear-gradient(90deg, var(--color-line-2) 0 4px, transparent 4px 7px)" }}
+        <motion.div className={cn("absolute rounded-full", compact ? "top-2.5 h-1.5" : "top-[30px] h-2")} style={{ background: "repeating-linear-gradient(90deg, var(--color-line-2) 0 4px, transparent 4px 7px)" }}
           initial={false} animate={{ left: pct(Math.min(bid, ask)), width: `calc(${pct(Math.max(bid, ask))} - ${pct(Math.min(bid, ask))})` }} transition={spring} />
       )}
       {!done && bid != null && <Marker side="bid" at={pct(bid)} label={showLabels ? usd(bid) : undefined} compact={compact} />}
       {!done && ask != null && <Marker side="ask" at={pct(ask)} label={showLabels ? usd(ask) : undefined} compact={compact} />}
       {done && (
         <motion.div className="absolute top-0 -translate-x-1/2" initial={{ left: pct(deal!), scale: 0.6, opacity: 0 }} animate={{ left: pct(deal!), scale: 1, opacity: 1 }} transition={{ type: "spring", bounce: 0.45, duration: 0.6 }}>
-          {showLabels && !compact && <div className="num mb-1 -translate-y-0.5 whitespace-nowrap rounded-full bg-ink px-2 py-0.5 text-center text-[12px] font-semibold text-white">{usd(deal!)}</div>}
-          <div className={cn("mx-auto rounded-full bg-ink ring-4 ring-white", compact ? "mt-[5px] size-3.5" : "size-4")} />
+          {showLabels && !compact && <div className="num mb-1 -translate-y-0.5 whitespace-nowrap rounded-full bg-ink px-2 py-0.5 text-center text-[14px] font-bold text-white">{usd(deal!)}</div>}
+          <div className={cn("mx-auto rounded-full bg-ink ring-4 ring-white", compact ? "mt-[5px] size-3.5" : "size-5")} />
         </motion.div>
       )}
     </div>
@@ -42,9 +42,9 @@ function Marker({ side, at, label, compact }: { side: "bid" | "ask"; at: string;
   const color = side === "bid" ? "bg-bid" : "bg-ask";
   const text = side === "bid" ? "text-bid" : "text-ask";
   return (
-    <motion.div className="absolute top-0 -translate-x-1/2" initial={false} animate={{ left: at }} transition={spring}>
-      {label && !compact && <div className={cn("num mb-1.5 whitespace-nowrap text-center text-[12px] font-semibold", text)}>{label}</div>}
-      <div className={cn("mx-auto rounded-full ring-[3px] ring-white", color, compact ? "mt-[5px] size-3" : "h-4 w-1.5 rounded-[3px]")} />
+    <motion.div className="absolute top-0 -translate-x-1/2" initial={{ left: side === "bid" ? "0%" : "100%" }} animate={{ left: at }} transition={spring}>
+      {label && !compact && <div className={cn("num mb-1.5 whitespace-nowrap text-center text-[14px] font-bold", text)}>{label}</div>}
+      <div className={cn("mx-auto rounded-full ring-[3px] ring-white", color, compact ? "mt-[5px] size-3" : "h-6 w-2.5 rounded-[4px]")} />
     </motion.div>
   );
 }
@@ -79,18 +79,18 @@ export function ConvergenceChart({ points, deal, height = 180, className }: { po
     <div ref={ref} className={cn("w-full", className)}>
     <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block overflow-visible" role="img" aria-label="Offer history chart">
       {[0.25, 0.5, 0.75].map((f) => <line key={f} x1={P.l} x2={W - P.r} y1={P.t + f * (H - P.t - P.b)} y2={P.t + f * (H - P.t - P.b)} stroke="var(--color-line)" strokeDasharray="2 5" />)}
-      <motion.path d={series("buyer")} fill="none" stroke="var(--color-bid)" strokeWidth={2.5} strokeLinejoin="round" {...draw} key={`b${points.length}`} />
-      <motion.path d={series("seller")} fill="none" stroke="var(--color-ask)" strokeWidth={2.5} strokeLinejoin="round" {...draw} key={`s${points.length}`} />
+      <motion.path d={series("buyer")} fill="none" stroke="var(--color-bid)" strokeWidth={5} strokeLinejoin="round" {...draw} key={`b${points.length}`} />
+      <motion.path d={series("seller")} fill="none" stroke="var(--color-ask)" strokeWidth={5} strokeLinejoin="round" {...draw} key={`s${points.length}`} />
       {(["buyer", "seller"] as const).map((side) => { const p = last(side); if (!p) return null; return (
         <g key={side}>
-          <circle cx={x(p.round)} cy={y(p.cents)} r={4.5} fill={side === "buyer" ? "var(--color-bid)" : "var(--color-ask)"} stroke="white" strokeWidth={2} />
-          {!deal && <text x={x(p.round) + 10} y={y(p.cents) + 4} className="num" fontSize={12} fontWeight={600} fill={side === "buyer" ? "var(--color-bid)" : "var(--color-ask)"}>{usd(p.cents)}</text>}
+          <circle cx={x(p.round)} cy={y(p.cents)} r={7} fill={side === "buyer" ? "var(--color-bid)" : "var(--color-ask)"} stroke="white" strokeWidth={2} />
+          {!deal && <text x={x(p.round) + 10} y={y(p.cents) + 4} className="num" fontSize={12} fontWeight={800} fill={side === "buyer" ? "var(--color-bid)" : "var(--color-ask)"}>{usd(p.cents)}</text>}
         </g>); })}
       {deal != null && (
         <motion.g initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: reduce ? 0 : 0.9, type: "spring", bounce: 0.4 }} style={{ transformOrigin: `${x(maxRound)}px ${y(deal)}px` }}>
           <line x1={P.l} x2={x(maxRound)} y1={y(deal)} y2={y(deal)} stroke="#000" strokeDasharray="3 4" strokeWidth={1} />
-          <circle cx={x(maxRound)} cy={y(deal)} r={7} fill="#000" stroke="white" strokeWidth={3} />
-          <text x={x(maxRound) + 12} y={y(deal) + 4} className="num" fontSize={13} fontWeight={700}>{usd(deal)}</text>
+          <circle cx={x(maxRound)} cy={y(deal)} r={10} fill="#000" stroke="white" strokeWidth={3} />
+          <text x={x(maxRound) + 12} y={y(deal) + 4} className="num" fontSize={15} fontWeight={900}>{usd(deal)}</text>
         </motion.g>
       )}
       {Array.from({ length: maxRound + 1 }, (_, r) => <text key={r} x={x(r)} y={H - 4} fontSize={11} textAnchor="middle" fill="var(--color-faint)">{r === 0 ? "" : `Round ${r}`}</text>)}

@@ -1,8 +1,9 @@
 "use client";
+import { approvalKey } from "@/lib/idempotency";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
 import { api, usd, timeAgo } from "@/lib/client/api";
 import { Button, Chip, Input } from "@/components/ui";
@@ -20,37 +21,38 @@ export function ApprovalCard({ a }: { a: Approval }) {
   const [busy, setBusy] = useState<"approve" | "reject" | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [gone, setGone] = useState(false);
+  const [went, setWent] = useState<"approve" | "reject">("approve");
+  const reason = typeof a.payload.reason === "string" ? a.payload.reason : null;
   const quote = a.payload.quote as Quote | undefined;
   const questions = (a.payload.questions as { key: string; question: string }[] | undefined) ?? [];
 
   async function decide(decision: "approve" | "reject") {
     setBusy(decision);
     try {
-      await api(`/api/approvals/${a.id}`, { body: { decision, answers: a.kind === "info_request" ? answers : undefined }, idempotencyKey: `${a.id}:${decision}` });
+      await api(`/api/approvals/${a.id}`, { body: { decision, answers: a.kind === "info_request" ? answers : undefined }, idempotencyKey: approvalKey(a.id, decision) });
       toast.success(a.kind === "info_request" ? "Sent. Your agent is back in the negotiation." : decision === "approve" ? "Approved. Your agent is completing the deal." : "Declined");
-      setGone(true); router.refresh();
+      setWent(decision); setGone(true); router.refresh();
     } catch { setBusy(null); }
   }
-  if (gone) return null;
   const k = KIND[a.kind] ?? { label: a.kind, tone: "neutral" as const };
   const minutesLeft = a.expires_at ? Math.max(0, Math.round((new Date(a.expires_at).getTime() - Date.now()) / 60000)) : null;
 
   return (
-    <motion.div layout exit={{ opacity: 0, height: 0 }} className="rounded-[16px] border border-line bg-paper p-5">
+    <AnimatePresence>{!gone && <motion.div layout exit={{ x: went === "approve" ? 260 : -260, rotate: went === "approve" ? 5 : -5, opacity: 0, height: 0, marginBottom: 0, padding: 0 }} transition={{ type: "spring", bounce: 0.15, duration: 0.6 }} className="lock overflow-hidden rounded-[26px] bg-surface p-5 sm:p-7">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="mb-2 flex items-center gap-2"><Chip tone={k.tone}>{k.label}</Chip><span className="text-[12px] text-faint">{timeAgo(a.created_at)}</span></div>
-          <p className="text-[15.5px] font-semibold leading-snug">{a.title}</p>
-          <p className="mt-1 max-w-[60ch] text-[13.5px] leading-relaxed text-muted">{a.summary}</p>
+          <div className="mb-2 flex items-center gap-2"><Chip tone={k.tone}>{k.label}</Chip><span className="text-[13px] text-ink-2">{timeAgo(a.created_at)}</span></div>
+          <p className="wide text-[24px] font-bold leading-tight">{a.title}</p>
+          <p className="mt-1 max-w-[60ch] text-[15px] leading-relaxed text-ink-2">{a.summary}</p>{reason && !a.summary.includes(reason) && <p className="mt-2 text-[14px] font-semibold text-warn">{reason}</p>}
         </div>
         {minutesLeft != null && minutesLeft < 600 && <span className="num shrink-0 text-[12px] font-medium text-warn">{minutesLeft < 60 ? `${minutesLeft}m left` : `${Math.round(minutesLeft / 60)}h left`}</span>}
       </div>
 
       {quote && (
-        <dl className="num mt-4 grid grid-cols-2 gap-x-6 gap-y-1.5 rounded-[12px] bg-surface p-3.5 text-[13px] sm:grid-cols-4">
-          <Row k="Price" v={usd(quote.priceCents)} />
-          {a.kind === "purchase" ? <><Row k="Shipping" v={quote.shippingPaidBy === "seller" ? "Free" : usd(quote.shippingCents)} /><Row k="Tax" v={usd(quote.taxCents)} /><Row k="You pay" v={usd(quote.totalCents)} strong /></>
-            : <><Row k="Platform fee" v={`−${usd(quote.platformFeeCents)}`} /><Row k="Shipping" v={quote.shippingPaidBy === "buyer" ? "Buyer pays" : `−${usd(quote.shippingCents)}`} /><Row k="You receive" v={usd(quote.sellerNetCents)} strong /></>}
+        <dl className="num mt-5 grid grid-cols-2 gap-x-6 gap-y-3 text-[15px] sm:grid-cols-5">
+          <Row k="Item price" v={usd(quote.priceCents)} />
+          {a.kind === "purchase" ? <><Row k="Shipping" v={quote.shippingPaidBy === "seller" ? "Seller pays" : usd(quote.totalCents - quote.priceCents - quote.taxCents - quote.buyerFeeCents)} /><Row k="Sales tax" v={usd(quote.taxCents)} /><Row k="Platform fee" v={usd(quote.buyerFeeCents)} /><Row k="You pay" v={usd(quote.totalCents)} strong /></>
+            : <><Row k="Platform fee" v={`−${usd(quote.platformFeeCents)}`} /><Row k="Shipping" v={quote.shippingPaidBy === "buyer" ? "Buyer pays" : `−${usd(quote.priceCents - quote.platformFeeCents - quote.sellerNetCents)}`} /><Row k="You receive" v={usd(quote.sellerNetCents)} strong /></>}
         </dl>
       )}
 
@@ -76,11 +78,11 @@ export function ApprovalCard({ a }: { a: Approval }) {
             <Button size="sm" variant="secondary" onClick={() => decide("reject")} loading={busy === "reject"} disabled={!!busy}>{a.kind === "info_request" ? "I don't know" : "Decline"}</Button>
           </>
         )}
-        {a.negotiation_id && <Link href={`/negotiations/${a.negotiation_id}`} className="ml-auto text-[13px] font-medium text-muted hover:text-ink">See the negotiation</Link>}
+        {a.negotiation_id && <Link href={`/negotiations/${a.negotiation_id}`} className="ml-auto text-[14px] font-bold"><span className="meet-line">See the negotiation</span></Link>}
       </div>
-    </motion.div>
+    </motion.div>}</AnimatePresence>
   );
 }
 function Row({ k, v, strong }: { k: string; v: string; strong?: boolean }) {
-  return <div><dt className="text-[11.5px] text-muted">{k}</dt><dd className={strong ? "font-semibold" : ""}>{v}</dd></div>;
+  return <div><dt className="text-[13px] text-ink-2">{k}</dt><dd className={strong ? "wide text-[21px] font-bold leading-tight" : "font-semibold"}>{v}</dd></div>;
 }

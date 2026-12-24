@@ -118,7 +118,7 @@ export function repriceAdvice(s: RepriceSignals): { priceCents: number; reason: 
   if (s.deadlineDays !== null && s.deadlineDays <= 5) { const r = suggest(s.priceCents * 0.92, s.deadlineDays <= 1 ? "Your deadline is a day away." : `Your deadline is ${Math.ceil(s.deadlineDays)} days away.`); if (r) return r; }
   if (s.failedNegotiations >= 2 && s.bestFailedOfferCents) { const r = suggest(Math.max(s.bestFailedOfferCents * 1.04, s.priceCents * 0.88), `${s.failedNegotiations} negotiations ended without a deal, and price was the gap.`); if (r) return r; }
   if (s.competing >= 2 && s.lowestCompetingCents && s.priceCents > s.lowestCompetingCents * 1.08) { const r = suggest(s.lowestCompetingCents * 1.02, `${s.competing} similar items are listed for less.`); if (r) return r; }
-  if (s.valueCents && s.priceCents > s.valueCents * 1.15) { const r = suggest(s.valueCents * 1.05, "The market price has moved below your asking price."); if (r) return r; }
+  if (s.valueCents && s.priceCents > s.valueCents * 1.15) { const r = suggest(s.valueCents * 1.05, "Your asking price is well above what this usually sells for."); if (r) return r; }
   if (s.daysListed >= 7 && s.negotiations === 0 && s.views < 15) return suggest(s.priceCents * 0.95, `No buyer has made an offer in ${Math.floor(s.daysListed)} days.`);
   return null;
 }

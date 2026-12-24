@@ -192,3 +192,15 @@ describe("alerts and delivery", () => {
     expect(digestDue("off", null, now)).toBe(false);
   });
 });
+
+describe("auto-buy categories", () => {
+  const perms = (list: string[]) => ({ auto_purchase_categories: list, restricted_categories: [] });
+  it("treats clearing the list as more authority, because empty means every category", () => {
+    expect(isEscalation(perms(["gaming"]), { auto_purchase_categories: [] })).toBe(true);
+    expect(isEscalation(perms(["gaming"]), { auto_purchase_categories: ["gaming", "phones"] })).toBe(true);
+  });
+  it("treats narrowing as less authority", () => {
+    expect(isEscalation(perms([]), { auto_purchase_categories: ["gaming"] })).toBe(false);
+    expect(isEscalation(perms(["gaming", "phones"]), { auto_purchase_categories: ["gaming"] })).toBe(false);
+  });
+});

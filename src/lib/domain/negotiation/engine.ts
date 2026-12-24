@@ -189,7 +189,7 @@ function templateMessage(side: Side, move: Move, l: Listing, ctx: SideContext, n
   const seed = n.round + l.title.length;
   const comps = ctx.marketCents && ctx.marketConfidence !== "none" ? `comparable sales around ${usd(ctx.marketCents)}` : "the current market";
   const delivery = n.delivery_method === "pickup" ? "local pickup" : "shipping";
-  if (move.action === "accept") return pick([`Deal at ${usd(move.priceCents)}. I'll lock it in and reserve the item now.`, `${usd(move.priceCents)} works. Let's proceed — reserving now.`, `Agreed at ${usd(move.priceCents)}. Moving to checkout.`], seed);
+  if (move.action === "accept") return pick([`Deal at ${usd(move.priceCents)}. I'll lock it in and reserve the item now.`, `${usd(move.priceCents)} works. Reserving it now.`, `Agreed at ${usd(move.priceCents)}. Moving to checkout.`], seed);
   if (move.action === "reject") return side === "buyer"
     ? pick(["Thanks for working with me. We're too far apart on price, so I'll step back for now.", "I appreciate it, but that's outside what I can do. I'll pass for now."], seed)
     : pick(["Thanks for the interest. I can't go lower than my last price, so I'll have to pass.", "Appreciate the offer, but it doesn't work for my seller. Best of luck."], seed);
@@ -197,12 +197,12 @@ function templateMessage(side: Side, move: Move, l: Listing, ctx: SideContext, n
   const p = usd(move.priceCents);
   if (side === "buyer") {
     if (move.tactic === "anchor") return pick([
-      `Hi — I represent a buyer interested in your ${l.title}. Based on ${comps}, I can offer ${p} with immediate payment and ${delivery}.`,
+      `Hi, I represent a buyer interested in your ${l.title}. Based on ${comps}, I can offer ${p} with immediate payment and ${delivery}.`,
       `Hello! My principal is ready to buy today. Given ${comps}, would you accept ${p}? Payment is immediate.`,
     ], seed);
-    if (move.tactic === "split_difference") return pick([`We're close. Shall we meet in the middle at ${p}?`, `Let's split the difference — ${p} and I'll pay right away.`], seed);
+    if (move.tactic === "split_difference") return pick([`We're close. Shall we meet in the middle at ${p}?`, `Let's split the difference: ${p} and I'll pay right away.`], seed);
     if (move.tactic === "final_offer") return `${p} is the most I can do for this one. Happy to close immediately at that.`;
-    return pick([`I can come up to ${p}. Would that work?`, `Thanks — I can do ${p} with immediate payment.`, `How about ${p}? That's in line with ${comps}.`], seed);
+    return pick([`I can come up to ${p}. Would that work?`, `Thanks. I can do ${p} with immediate payment.`, `How about ${p}? That's in line with ${comps}.`], seed);
   }
   const cond = CONDITION_LABEL[l.condition as Condition]?.toLowerCase() ?? l.condition;
   if (n.last_seller_cents === null) return pick([

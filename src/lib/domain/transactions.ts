@@ -51,14 +51,14 @@ export function evaluateSale(input: {
   return { mode: "approval", reason: "You asked to approve sales for this listing" };
 }
 
-const LIMIT_REASON: Record<string, string> = {
+export const LIMIT_REASON: Record<string, string> = {
   per_transaction_limit: "exceeds your per-purchase limit",
   daily_limit: "would exceed your daily spending limit",
   weekly_limit: "would exceed your weekly spending limit",
   monthly_limit: "would exceed your monthly spending limit",
   outstanding_limit: "would exceed the most you allow in open purchases at once",
   mission_budget_exceeded: "would exceed this mission's budget",
-  purchasing_paused: "purchasing is paused",
+  purchasing_paused: "came while purchasing is paused",
 };
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -501,7 +501,7 @@ async function markDelivered(txId: string) {
   const upd = await db().from("transactions").update({ status: "DELIVERED", delivered_at: new Date().toISOString() }).eq("id", txId).in("status", ["SHIPPED", "AWAITING_FULFILLMENT"]).select("*");
   const tx = upd.data?.[0] as Transaction | undefined;
   if (!tx) return;
-  await notify({ userId: tx.buyer_user_id, priority: "important", title: `Delivered: ${tx.item_title}`, body: "Inspect it now — report any issue before the inspection window closes.", link: `/transactions/${tx.id}` });
+  await notify({ userId: tx.buyer_user_id, priority: "important", title: `Delivered: ${tx.item_title}`, body: "Inspect it now, and report any issue before the inspection window closes.", link: `/transactions/${tx.id}` });
   await notify({ userId: tx.seller_user_id, priority: "info", title: `${tx.item_title} was delivered`, body: "Your payout releases after the buyer's inspection window.", link: `/transactions/${tx.id}` });
   await emit("transaction.complete", { transaction_id: tx.id }, { delayMs: serverEnv.inspectionWindowMs, dedupeKey: `complete:${tx.id}` });
 }
@@ -634,7 +634,7 @@ export async function openDispute(txId: string, userId: string, reason: string, 
   const d = must(await db().from("disputes").insert({ transaction_id: tx.id, opened_by: userId, reason, details, evidence: [{ kind: "system", text: `Transaction status before dispute: ${prior}` }, ...evidence] }).select("id").single(), "dispute");
   const other = userId === tx.buyer_user_id ? tx.seller_user_id : tx.buyer_user_id;
   await notify({ userId: other, priority: "action", title: `Dispute opened: ${tx.item_title}`, body: "Add your side and any evidence. A marketplace specialist reviews every dispute.", link: `/transactions/${tx.id}` });
-  await notify({ userId, priority: "important", title: "Dispute submitted", body: "A human specialist will review the evidence — no automated final decisions.", link: `/transactions/${tx.id}` });
+  await notify({ userId, priority: "important", title: "Dispute submitted", body: "A human specialist will review the evidence. Nothing is decided automatically.", link: `/transactions/${tx.id}` });
   return { ok: true, disputeId: d.id };
 }
 

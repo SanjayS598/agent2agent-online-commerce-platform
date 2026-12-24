@@ -24,14 +24,14 @@ export function SendAgent({ listingId, title, priceCents, estimateCents, shippin
   }
   return (
     <>
-      <Button size="lg" variant="bid" className="w-full" onClick={() => setOpen(true)}><Bot className="size-[18px]" />Send my agent</Button>
+      <Button size="lg" variant="bid" className="w-full" onClick={() => setOpen(true)}><Bot className="size-5" strokeWidth={2.6} />Send my agent</Button>
       <Dialog open={open} onOpenChange={setOpen} title={`Negotiate for ${title}`} description="Your agent opens below your target, concedes slowly, and never goes above your limit. Neither number is shown to the seller.">
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <Field label="Hoping for" hint="Price only"><MoneyInput cents={target} onCents={setTarget} /></Field>
             <Field label="Absolute limit" hint="All-in: price, shipping and tax"><MoneyInput cents={max} onCents={setMax} /></Field>
           </div>
-          <p className="num rounded-[10px] bg-surface px-3 py-2 text-[13px] text-ink-2">Asking {usd(priceCents)}{estimateCents ? `. Similar items sold for about ${usd(estimateCents)}.` : "."}</p>
+          <p className="num rounded-[14px] bg-surface px-4 py-3 text-[14px] font-semibold text-ink-2">Asking {usd(priceCents)}{estimateCents ? `. Similar items sold for about ${usd(estimateCents)}.` : "."}</p>
           <Field label="Anything your agent should know" hint="Optional. For example: only if it includes the original box."><Textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={600} className="min-h-20" /></Field>
           <div className="flex justify-end gap-2 pt-1">
             <Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
