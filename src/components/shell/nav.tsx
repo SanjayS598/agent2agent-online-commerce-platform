@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "motion/react";
-import { Boxes, Handshake, Heart, House, Menu, Receipt, Settings, ShieldHalf, Store, Tag, Target, Wallet, Zap } from "lucide-react";
+import { Boxes, Handshake, Heart, House, Menu, Share2, Receipt, Settings, ShieldHalf, Store, Tag, Target, Wallet, Zap } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { AgentMark } from "@/components/ui";
 import { Wordmark } from "@/components/wordmark";
@@ -21,6 +21,7 @@ const MORE: Item[] = [
   { href: "/negotiations", label: "Negotiations", icon: Handshake, count: "negotiations" },
   { href: "/transactions", label: "Transactions", icon: Receipt },
   { href: "/wishlist", label: "Wishlist", icon: Heart },
+  { href: "/connections", label: "Marketplaces", icon: Share2 },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 const MODE = { scout: "Scout", negotiate: "Negotiate", autonomous: "Autonomous" } as Record<string, string>;
@@ -34,7 +35,7 @@ export function Sidebar({ counts, isStaff, agent, pro }: { counts: Counts; isSta
     const c = it.count ? counts[it.count] : 0;
     return (
       <Link key={it.href} href={it.href} aria-current={on ? "page" : undefined} data-tour={`nav-${it.href.slice(1)}`}
-        className={cn("group relative flex items-center gap-3 rounded-[12px] px-3", big ? "h-12 text-[18px]" : "h-9 text-[14px]", on ? "font-bold text-white" : big ? "font-bold text-ink" : "font-semibold text-ink-2 hover:text-ink")}>
+        className={cn("group relative flex items-center gap-3 rounded-[12px] px-3", big ? "h-11 text-[16px]" : "h-9 text-[14px]", on ? "font-bold text-white" : big ? "font-bold text-ink" : "font-semibold text-ink-2 hover:text-ink")}>
         {on && <motion.span layoutId="nav-active" className="absolute inset-0 overflow-hidden rounded-[12px] bg-ink" transition={spring}><span className="absolute inset-y-0 left-0 w-1.5 bg-bid" /><span className="absolute inset-y-0 right-0 w-1.5 bg-ask" /></motion.span>}
         <it.icon className={cn("lean relative", big ? "size-5" : "size-4")} strokeWidth={2.4} />
         <span className="thicken relative flex-1">{it.label}</span>
@@ -43,11 +44,11 @@ export function Sidebar({ counts, isStaff, agent, pro }: { counts: Counts; isSta
     );
   };
   return (
-    <aside className="fixed inset-y-0 left-0 z-30 hidden w-[248px] flex-col overflow-y-auto bg-paper px-3 py-5 lg:flex">
+    <aside className="fixed inset-y-0 left-0 z-30 hidden w-[240px] flex-col overflow-y-auto border-r border-line bg-paper px-3 pb-4 pt-4 lg:flex">
       <div className="px-3"><Wordmark href="/home" /></div>
-      <nav className="mt-8 flex flex-col gap-0.5" aria-label="Main">{MAIN.map((i) => row(i, true))}</nav>
-      <nav className="mb-6 mt-5 flex flex-col gap-0.5 border-t-2 border-line pt-5" aria-label="More">{more.map((i) => row(i, false))}</nav>
-      <Link href="/settings?tab=agent" className="group mt-auto flex items-center gap-3 rounded-[16px] bg-surface p-3">
+      <nav className="mt-6 flex flex-col gap-0.5" aria-label="Main">{MAIN.map((i) => row(i, true))}</nav>
+      <nav className="mb-6 mt-4 flex flex-col gap-0.5 border-t border-line pt-4" aria-label="More">{more.map((i) => row(i, false))}</nav>
+      <Link href="/settings?tab=agent" className="group mt-auto flex items-center gap-3 rounded-[12px] border border-line p-3 hover:border-line-2">
         <span className="lean"><AgentMark handle={agent.handle} size={38} /></span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[14px] font-bold">{agent.name}</span>

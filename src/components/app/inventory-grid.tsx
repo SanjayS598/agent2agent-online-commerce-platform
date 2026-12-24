@@ -35,8 +35,8 @@ export function InventoryGrid({ items, categories, focus }: { items: Item[]; cat
         <motion.div layout className="grid gap-x-5 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
           <AnimatePresence mode="popLayout">
           {shown.map((i) => (
-            <motion.div layout key={i.id} id={`item-${i.id}`} exit={{ opacity: 0, scaleX: 0.6 }} transition={{ type: "spring", stiffness: 220, damping: 26 }} className={cn("group", focus === i.id && "rounded-[28px] ring-4 ring-bid ring-offset-8")}>
-              <div className="seam seam-scroll relative aspect-[4/3] overflow-hidden rounded-[22px] bg-surface">
+            <motion.div layout key={i.id} id={`item-${i.id}`} exit={{ opacity: 0, scaleX: 0.6 }} transition={{ type: "spring", stiffness: 220, damping: 26 }} className={cn("group", focus === i.id && "rounded-[var(--radius-panel)] ring-4 ring-bid ring-offset-8")}>
+              <div className="seam seam-scroll relative aspect-[4/3] overflow-hidden rounded-[14px] bg-surface">
                 <ItemImage src={i.image} title={i.title} imgClassName="transition-transform duration-700 ease-[var(--ease-out-quint)] group-hover:scale-[1.07]" />
                 <div className="absolute left-3 top-3 flex gap-1.5">{i.never_sell ? <Chip tone="ink">Never sell</Chip> : i.visibility === "listed" ? <Chip tone="ink" live>Listed</Chip> : i.visibility === "discoverable" ? <Chip tone="bid">Open to offers</Chip> : <Chip className="bg-paper">Private</Chip>}</div>
                 <Dropdown.Root>

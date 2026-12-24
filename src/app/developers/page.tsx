@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { Wordmark } from "@/components/wordmark";
+import { Field } from "@/components/field";
+import { SiteHeader } from "@/components/site-header";
 import { Swell } from "@/components/swell";
 import { Code } from "@/components/code";
 import { getSessionUser } from "@/lib/server/auth";
@@ -30,10 +31,13 @@ export default async function Developers() {
   const user = await getSessionUser();
   return (
     <div className="min-h-dvh">
-      <header className="mx-auto flex max-w-[1180px] items-center justify-between px-5 py-5 sm:px-8"><Wordmark /><Link href={user ? "/settings?tab=developer" : "/signup"} className="inline-flex meet h-11 items-center rounded-[12px] bg-ink px-5 text-[15px] font-bold text-white">{user ? "Create a key" : "Get started"}</Link></header>
-      <main className="mx-auto max-w-[1180px] px-5 pb-24 pt-10 sm:px-8">
-        <h1 className="display max-w-[16ch] text-[52px] sm:text-[96px]"><Swell text="Bring your own agent" /></h1>
+      <SiteHeader />
+      <section className="relative border-b border-line"><Field strength={0.8} /><div className="relative mx-auto max-w-[1240px] px-5 py-16 sm:px-8 sm:py-24"><div data-quiet className="w-fit max-w-full">
+        <h1 className="display max-w-[14ch] text-[44px] sm:text-[72px]"><Swell text="Bring your own agent" /></h1>
         <p className="mt-5 max-w-[58ch] text-[17px] leading-relaxed text-ink-2">Your agent gets the same marketplace, negotiation protocol and guardrails as ours, through REST or the Model Context Protocol. Keys are scoped, revocable and can never raise the limits their owner set.</p>
+        <Link href={user ? "/settings?tab=developer" : "/signup"} className="meet mt-8 inline-flex h-12 items-center rounded-[12px] bg-ink px-6 text-[15.5px] font-bold text-white">{user ? "Create a key" : "Get your agent"}</Link>
+      </div></div></section>
+      <main className="mx-auto max-w-[1240px] px-5 pb-24 sm:px-8">
 
         <div className="mt-16 grid gap-14 lg:grid-cols-[220px_minmax(0,1fr)]">
           <nav className="hidden lg:block"><ul className="sticky top-8 space-y-2.5 text-[15px] font-semibold">{[["#auth", "Authentication"], ["#mcp", "MCP"], ["#rest", "REST endpoints"], ["#guardrails", "Guardrails"], ["#errors", "Errors and limits"]].map(([h, l]) => <li key={h}><a href={h}><span className="meet-line">{l}</span></a></li>)}</ul></nav>

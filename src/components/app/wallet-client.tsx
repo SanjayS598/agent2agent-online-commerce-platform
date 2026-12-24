@@ -27,7 +27,7 @@ export function PaymentMethods({ methods }: { methods: PM[] }) {
     <div>
       <div className="grid gap-3 sm:grid-cols-2">
         {methods.map((m) => (
-          <div key={m.id} className={cn("relative overflow-hidden rounded-[26px] p-6 transition-transform duration-500 ease-[var(--ease-snap)] hover:-rotate-1 hover:scale-[1.02]", m.is_default ? "bg-ink text-white" : "bg-surface")}>
+          <div key={m.id} className={cn("relative overflow-hidden rounded-[var(--radius-panel)] p-6 transition-transform duration-500 ease-[var(--ease-snap)] hover:-rotate-1 hover:scale-[1.02]", m.is_default ? "bg-ink text-white" : "bg-surface")}>
             <div className="flex items-start justify-between"><CreditCard className="size-7" strokeWidth={2.4} />{m.is_default && <span className="text-[14px] font-bold">Default</span>}</div>
             <p className="display num mt-9 text-[34px]">•••• {m.last4}</p>
             <div className={cn("mt-1 flex items-center justify-between text-[14px]", m.is_default ? "text-white/80" : "text-ink-2")}>
@@ -40,7 +40,7 @@ export function PaymentMethods({ methods }: { methods: PM[] }) {
             </div>
           </div>
         ))}
-        <button onClick={() => setOpen(true)} className="grid group min-h-[190px] place-items-center rounded-[26px] border-[3px] border-dashed border-line-2 text-[17px] font-bold transition-colors hover:border-ink hover:text-ink">
+        <button onClick={() => setOpen(true)} className="grid group min-h-[190px] place-items-center rounded-[var(--radius-panel)] border-[3px] border-dashed border-line-2 text-[17px] font-bold transition-colors hover:border-ink hover:text-ink">
           <span className="flex items-center gap-2"><Plus className="size-6 transition-transform duration-500 ease-[var(--ease-snap)] group-hover:rotate-180" strokeWidth={3} />Add a card</span>
         </button>
       </div>
@@ -68,7 +68,7 @@ export function PayoutSetup({ accounts }: { accounts: Account[] }) {
   return (
     <div className="snap space-y-2">
       {accounts.map((a) => (
-        <div key={a.id} className="flex flex-wrap items-center gap-4 rounded-[22px] bg-surface p-5">
+        <div key={a.id} className="flex flex-wrap items-center gap-4 rounded-[14px] bg-surface p-5">
           <Landmark className="size-7" strokeWidth={2.4} />
           <div className="min-w-0 flex-1"><p className="text-[17px] font-bold">{a.bank_name}</p><p className="num text-[14px] text-ink-2">Ending {a.last4}{a.is_default ? ", your payouts go here" : ""}</p></div>
           {a.status !== "active" && <Chip tone="warn">{a.status === "pending" ? "Finish setup" : a.status}</Chip>}

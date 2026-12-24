@@ -5,7 +5,7 @@ import { cn } from "@/lib/cn";
 
 export function Gallery({ images, title }: { images: string[]; title: string }) {
   const [i, setI] = useState(0);
-  if (!images.length) return <div className="aspect-square rounded-[20px] bg-surface" />;
+  if (!images.length) return <div className="aspect-square rounded-[14px] bg-surface" />;
   return (
     <div>
       <div className="relative seam aspect-square overflow-hidden rounded-[32px] bg-surface">

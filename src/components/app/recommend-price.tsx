@@ -31,7 +31,7 @@ export function RecommendPrice({ input, disabled, selected, onPick }: { input: (
       <AnimatePresence>
         {rec && !rec.available && <motion.p initial={{ opacity: 0, x: -24 }} animate={{ opacity: 1, x: 0 }} className="mt-4 rounded-[14px] bg-warn-soft px-4 py-3 text-[14px] font-medium">There isn&apos;t enough price data on this item to suggest a number. Look at what similar things sell for and choose your own price.</motion.p>}
         {rec?.available && (
-          <motion.div key={rec.valueCents} initial={{ opacity: 0, scaleX: 0.88 }} animate={{ opacity: 1, scaleX: 1 }} transition={{ type: "spring", bounce: 0.3, duration: 0.6 }} className="mt-5 rounded-[24px] bg-surface p-5 sm:p-6">
+          <motion.div key={rec.valueCents} initial={{ opacity: 0, scaleX: 0.88 }} animate={{ opacity: 1, scaleX: 1 }} transition={{ type: "spring", bounce: 0.3, duration: 0.6 }} className="mt-5 rounded-[var(--radius-panel)] bg-surface p-5 sm:p-6">
             <div className="flex flex-wrap items-baseline justify-between gap-3">
               <p className="text-[14px] font-semibold text-ink-2">Market range <span className="num wide ml-1 text-[22px] font-bold text-ink">{usd(rec.lowCents)} to {usd(rec.highCents)}</span></p>
               <Chip tone={TONE[rec.confidence]}>{rec.confidence} confidence</Chip>

@@ -1,6 +1,7 @@
 import "server-only";
 import { db } from "@/lib/supabase/admin";
 import { serverEnv } from "@/lib/env";
+import { ebayAppToken as ebayToken, ebayHosts } from "@/lib/marketplaces/ebay";
 import { log } from "@/lib/log";
 import { usd } from "@/lib/money";
 import { CATALOG_BY_KEY } from "@/lib/catalog";
@@ -12,26 +13,13 @@ export interface ExternalOffer { source: string; externalId: string; title: stri
 /** A marketplace reached through its official API. Discovery and referral only: people check out on that site. */
 interface Marketplace { id: string; name: string; enabled(): boolean; search(q: { text: string; maxCents: number; conditions: string }): Promise<ExternalOffer[]> }
 
-let token: { value: string; until: number } | null = null;
-async function ebayToken() {
-  if (token && token.until > Date.now() + 60_000) return token.value;
-  const r = await fetch("https://api.ebay.com/identity/v1/oauth2/token", {
-    method: "POST", signal: AbortSignal.timeout(10_000),
-    headers: { "content-type": "application/x-www-form-urlencoded", authorization: `Basic ${Buffer.from(`${serverEnv.ebayClientId}:${serverEnv.ebayClientSecret}`).toString("base64")}` },
-    body: new URLSearchParams({ grant_type: "client_credentials", scope: "https://api.ebay.com/oauth/api_scope" }),
-  });
-  if (!r.ok) throw new Error(`eBay sign-in failed (${r.status})`);
-  const j = (await r.json()) as { access_token: string; expires_in: number };
-  token = { value: j.access_token, until: Date.now() + j.expires_in * 1000 };
-  return token.value;
-}
 interface EbayItem { itemId: string; title: string; price?: { value: string; currency: string }; shippingOptions?: { shippingCost?: { value: string } }[]; condition?: string; seller?: { feedbackPercentage?: string }; itemWebUrl: string; itemAffiliateWebUrl?: string }
 const cents = (v?: string) => (v === undefined ? null : Math.round(Number(v) * 100));
 
 const ebay: Marketplace = {
   id: "ebay", name: "eBay", enabled: () => !!(serverEnv.ebayClientId && serverEnv.ebayClientSecret),
   async search({ text, maxCents, conditions }) {
-    const url = new URL("https://api.ebay.com/buy/browse/v1/item_summary/search");
+    const url = new URL(`${ebayHosts().api}/buy/browse/v1/item_summary/search`);
     url.search = new URLSearchParams({ q: text.slice(0, 100), limit: "12", filter: `price:[..${(maxCents / 100).toFixed(2)}],priceCurrency:USD,buyingOptions:{FIXED_PRICE},conditions:{${conditions}}` }).toString();
     const r = await fetch(url, { signal: AbortSignal.timeout(10_000), headers: { authorization: `Bearer ${await ebayToken()}`, "x-ebay-c-marketplace-id": "EBAY_US", ...(serverEnv.ebayCampaignId ? { "x-ebay-c-enduserctx": `affiliateCampaignId=${serverEnv.ebayCampaignId}` } : {}) } });
     if (!r.ok) throw new Error(`eBay search failed (${r.status})`);

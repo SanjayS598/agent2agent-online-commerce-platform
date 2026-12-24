@@ -179,7 +179,7 @@ function noEnterSubmit(e: React.KeyboardEvent<HTMLFormElement>) {
   const t = e.target as HTMLElement;
   if (e.key === "Enter" && t.tagName === "INPUT") e.preventDefault();
 }
-function H({ title, body }: { title: string; body: string }) { return <div className="mb-2"><h1 className="display text-[44px] sm:text-[64px]"><Swell text={title} /></h1><p className="mt-3 text-[15.5px] leading-relaxed text-ink-2">{body}</p></div>; }
+function H({ title, body }: { title: string; body: string }) { return <div className="mb-2"><h1 className="display text-[34px] sm:text-[44px]"><Swell text={title} /></h1><p className="mt-3 text-[15.5px] leading-relaxed text-ink-2">{body}</p></div>; }
 function Nav({ busy, back, onNext, label = "Continue", disabled }: { busy: boolean; back?: () => void; onNext?: () => void; label?: string; disabled?: boolean }) {
   return <div className="flex items-center gap-2 pt-4">{back && <Button type="button" variant="ghost" onClick={back}>Back</Button>}<Button type={onNext ? "button" : "submit"} onClick={onNext} size="lg" className="ml-auto min-w-36" loading={busy} disabled={disabled}>{label}</Button></div>;
 }

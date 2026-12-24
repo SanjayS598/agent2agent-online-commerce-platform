@@ -20,11 +20,11 @@ export function FeeCalculator({ freeBps, proBps, proCents }: { freeBps: number; 
   return (
     <div>
       <p className="text-[17px] font-semibold text-ink-2">You keep</p>
-      <p className="display text-[76px] leading-none sm:text-[140px]" aria-live="polite"><Odometer value={usd(net)} /></p>
-      <div className="mt-8 flex h-20 gap-1.5 overflow-hidden sm:h-24" role="img" aria-label={`${usd(net)} to you, ${usd(fee)} fee, ${usd(s)} shipping`}>
-        <motion.div className="h-full rounded-[18px] bg-ink" initial={reduce ? false : { width: "0%" }} animate={{ width: `${pct(net)}%` }} transition={spring} />
-        {s > 0 && <motion.div className="h-full rounded-[14px] bg-bid" initial={{ width: "0%" }} animate={{ width: `${pct(s)}%` }} transition={spring} />}
-        <motion.div className="h-full min-w-2 rounded-[14px] bg-ask" initial={reduce ? false : { width: "60%" }} animate={{ width: `${pct(fee)}%` }} transition={spring} />
+      <p className="display text-[64px] leading-none sm:text-[96px]" aria-live="polite"><Odometer value={usd(net)} /></p>
+      <div className="mt-8 flex h-14 gap-1.5 overflow-hidden sm:h-16" role="img" aria-label={`${usd(net)} to you, ${usd(fee)} fee, ${usd(s)} shipping`}>
+        <motion.div className="h-full rounded-[12px] bg-ink" initial={reduce ? false : { width: "0%" }} animate={{ width: `${pct(net)}%` }} transition={spring} />
+        {s > 0 && <motion.div className="h-full rounded-[12px] bg-bid" initial={{ width: "0%" }} animate={{ width: `${pct(s)}%` }} transition={spring} />}
+        <motion.div className="h-full min-w-2 rounded-[12px] bg-ask" initial={reduce ? false : { width: "60%" }} animate={{ width: `${pct(fee)}%` }} transition={spring} />
       </div>
       <dl className="num mt-4 flex flex-wrap gap-x-8 gap-y-2 text-[15px] font-semibold">
         {([["You", net, "bg-ink"], ...(s ? [["Shipping", s, "bg-bid"]] : []), [`Platform fee, ${bps / 100}%`, fee, "bg-ask"]] as [string, number, string][]).map(([k, v, c]) => <div key={k} className="flex items-center gap-2"><span className={`size-3 rounded-[4px] ${c}`} /><dt className="text-ink-2">{k}</dt><dd>{usd(v)}</dd></div>)}

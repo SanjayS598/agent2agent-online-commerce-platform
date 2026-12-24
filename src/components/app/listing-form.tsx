@@ -76,10 +76,10 @@ export function ListingForm({ prefill, categories, feeBps, shipping }: { prefill
   return (
     <form onSubmit={(e) => { e.preventDefault(); void submit(true); }} className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_300px]">
       <div className="min-w-0 space-y-14">
-        {prefill.missionId && <div className="rounded-[18px] bg-bid-soft px-5 py-4 text-[14.5px] font-medium">This is the selling half of {prefill.missionTitle ? <b className="font-bold">{prefill.missionTitle}</b> : "your upgrade"}. <Switch checked={wait} onCheckedChange={setWait} label="Publish only after my replacement arrives" description="You're never left without one." /></div>}
+        {prefill.missionId && <div className="rounded-[14px] bg-bid-soft px-5 py-4 text-[14.5px] font-medium">This is the selling half of {prefill.missionTitle ? <b className="font-bold">{prefill.missionTitle}</b> : "your upgrade"}. <Switch checked={wait} onCheckedChange={setWait} label="Publish only after my replacement arrives" description="You're never left without one." /></div>}
         <Block title="Photos">
           <div onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={(e) => { e.preventDefault(); setDrag(false); void add(e.dataTransfer.files); }} className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-            {!media.length && prefill.images?.map((src) => /* eslint-disable-next-line @next/next/no-img-element */ <img key={src} src={src} alt="" className="seam aspect-square w-full rounded-[18px] object-cover" />)}
+            {!media.length && prefill.images?.map((src) => /* eslint-disable-next-line @next/next/no-img-element */ <img key={src} src={src} alt="" className="seam aspect-square w-full rounded-[14px] object-cover" />)}
             <AnimatePresence>
               {media.map((m) => (
                 <motion.div key={m.path} layout initial={{ clipPath: "inset(0 50% 0 50% round 18px)" }} animate={{ clipPath: "inset(0 0% 0 0% round 18px)" }} exit={{ clipPath: "inset(0 50% 0 50% round 18px)" }} transition={{ type: "spring", stiffness: 170, damping: 24 }} className="relative aspect-square">
@@ -88,8 +88,8 @@ export function ListingForm({ prefill, categories, feeBps, shipping }: { prefill
                 </motion.div>
               ))}
             </AnimatePresence>
-            {uploading > 0 && <div className="grid aspect-square place-items-center rounded-[18px] bg-surface"><span className="live-dot scale-150" /></div>}
-            <button type="button" onClick={() => file.current?.click()} className={cn("group grid aspect-square place-items-center rounded-[18px] text-center transition-colors duration-300", media.length || prefill.images?.length ? "" : "col-span-3 aspect-auto h-44 sm:col-span-5", drag ? "bg-bid text-white" : "bg-surface hover:bg-line")}>
+            {uploading > 0 && <div className="grid aspect-square place-items-center rounded-[14px] bg-surface"><span className="live-dot scale-150" /></div>}
+            <button type="button" onClick={() => file.current?.click()} className={cn("group grid aspect-square place-items-center rounded-[14px] text-center transition-colors duration-300", media.length || prefill.images?.length ? "" : "col-span-3 aspect-auto h-44 sm:col-span-5", drag ? "bg-bid text-white" : "bg-surface hover:bg-line")}>
               <span><ImagePlus className="lean mx-auto size-8" strokeWidth={2.4} /><span className="mt-2 block text-[14px] font-bold">{drag ? "Drop them" : "Add photos or video"}</span></span>
             </button>
             <input ref={file} type="file" hidden multiple accept="image/jpeg,image/png,image/webp,image/heic,video/mp4,video/quicktime" onChange={(e) => { void add(e.target.files); e.target.value = ""; }} />
@@ -106,7 +106,7 @@ export function ListingForm({ prefill, categories, feeBps, shipping }: { prefill
             <Field label="Model"><Input value={f.model} onChange={(e) => set("model", e.target.value)} maxLength={80} /></Field>
           </div>
           <Reveal show={fields.length > 0}>
-            <div key={f.category} className="snap grid gap-3 rounded-[20px] bg-surface p-4 sm:grid-cols-2 sm:p-5">
+            <div key={f.category} className="snap grid gap-3 rounded-[14px] bg-surface p-4 sm:grid-cols-2 sm:p-5">
               {fields.map((q) => (
                 <Field key={q.key} label={q.ask} hint={q.unit ? `In ${q.unit}` : undefined}>
                   {q.kind === "choice" || q.kind === "boolean" ? <Select value={String(specs[q.key] ?? "")} onChange={(e) => setSpecs((s) => ({ ...s, [q.key]: e.target.value }))}><option value="">Skip</option>{(q.kind === "boolean" ? ["Yes", "No"] : q.options ?? []).map((o) => <option key={o}>{o}</option>)}</Select>
@@ -151,7 +151,7 @@ export function ListingForm({ prefill, categories, feeBps, shipping }: { prefill
       </div>
 
       <aside className="lg:sticky lg:top-24 lg:self-start">
-        <div className="lock rounded-[28px] bg-ink p-6 text-white">
+        <div className="lock rounded-[var(--radius-panel)] bg-ink p-6 text-white">
           <p className="text-[14px] font-semibold text-white/80">You&apos;d receive</p>
           <motion.p key={net ?? 0} initial={{ scaleY: 0.6, opacity: 0.4 }} animate={{ scaleY: 1, opacity: 1 }} transition={{ type: "spring", bounce: 0.5, duration: 0.45 }} className="display num mt-2 origin-bottom text-[48px]">{net ? usd(Math.round(net / 100) * 100) : "$0"}</motion.p>
           <dl className="num mt-5 space-y-2 border-t-2 border-white/15 pt-4 text-[14px]">

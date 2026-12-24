@@ -18,11 +18,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const counts = { approvals: approvals.count ?? 0, negotiations: negs.count ?? 0 };
   const isStaff = user.role === "admin" || user.role === "support";
   return (
-    <div className="min-h-dvh lg:pl-[248px]">
+    <div className="min-h-dvh lg:pl-[240px]">
       <Sidebar pro={plan === "pro"} counts={counts} isStaff={isStaff} agent={{ name: agent.name, handle: agent.handle, status: agent.status, mode: agent.autonomy_mode }} />
       <div className="flex min-h-dvh flex-col">
         <Topbar unread={unread.count ?? 0} agentStatus={agent.status} userName={user.displayName} avatarUrl={user.avatarUrl} />
-        <main className="mx-auto w-full max-w-[1180px] flex-1 overflow-x-clip px-4 pb-40 pt-6 sm:px-8 lg:pb-28">{children}</main>
+        <main className="mx-auto w-full max-w-[1200px] flex-1 overflow-x-clip px-4 pb-40 pt-8 sm:px-8 lg:pb-28">{children}</main>
       </div>
       <MobileNav counts={counts} />
       <AgentDock agentName={agent.name} agentHandle={agent.handle} />

@@ -38,7 +38,7 @@ export function AgentSettings({ agent }: { agent: { name: string; handle: string
       </div>
       <p className="num -mt-6 text-[13px] text-muted">@{agent.handle}, rated {Number(agent.reputation_score).toFixed(1)} across {agent.completed_transactions} deals</p>
       <div>
-        <h3 className="wide mb-1 text-[25px] font-bold">How much it does on its own</h3>
+        <h3 className="wide mb-1 text-[20px] font-bold">How much it does on its own</h3>
         <p className="mb-4 text-[13.5px] text-muted">You can change this per mission too. Spending limits always apply.</p>
         <div className="grid gap-2 sm:grid-cols-3" role="radiogroup">
           {MODES.map((m) => (

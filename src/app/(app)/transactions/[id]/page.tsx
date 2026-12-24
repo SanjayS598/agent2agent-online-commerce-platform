@@ -66,10 +66,10 @@ export default async function TxPage({ params }: { params: Promise<{ id: string 
       <Link href="/transactions" className="mb-6 inline-block text-[15px] font-bold"><span className="meet-line">Transactions</span></Link>
       <div className="flex flex-wrap items-center gap-5">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        {img && <img src={img} alt="" className="seam size-24 rounded-[22px] object-cover sm:size-32" />}
+        {img && <img src={img} alt="" className="seam size-24 rounded-[14px] object-cover sm:size-32" />}
         <div className="min-w-0 flex-1 basis-[200px]">
           <p className="num text-[15px] font-semibold text-ink-2">{role === "buyer" ? "Purchase" : "Sale"} {t.reference}</p>
-          <h1 className="display mt-1 text-[32px] sm:text-[48px]"><Swell text={t.item_title} /></h1>
+          <h1 className="display mt-1 text-[28px] sm:text-[36px]"><Swell text={t.item_title} /></h1>
           <div className="mt-2 flex flex-wrap items-center gap-2"><Chip tone={s.tone} live={s.live}>{s.label}</Chip>{t.status_reason && <span className="text-[14px] text-ink-2">{t.status_reason}</span>}</div>
         </div>
         {t.negotiation_id && <Button variant="secondary" href={`/negotiations/${t.negotiation_id}`}>See the negotiation</Button>}
@@ -98,18 +98,18 @@ export default async function TxPage({ params }: { params: Promise<{ id: string 
         <div className="space-y-10">
           {sh && (
             <section>
-              <h2 className="wide mb-4 text-[25px] font-bold leading-tight">{sh.method === "pickup" ? "Pickup" : "Delivery"}</h2>
+              <h2 className="wide mb-4 text-[20px] font-bold leading-tight">{sh.method === "pickup" ? "Pickup" : "Delivery"}</h2>
               {sh.method === "pickup" ? (
                 <div className="space-y-4">
-                  <div className="flex gap-3 rounded-[20px] bg-surface p-5">
+                  <div className="flex gap-3 rounded-[14px] bg-surface p-5">
                     <MapPin className="mt-0.5 size-5 shrink-0" />
                     <div><p className="text-[15px] font-semibold">{sh.pickup_location?.label}</p><p className="text-[13.5px] text-muted">{[sh.pickup_location?.line1, sh.pickup_location?.city].filter(Boolean).join(", ")}</p>{sh.pickup_at && <p className="wide num mt-1.5 text-[20px] font-bold">{fmt(sh.pickup_at)}</p>}</div>
                   </div>
                   {pickupOpen && <PickupTime id={t.id} role={role} proposal={proposal} current={sh.pickup_at} />}
                   {role === "buyer" && t.confirmation_code && sh.status !== "handed_over" && (
-                    <div className="lock rounded-[26px] bg-ink p-7 text-white">
+                    <div className="lock rounded-[var(--radius-panel)] bg-ink p-7 text-white">
                       <p className="text-[15px] font-semibold text-white/80">Your handover code</p>
-                      <p className="display num mt-2 text-[56px] sm:text-[84px]"><Odometer value={t.confirmation_code} className="gap-[.08em]" /></p>
+                      <p className="display num mt-2 text-[44px] sm:text-[60px]"><Odometer value={t.confirmation_code} className="gap-[.08em]" /></p>
                       <p className="mt-2 max-w-[44ch] text-[14px] leading-relaxed text-white/80">Inspect the item first. Give this code to the seller only when you&apos;re happy with it. That&apos;s what releases their payment.</p>
                     </div>
                   )}
@@ -117,7 +117,7 @@ export default async function TxPage({ params }: { params: Promise<{ id: string 
                 </div>
               ) : (
                 <div className="space-y-4">
-                  <div className="flex flex-wrap items-center gap-3 rounded-[20px] bg-surface p-5">
+                  <div className="flex flex-wrap items-center gap-3 rounded-[14px] bg-surface p-5">
                     <Package className="size-5" />
                     <div className="flex-1"><p className="text-[15px] font-semibold">{sh.carrier ?? "Carrier"} {sh.service}</p>{sh.tracking_number && <Link href={`/track/${sh.tracking_number}`} className="num text-[13.5px] text-muted underline-offset-2 hover:underline">{sh.tracking_number}</Link>}</div>
                     {sh.eta && <p className="num text-[13.5px]">Arrives {new Date(sh.eta).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</p>}
@@ -138,7 +138,7 @@ export default async function TxPage({ params }: { params: Promise<{ id: string 
             </section>
           )}
           {dispute && (
-            <section className="rounded-[22px] bg-bad-soft p-6">
+            <section className="rounded-[14px] bg-bad-soft p-6">
               <p className="text-[15px] font-semibold">Dispute: {dispute.reason}</p>
               <p className="mt-1 text-[13.5px] text-ink-2">{dispute.resolution ?? (dispute.status === "open" ? "A person on our team is reviewing it. Payouts are on hold until it's settled." : dispute.status.replace(/_/g, " "))}</p>
             </section>
@@ -148,12 +148,12 @@ export default async function TxPage({ params }: { params: Promise<{ id: string 
               {role === "buyer" ? <BuyerActions id={t.id} status={t.status} canReturn={canReturn} canCancel={canCancel} /> : <SellerActions id={t.id} status={t.status} returns={returns ?? []} />}
             </section>
           )}
-          {t.status === "COMPLETED" && !review && <section><h2 className="wide mb-3 text-[25px] font-bold leading-tight">Leave a review</h2><ReviewForm id={t.id} role={role} /></section>}
+          {t.status === "COMPLETED" && !review && <section><h2 className="wide mb-3 text-[20px] font-bold leading-tight">Leave a review</h2><ReviewForm id={t.id} role={role} /></section>}
           {review && <p className="text-[13.5px] text-muted">You rated this {review.rating} out of 5.</p>}
         </div>
 
         <aside>
-          <div className="lock rounded-[28px] bg-surface p-6">
+          <div className="lock rounded-[var(--radius-panel)] bg-surface p-6">
             <h2 className="wide mb-4 text-[22px] font-bold">Receipt</h2>
             <dl className="num space-y-2.5 text-[15px]">
               {lines.map(([k, v, strong]) => <div key={k} className={cn("flex justify-between", strong && "wide border-t-[3px] border-ink pt-3.5 text-[22px] font-bold")}><dt className={strong ? "" : "text-ink-2"}>{k}</dt><dd>{v}</dd></div>)}

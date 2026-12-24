@@ -25,9 +25,9 @@ export function OwnerListingControls({ l }: { l: OwnerListing }) {
   const editable = ["active", "draft", "withdrawn"].includes(l.status);
   const net = price ? sellerNet(price, l.feeBps, l.sellerShippingCents) : 0;
   return (
-    <div className="lock space-y-5 rounded-[28px] bg-surface p-5 sm:p-6">
+    <div className="lock space-y-5 rounded-[var(--radius-panel)] bg-surface p-5 sm:p-6">
       {l.advice && editable && (
-        <div className="snap flex flex-wrap items-center gap-3 rounded-[18px] bg-ink p-4 text-white">
+        <div className="snap flex flex-wrap items-center gap-3 rounded-[14px] bg-ink p-4 text-white">
           <p className="min-w-[180px] flex-1 text-[14px] font-medium"><b className="num wide block text-[22px] font-bold">Consider {usd(l.advice.priceCents)}</b>{l.advice.reason}</p>
           <Button size="sm" className="bg-white text-ink hover:text-white" loading={busy === "advice"} onClick={() => act({ action: "update", priceCents: l.advice!.priceCents }, `Now asking ${usd(l.advice!.priceCents)}`, "advice")}>Use this price</Button>
         </div>

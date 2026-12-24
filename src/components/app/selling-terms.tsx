@@ -27,7 +27,7 @@ export function SellingTerms({ value: t, onChange, ships = true }: { value: Term
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5" role="radiogroup" aria-label="Selling strategy">
         {STRATEGIES.map((s) => { const on = t.strategy === s.v; return (
-          <button key={s.v} type="button" role="radio" aria-checked={on} onClick={() => set("strategy", s.v)} className={cn("group rounded-[18px] p-4 flex flex-col items-stretch justify-start text-left transition-[background,color,border-radius] duration-300", on ? "rounded-[18px_34px_18px_34px] bg-ink text-white" : "bg-surface hover:bg-line")}>
+          <button key={s.v} type="button" role="radio" aria-checked={on} onClick={() => set("strategy", s.v)} className={cn("group rounded-[14px] p-4 flex flex-col items-stretch justify-start text-left transition-[background,color,border-radius] duration-300", on ? "rounded-[18px_34px_18px_34px] bg-ink text-white" : "bg-surface hover:bg-line")}>
             <svg viewBox="0 0 88 40" className="mb-3 h-9 w-full" fill="none" aria-hidden>
               <path d={s.path} stroke={on ? "rgba(255,255,255,.25)" : "var(--color-line-2)"} strokeWidth="4" strokeLinecap="round" />
               {on && <motion.path d={s.path} stroke="var(--color-ask)" strokeWidth="5" strokeLinecap="round" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }} />}

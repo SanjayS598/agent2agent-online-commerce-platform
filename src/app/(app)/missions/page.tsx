@@ -34,7 +34,7 @@ export default async function Missions({ searchParams }: { searchParams: Promise
             const money = m.kind === "buy" ? `Up to ${usd(m.budget_cents)}` : m.kind === "upgrade" ? `Net up to ${usd(m.budget_cents)}` : m.kind === "trade" ? (m.budget_cents ? `Up to ${usd(m.budget_cents)} cash` : "Even swap") : m.min_proceeds_cents ? `At least ${usd(m.min_proceeds_cents)}` : null;
             return (
               <li key={m.id}>
-                <Link href={`/missions/${m.id}`} className="group -mx-4 grid grid-cols-[1fr_auto] items-center gap-4 rounded-[20px] px-4 py-5 hover:bg-surface sm:grid-cols-[1fr_170px_150px]">
+                <Link href={`/missions/${m.id}`} className="group -mx-4 grid grid-cols-[1fr_auto] items-center gap-4 rounded-[14px] px-4 py-5 hover:bg-surface sm:grid-cols-[1fr_170px_150px]">
                   <div className="min-w-0">
                     <p className="text-[13.5px] font-semibold text-ink-2">{MISSION_KIND[m.kind]}</p>
                     <p className="wide thicken truncate text-[21px] font-bold leading-snug">{m.title}</p>
@@ -48,9 +48,9 @@ export default async function Missions({ searchParams }: { searchParams: Promise
           })}
         </ul>
       )}
-      {!!plans?.length && <section className="mt-16">
+      {!!plans?.length && <section className="mt-12">
         <H2>Upgrades it&apos;s watching</H2>
-        <ul className="snap space-y-1">{plans.map((p) => <li key={p.id} className="flex flex-wrap items-center gap-4 rounded-[20px] bg-surface px-5 py-4"><div className="min-w-0 flex-1"><p className="text-[17px] font-bold">{p.current_title} to {p.target_title}</p><p className="num mt-0.5 text-[14px] text-ink-2">{p.status === "paused" ? "Paused. " : ""}{p.mode === "interval" ? `Every ${p.every_months} months, next ${new Date(p.next_at!).toLocaleDateString("en-US", { month: "long", year: "numeric" })}` : "When it's affordable"}, at most {usd(p.max_net_cents)}{p.last_estimate_net_cents !== null ? `. Right now about ${usd(Math.max(0, p.last_estimate_net_cents))}.` : "."}</p></div><Button size="sm" href={`/missions/new?plan=${p.id}`}>Start now</Button><PlanControls id={p.id} status={p.status} /></li>)}</ul>
+        <ul className="snap space-y-1">{plans.map((p) => <li key={p.id} className="flex flex-wrap items-center gap-4 rounded-[14px] bg-surface px-5 py-4"><div className="min-w-0 flex-1"><p className="text-[17px] font-bold">{p.current_title} to {p.target_title}</p><p className="num mt-0.5 text-[14px] text-ink-2">{p.status === "paused" ? "Paused. " : ""}{p.mode === "interval" ? `Every ${p.every_months} months, next ${new Date(p.next_at!).toLocaleDateString("en-US", { month: "long", year: "numeric" })}` : "When it's affordable"}, at most {usd(p.max_net_cents)}{p.last_estimate_net_cents !== null ? `. Right now about ${usd(Math.max(0, p.last_estimate_net_cents))}.` : "."}</p></div><Button size="sm" href={`/missions/new?plan=${p.id}`}>Start now</Button><PlanControls id={p.id} status={p.status} /></li>)}</ul>
       </section>}
     </>
   );

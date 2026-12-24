@@ -1,7 +1,7 @@
 /** First path segments that need an account. Signed-out visitors go to sign in; any other unknown address gets the 404 page. */
-export const MEMBER_ROUTES = ["admin", "home", "inventory", "labels", "listings", "marketplace", "missions", "more", "negotiations", "onboarding", "pro", "profile", "settings", "transactions", "verify-payment", "wallet", "wishlist"];
+export const MEMBER_ROUTES = ["admin", "connections", "home", "inventory", "labels", "listings", "marketplace", "missions", "more", "negotiations", "onboarding", "pro", "profile", "settings", "transactions", "verify-payment", "wallet", "wishlist"];
 /** First path segments anyone can open. `tests/routes.test.ts` fails if a page is in neither list. */
-export const OPEN_ROUTES = ["", "auth", "contact", "cookies", "developers", "fees", "forgot", "legal", "login", "privacy", "prohibited-items", "returns", "signup", "suspended", "terms", "track"];
+export const OPEN_ROUTES = ["", "auth", "contact", "cookies", "developers", "fees", "forgot", "legal", "login", "pricing", "privacy", "prohibited-items", "returns", "signup", "suspended", "terms", "track"];
 
 export const needsSignIn = (path: string) => MEMBER_ROUTES.includes(path.split("/")[1] ?? "");
 

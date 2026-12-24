@@ -40,11 +40,11 @@ export default async function Wallet({ searchParams }: { searchParams: Promise<{
   return (
     <>
       <PageHeader title="Wallet" description="How you pay, how you get paid, and how much your agent can spend." />
-      <dl className="num grid gap-6 sm:grid-cols-3">
-        {([["On its way to you", pending], ["Paid out", paid], ["Refunded to you", refunds]] as const).map(([k, v], i) => <div key={k} className={i ? "sm:border-l-2 sm:border-line sm:pl-7" : ""}><dt className="text-[15px] font-semibold text-ink-2">{k}</dt><dd className="display mt-2 text-[44px] sm:text-[54px]"><Odometer value={usd(v)} /></dd></div>)}
+      <dl className="num grid divide-line overflow-hidden rounded-[var(--radius-panel)] border border-line max-sm:divide-y sm:grid-cols-3 sm:divide-x">
+        {([["On its way to you", pending], ["Paid out", paid], ["Refunded to you", refunds]] as const).map(([k, v]) => <div key={k} className="p-5 sm:p-6"><dt className="text-[15px] font-semibold text-ink-2">{k}</dt><dd className="display mt-2 text-[34px] sm:text-[40px]"><Odometer value={usd(v)} /></dd></div>)}
       </dl>
 
-      <section className="mt-16">
+      <section className="mt-12">
         <H2 href="/settings?tab=permissions" link="Change limits">What your agent can spend</H2>
         <div className="space-y-5">
           <LimitBar label="Today" used={since(now - midnight.getTime())} limit={perms?.daily_limit_cents ?? 0} />
@@ -55,17 +55,17 @@ export default async function Wallet({ searchParams }: { searchParams: Promise<{
         <p className="num mt-5 max-w-[70ch] text-[14.5px] leading-relaxed text-ink-2">Up to {usd(perms?.max_per_transaction_cents)} per purchase. {perms?.auto_purchase_enabled ? `Your agent can buy without asking${perms.approval_threshold_cents ? ` under ${usd(perms.approval_threshold_cents)}` : ""}.` : "Your agent asks before every purchase."}</p>
       </section>
 
-      <section className="mt-16"><H2>Cards</H2><PaymentMethods methods={methods ?? []} /></section>
-      <section className="mt-16"><H2>Bank accounts</H2><PayoutSetup accounts={accounts ?? []} /></section>
+      <section className="mt-12"><H2>Cards</H2><PaymentMethods methods={methods ?? []} /></section>
+      <section className="mt-12"><H2>Bank accounts</H2><PayoutSetup accounts={accounts ?? []} /></section>
 
-      <section className="mt-16 flex flex-wrap items-center gap-x-8 gap-y-4 rounded-[28px] bg-surface p-6 sm:p-8">
-        <p className="display num text-[56px]">{feeBpsForPlan(plan) / 100}%</p>
+      <section className="mt-12 flex flex-wrap items-center gap-x-8 gap-y-4 rounded-[var(--radius-panel)] bg-surface p-6 sm:p-8">
+        <p className="display num text-[44px]">{feeBpsForPlan(plan) / 100}%</p>
         <p className="min-w-[220px] flex-1 text-[15px] leading-relaxed text-ink-2">{plan === "pro" ? "Your seller fee on Pro. Buyers never pay a platform fee." : `Your seller fee. Buyers never pay one. On Pro it drops to ${feeBpsForPlan("pro") / 100}%.`}</p>
-        <Link href="/fees" className="text-[15px] font-bold"><span className="meet-line">Work out a sale</span></Link>
+        <Link href="/pricing" className="text-[15px] font-bold"><span className="meet-line">Work out a sale</span></Link>
         {plan !== "pro" && <Link href="/pro" className="text-[15px] font-bold"><span className="meet-line">See Pro</span></Link>}
       </section>
 
-      <section className="mt-16">
+      <section className="mt-12">
         <H2>History</H2>
         {!history.length ? <p className="text-[15px] text-ink-2">Payments, payouts and refunds show up here.</p> : (
           <ul className="snap space-y-0.5">

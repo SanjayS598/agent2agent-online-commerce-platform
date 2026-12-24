@@ -4,6 +4,7 @@ import { db } from "@/lib/supabase/admin";
 import { emit } from "@/lib/domain/events";
 import { logActivity } from "@/lib/domain/activity";
 import { assertAllowed, publishListing } from "@/lib/domain/missions";
+import { withdrawListing } from "@/lib/domain/postings";
 import { feeBpsFor } from "@/lib/domain/plans";
 import { floorPrice, typicalSellerShipping } from "@/lib/domain/selling";
 import { minPriceForNet, sellerNet } from "@/lib/domain/fees";
@@ -65,11 +66,7 @@ export const PATCH = route({
       return { ok: true };
     }
     case "withdraw": {
-      const { data: done } = await db().from("listings").update({ status: "withdrawn" }).eq("id", l.id).in("status", ["active", "draft"]).select("id");
-      if (!done?.length) throw bad("Only active listings can be withdrawn. A reserved one is mid-deal.");
-      await db().from("negotiations").update({ status: "WITHDRAWN", status_reason: "Seller withdrew the listing" }).eq("listing_id", l.id).in("status", ["INITIATED", "ACTIVE", "OFFER_PENDING", "CONDITIONALLY_ACCEPTED"]);
-      if (l.mission_id) await db().from("missions").update({ status: "PAUSED" }).eq("id", l.mission_id).in("status", ["ACTIVE", "NEGOTIATING"]);
-      await db().from("inventory_items").update({ visibility: "private" }).eq("id", l.item_id);
+      if (!(await withdrawListing(l))) throw bad("Only active listings can be withdrawn. A reserved one is mid-deal.");
       await logActivity({ userId, type: "listing.withdrawn", title: `Withdrew ${l.title}`, refs: { listing_id: l.id } });
       return { ok: true };
     }

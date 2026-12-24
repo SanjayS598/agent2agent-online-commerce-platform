@@ -15,7 +15,7 @@ export function NegotiationRow({ n }: { n: NegRow }) {
   const s = STATUS[n.status] ?? { label: n.status, tone: "neutral" as const };
   const open = ["INITIATED", "ACTIVE", "OFFER_PENDING", "CONDITIONALLY_ACCEPTED"].includes(n.status);
   return (
-    <Link href={`/negotiations/${n.id}`} className="group grid grid-cols-[60px_1fr] items-center gap-x-4 gap-y-1 rounded-[20px] px-3 py-4 transition-colors hover:bg-surface sm:grid-cols-[60px_minmax(0,1.2fr)_minmax(0,1fr)]">
+    <Link href={`/negotiations/${n.id}`} className="group grid grid-cols-[60px_1fr] items-center gap-x-4 gap-y-1 rounded-[14px] px-3 py-4 transition-colors hover:bg-surface sm:grid-cols-[60px_minmax(0,1.2fr)_minmax(0,1fr)]">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       {n.image ? <img src={n.image} alt="" className="row-span-2 size-[60px] rounded-[14px] object-cover transition-[border-radius] duration-500 group-hover:rounded-[26px_6px_26px_6px] sm:row-span-1" /> : <div className="row-span-2 size-[60px] rounded-[14px] bg-line sm:row-span-1" />}
       <div className="min-w-0">

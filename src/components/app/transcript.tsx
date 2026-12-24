@@ -34,7 +34,7 @@ export function Transcript({ messages, me, handles, live }: { messages: Msg[]; m
             <motion.div key={m.id} layout initial={reduce ? false : { opacity: 0, x: mine ? 90 : -90, scaleX: 0.7 }} animate={{ opacity: 1, x: 0, scaleX: 1 }} transition={{ type: "spring", bounce: 0.35, duration: 0.6 }}
               className={cn("flex items-end gap-2.5", mine && "flex-row-reverse")}>
               <AgentMark handle={handles[m.side]} size={32} />
-              <div className={cn("max-w-[78%] rounded-[22px] px-5 py-3.5", mine ? "rounded-br-[5px] bg-ink text-white" : "rounded-bl-[5px] bg-surface")}>
+              <div className={cn("max-w-[78%] rounded-[14px] px-5 py-3.5", mine ? "rounded-br-[5px] bg-ink text-white" : "rounded-bl-[5px] bg-surface")}>
                 <div className={cn("mb-1 flex items-center gap-2 text-[12.5px] font-semibold", mine ? "text-white/75" : "text-ink-2")}>
                   <span>{mine ? "Your agent" : m.side === "buyer" ? "Buyer's agent" : "Seller's agent"}</span>
                   {LABEL[m.type] && <span>{LABEL[m.type]}</span>}

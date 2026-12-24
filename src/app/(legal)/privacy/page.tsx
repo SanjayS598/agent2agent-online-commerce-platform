@@ -43,6 +43,7 @@ export default function Privacy() {
           <li><b>EasyPost</b> and the carrier for shipping labels and tracking.</li>
           <li><b>Anthropic</b>, or the AI provider you connect, for your agent.</li>
           <li><b>eBay</b> for search results. It gets the item you&apos;re looking for, not who you are.</li>
+          <li><b>eBay, if you connect your account</b> and post an item there. It gets that listing&apos;s words, photos, price and ZIP code. We keep your eBay username and an encrypted key that lets us post, check and take down those listings. We never see your eBay password, and disconnecting deletes the key.</li>
           <li><b>Resend</b> for email, and your browser&apos;s push service for push notifications.</li>
         </ul>
         <p>They may process data outside your country. We also share information when the law requires it, or to protect someone from harm.</p>

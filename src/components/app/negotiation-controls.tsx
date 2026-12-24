@@ -16,7 +16,7 @@ export function NegotiationControls({ id, side, paused, manual, myTurn, theirs }
     try { await api(`/api/negotiations/${id}`, { method: "PATCH", body }); toast.success(msg); setText(""); setSay(""); setPrice(null); router.refresh(); } catch { /* the toast says why */ } finally { setBusy(null); }
   }
   if (manual) return (
-    <motion.div initial={{ scaleX: 0.85, opacity: 0 }} animate={{ scaleX: 1, opacity: 1 }} transition={{ type: "spring", bounce: 0.4, duration: 0.6 }} className="space-y-4 rounded-[24px] bg-ink p-5 text-white">
+    <motion.div initial={{ scaleX: 0.85, opacity: 0 }} animate={{ scaleX: 1, opacity: 1 }} transition={{ type: "spring", bounce: 0.4, duration: 0.6 }} className="space-y-4 rounded-[var(--radius-panel)] bg-ink p-5 text-white">
       <div className="flex items-center gap-3"><motion.span animate={{ rotate: myTurn ? [0, 18, -10, 0] : 0 }} transition={{ duration: 0.9, repeat: myTurn ? Infinity : 0, repeatDelay: 2 }}><Hand className="size-7" strokeWidth={2.4} /></motion.span><div><p className="wide text-[20px] font-bold leading-tight">{myTurn ? "Your move" : "Waiting for them"}</p><p className="text-[13.5px] text-white/80">{theirs !== null ? `Their last number is ${usd(theirs)}.` : "They haven't named a price yet."}</p></div></div>
       {myTurn && <>
         {theirs !== null && <Button className="w-full bg-white text-ink hover:text-white" loading={busy === "accept"} onClick={() => act({ action: "move", move: "accept" }, "Accepted", "accept")}>Accept {usd(theirs)}</Button>}

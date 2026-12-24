@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { animate, motion, useInView, useMotionValue, useReducedMotion, useScroll, useSpring, useTransform, useVelocity } from "motion/react";
+import { animate, motion, useInView, useMotionValue, useReducedMotion, useScroll, useSpring, useTransform } from "motion/react";
 import { cn } from "@/lib/cn";
 import { MARK_PATHS } from "@/components/brand-mark";
 
@@ -63,32 +63,14 @@ export function MagnetHeadline({ lines, className }: { lines: string[]; classNam
   );
 }
 
-/** Oversized words that travel with the scroll: faster when you scroll faster, leaning into the direction. */
-export function ScrollBand({ words, reverse = false, className }: { words: string[]; reverse?: boolean; className?: string }) {
-  const reduce = useReducedMotion();
-  const { scrollY } = useScroll();
-  const v = useSpring(useVelocity(scrollY), { damping: 50, stiffness: 300 });
-  const skew = useTransform(v, [-2400, 2400], reverse ? [9, -9] : [-9, 9], { clamp: true });
-  return (
-    <div className={cn("overflow-hidden whitespace-nowrap", className)} aria-hidden>
-      <motion.div style={reduce ? undefined : { skewX: skew }}>
-        <div className={cn("marquee inline-flex", reverse && "marquee-rev")} style={{ "--speed": `${words.length * 5}s` } as React.CSSProperties}>
-          {[0, 1].map((k) => <span key={k} className="inline-flex">{words.map((w) => <span key={w} className="px-[0.18em]">{w}</span>)}</span>)}
-        </div>
-      </motion.div>
-    </div>
-  );
-}
-
 /** Two halves that slide together as the section scrolls into view. */
 export function Close({ from, children, className }: { from: "left" | "right"; children: React.ReactNode; className?: string }) {
   const reduce = useReducedMotion();
   const ref = useRef<HTMLDivElement>(null);
   const { scrollYProgress } = useScroll({ target: ref, offset: ["start 1.05", "start 0.55"] });
   const p = useSpring(scrollYProgress, { stiffness: 160, damping: 26 });
-  const x = useTransform(p, [0, 1], [from === "left" ? -110 : 110, 0]);
-  const rotate = useTransform(p, [0, 1], [from === "left" ? -2.5 : 2.5, 0]);
-  return <div ref={ref} className={className}><motion.div className="h-full" style={reduce ? undefined : { x, rotate }}>{children}</motion.div></div>;
+  const x = useTransform(p, [0, 1], [from === "left" ? -64 : 64, 0]);
+  return <div ref={ref} className={className}><motion.div className="h-full" style={reduce ? undefined : { x }}>{children}</motion.div></div>;
 }
 
 /** A burst when a deal closes: blue and red pieces fly in, collide, and scatter. Plays once per deal, per browser. */

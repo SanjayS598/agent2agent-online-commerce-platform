@@ -30,13 +30,13 @@ export default async function AdminTx({ params }: { params: Promise<{ id: string
   return (
     <div className="max-w-[1040px]">
       <Link href="/admin?tab=transactions" className="mb-6 inline-block text-[15px] font-bold">Transactions</Link>
-      <h1 className="display text-[44px] sm:text-[60px]">{t.item_title}</h1>
+      <h1 className="display text-[30px] sm:text-[38px]">{t.item_title}</h1>
       <div className="mt-2 flex flex-wrap items-center gap-2 text-[14px] text-muted"><Chip tone={st.tone} live={st.live}>{st.label}</Chip><span>{t.reference}, opened {date(t.created_at)}</span></div>
       <div className="mt-10 grid gap-10 lg:grid-cols-[1fr_340px]">
         <div className="space-y-10">
           <section className="grid grid-cols-2 gap-3">
-            <Link href={`/admin/users/${seller.id}`} className="rounded-[22px] bg-surface p-4 hover:bg-surface"><p className="text-[12.5px] text-ask">Seller</p><p className="mt-1 text-[15px] font-medium">{seller.display_name}</p></Link>
-            <Link href={`/admin/users/${buyer.id}`} className="rounded-[22px] bg-surface p-4 hover:bg-surface"><p className="text-[12.5px] text-bid">Buyer</p><p className="mt-1 text-[15px] font-medium">{buyer.display_name}</p></Link>
+            <Link href={`/admin/users/${seller.id}`} className="rounded-[14px] bg-surface p-4 hover:bg-surface"><p className="text-[12.5px] text-ask">Seller</p><p className="mt-1 text-[15px] font-medium">{seller.display_name}</p></Link>
+            <Link href={`/admin/users/${buyer.id}`} className="rounded-[14px] bg-surface p-4 hover:bg-surface"><p className="text-[12.5px] text-bid">Buyer</p><p className="mt-1 text-[15px] font-medium">{buyer.display_name}</p></Link>
           </section>
           <section>
             <h2 className="wide mb-3 text-[25px] font-bold">Negotiation</h2>
@@ -47,11 +47,11 @@ export default async function AdminTx({ params }: { params: Promise<{ id: string
                   <p className="mt-0.5">{m.body}</p>
                 </li>))}</ol>)}
           </section>
-          {!!disputes?.length && <section><h2 className="wide mb-3 text-[25px] font-bold">Disputes</h2><ul className="space-y-3">{disputes.map((d) => <li key={d.id} className="rounded-[22px] bg-surface p-4 text-[14px]"><Chip tone={d.status === "open" ? "bad" : "neutral"}>{d.status.replace(/_/g, " ")}</Chip><p className="mt-2">{d.reason}</p>{d.resolution && <p className="mt-2 text-muted">Resolution: {d.resolution}</p>}</li>)}</ul><Link href="/admin?tab=disputes" className="mt-3 inline-block text-[13.5px] font-medium hover:underline">Open the disputes queue</Link></section>}
+          {!!disputes?.length && <section><h2 className="wide mb-3 text-[25px] font-bold">Disputes</h2><ul className="space-y-3">{disputes.map((d) => <li key={d.id} className="rounded-[14px] bg-surface p-4 text-[14px]"><Chip tone={d.status === "open" ? "bad" : "neutral"}>{d.status.replace(/_/g, " ")}</Chip><p className="mt-2">{d.reason}</p>{d.resolution && <p className="mt-2 text-muted">Resolution: {d.resolution}</p>}</li>)}</ul><Link href="/admin?tab=disputes" className="mt-3 inline-block text-[13.5px] font-medium hover:underline">Open the disputes queue</Link></section>}
         </div>
         <aside className="space-y-8">
-          <dl className="rounded-[22px] bg-surface">{money.map(([k, v]) => <div key={k} className="flex justify-between px-4 py-2.5 text-[14px]"><dt className="text-muted">{label(k)}</dt><dd className="num">{usd(v)}</dd></div>)}</dl>
-          {payout && <div className="rounded-[22px] bg-surface p-4 text-[14px]"><p className="text-[13px] text-ink-2">Seller payout</p><p className="num mt-1 text-[20px] font-semibold">{usd(payout.amount_cents)}</p><p className="mt-1 text-muted">{payout.status}{payout.available_at ? `, available ${date(payout.available_at)}` : ""}</p></div>}
+          <dl className="rounded-[14px] bg-surface">{money.map(([k, v]) => <div key={k} className="flex justify-between px-4 py-2.5 text-[14px]"><dt className="text-muted">{label(k)}</dt><dd className="num">{usd(v)}</dd></div>)}</dl>
+          {payout && <div className="rounded-[14px] bg-surface p-4 text-[14px]"><p className="text-[13px] text-ink-2">Seller payout</p><p className="num mt-1 text-[20px] font-semibold">{usd(payout.amount_cents)}</p><p className="mt-1 text-muted">{payout.status}{payout.available_at ? `, available ${date(payout.available_at)}` : ""}</p></div>}
           {ship && <section><h2 className="wide mb-3 text-[15px] font-semibold">Shipping</h2><p className="text-[14px]">{ship.carrier} {ship.service}</p><p className="num text-[13px] text-muted">{ship.tracking_number}</p>
             <ol className="mt-3 space-y-2 border-l border-line pl-4 text-[13.5px]">{events.map((e, i) => <li key={i}><p>{e.message ?? e.status}</p><p className="text-[12px] text-muted">{date(e.at)}</p></li>)}</ol></section>}
         </aside>

@@ -9,6 +9,7 @@ import { evaluateUpgrade, resumeMission, runAutoReductions, runUpgradePlans } fr
 import { adviseSellers } from "@/lib/domain/recommend";
 import { scanWishlists } from "@/lib/domain/wishlist";
 import { dueExternalScans, scanExternal } from "@/lib/domain/external";
+import { syncPostings } from "@/lib/domain/postings";
 import { deliverNotifications } from "@/lib/domain/delivery";
 import { renewSandboxPlans } from "@/lib/domain/plans";
 import { emit } from "@/lib/domain/events";
@@ -71,6 +72,7 @@ async function tick() {
   await remindPickups();
   const every = (min: number) => Math.floor(Date.now() / (min * 60e3));
   await emit("notifications.deliver", {}, { dedupeKey: `deliver:${every(1)}` });
+  await emit("postings.sync", {}, { dedupeKey: `postings:${every(1)}` });
   await emit("wishlist.scan", {}, { dedupeKey: `wish:${every(10)}` });
   await emit("plans.tick", {}, { dedupeKey: `plans:${every(60)}` });
   for (const m of await dueExternalScans()) await emit("external.scan", { mission_id: m.id }, { dedupeKey: `ext:${m.id}:${m.bucket}` });
@@ -91,6 +93,7 @@ export const HANDLERS: Record<string, Handler> = {
   "payout.process": (p) => processPayout(s(p.transaction_id)),
   "wishlist.scan": (p) => scanWishlists(p.id ? s(p.id) : undefined),
   "external.scan": (p) => scanExternal(s(p.mission_id)),
+  "postings.sync": (p) => syncPostings(p.listing_id ? s(p.listing_id) : undefined),
   "notifications.deliver": () => deliverNotifications(),
   "plans.tick": async () => { await renewSandboxPlans(); await runUpgradePlans(); await adviseSellers(); },
   "fulfillment.start": (p) => startFulfillment(s(p.transaction_id)),

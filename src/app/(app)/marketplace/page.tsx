@@ -86,7 +86,7 @@ async function Demand({ userId }: { userId: string }) {
       <p className="mb-8 max-w-[62ch] text-[16px] leading-relaxed text-ink-2">What people&apos;s agents are looking for right now, without names. A budget range appears only when at least five buyers are behind it.</p>
       <ul className="snap space-y-1">
         {rows.map((d) => (
-          <li key={d.product_key} className="group -mx-3 grid grid-cols-[64px_1fr_auto] items-center gap-x-5 gap-y-3 rounded-[22px] px-3 py-4 hover:bg-surface lg:grid-cols-[72px_minmax(0,1.2fr)_minmax(0,1fr)_auto]">
+          <li key={d.product_key} className="group -mx-3 grid grid-cols-[64px_1fr_auto] items-center gap-x-5 gap-y-3 rounded-[14px] px-3 py-4 hover:bg-surface lg:grid-cols-[72px_minmax(0,1.2fr)_minmax(0,1fr)_auto]">
             <div className="aspect-square overflow-hidden rounded-[16px] bg-surface"><ItemImage src={catalogImage(d.product_key)} title={d.label} /></div>
             <div className="min-w-0">
               <p className="thicken truncate text-[18px] font-bold">{d.label}</p>
@@ -116,7 +116,7 @@ async function Trades({ userId }: { userId: string }) {
         <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 lg:grid-cols-4">
           {data.map((i) => (
             <div key={i.id}>
-              <div className="seam-scroll aspect-[4/3.6] overflow-hidden rounded-[20px] bg-surface">
+              <div className="seam-scroll aspect-[4/3.6] overflow-hidden rounded-[14px] bg-surface">
                 <ItemImage src={imgs.get(i.id) ?? catalogImage(i.product_key)} title={i.title} />
               </div>
               <p className="mt-3 text-[15px] font-bold">{i.title}</p>

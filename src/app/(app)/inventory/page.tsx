@@ -27,7 +27,7 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
   return (
     <>
       <PageHeader title="Inventory" description="Everything you own, valued at today's prices. Private until you say otherwise." />
-      {total > 0 && <div className="mb-10"><p className="text-[14px] font-semibold text-ink-2">Worth about</p><p className="display mt-1 text-[64px] sm:text-[96px]"><Odometer value={usd(Math.round(total / 100) * 100)} /></p></div>}
+      {total > 0 && <div className="mb-10"><p className="text-[14px] font-semibold text-ink-2">Worth about</p><p className="display mt-1 text-[40px] sm:text-[52px]"><Odometer value={usd(Math.round(total / 100) * 100)} /></p></div>}
       <InventoryGrid items={rows} categories={CATEGORIES.map((c) => ({ slug: c.slug, name: c.name }))} focus={sp.item} />
     </>
   );

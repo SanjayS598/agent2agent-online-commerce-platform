@@ -37,6 +37,13 @@ export const serverEnv = {
   get ebayClientId() { return opt("EBAY_CLIENT_ID"); },
   get ebayClientSecret() { return opt("EBAY_CLIENT_SECRET"); },
   get ebayCampaignId() { return opt("EBAY_CAMPAIGN_ID"); },
+  /** The redirect name eBay issues for the app. With it, people can connect their own eBay account to sell. */
+  get ebayRuName() { return opt("EBAY_RUNAME"); },
+  /** Answers eBay's account-deletion notices, which it requires of every live app. */
+  get ebayVerificationToken() { return opt("EBAY_VERIFICATION_TOKEN"); },
+  get ebaySandbox() { return opt("EBAY_SANDBOX") === "1"; },
+  /** Sends every eBay call to one other host. For automated tests only. */
+  get ebayTestHost() { return process.env.NODE_ENV === "production" ? undefined : opt("EBAY_TEST_HOST"); },
   get resendApiKey() { return opt("RESEND_API_KEY"); },
   get emailFrom() { return opt("EMAIL_FROM"); },
   get vapidPublicKey() { return opt("VAPID_PUBLIC_KEY"); },

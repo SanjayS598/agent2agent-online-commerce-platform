@@ -115,9 +115,6 @@
 @keyframes mark-draw { 0% { stroke-dashoffset: 24; } 45%,80% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -24; } }
 @keyframes mark-dot { 0%,40% { transform: scale(0); } 60%,80% { transform: scale(1); } 100% { transform: scale(0); } }
 
-@keyframes marquee { to { transform: translateX(-50%); } }
-.marquee { animation: marquee var(--speed, 40s) linear infinite; }
-.marquee-rev { animation-direction: reverse; }
 @keyframes fill { from { transform: scaleX(0); } }
 .fill { transform-origin: left; animation: fill 1s var(--ease-out-quint) both .15s; }
 .fill-r { transform-origin: right; }
@@ -127,7 +124,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
-  .live-dot::before, .live-dot::after, .marquee, .mark-l, .mark-r, .mark-d { animation: none !important; }
+  .live-dot::before, .live-dot::after, .mark-l, .mark-r, .mark-d { animation: none !important; }
   .seam-scroll { animation: none !important; }
 }
 @media print { .route-l, .route-r { display: none; } }

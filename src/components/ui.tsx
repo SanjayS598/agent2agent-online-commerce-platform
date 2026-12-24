@@ -7,6 +7,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Swell } from "@/components/swell";
+import { Field as Strokes } from "@/components/field";
 import { Seekers } from "@/components/motion";
 
 // ── Button ────────────────────────────────────────────────────────────────
@@ -120,10 +121,10 @@ export function Chip({ tone = "neutral", children, className, live }: { tone?: T
 
 export function EmptyState({ title, body, action, icon }: { title: string; body: React.ReactNode; action?: React.ReactNode; icon?: React.ReactNode }) {
   return (
-    <div className="lock flex flex-col items-start gap-4 rounded-[24px] bg-surface px-6 py-10 sm:px-10">
+    <div className="lock flex flex-col items-start gap-4 rounded-[var(--radius-panel)] border border-line bg-surface px-6 py-8 sm:px-8">
       {icon ?? <Seekers />}
       <div>
-        <p className="wide text-[22px] font-bold leading-tight">{title}</p>
+        <p className="wide text-[19px] font-bold leading-tight">{title}</p>
         <p className="mt-2 max-w-[52ch] text-[14.5px] leading-relaxed text-muted">{body}</p>
       </div>
       {action}
@@ -202,12 +203,15 @@ export function Dialog({ open, onOpenChange, title, description, children, wide 
 // ── Page scaffolding ─────────────────────────────────────────────────────
 export function PageHeader({ title, description, actions }: { title: string; description?: React.ReactNode; actions?: React.ReactNode }) {
   return (
-    <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
-      <div className="min-w-0">
-        <h1 className="display text-[42px] sm:text-[64px]"><Swell text={title} /></h1>
-        {description && <p className="mt-4 max-w-[62ch] text-[16px] leading-relaxed text-muted">{description}</p>}
+    <div className="relative -mx-4 -mt-8 mb-8 px-4 pt-8 sm:-mx-8 sm:px-8">
+      <Strokes strength={0.55} front={0.74} gap={26} className="[mask-image:linear-gradient(to_right,transparent_30%,#000_70%,#000_90%,transparent)]" />
+      <div className="relative flex flex-wrap items-end justify-between gap-4 border-b border-line pb-6">
+      <div className="min-w-0" data-quiet>
+        <h1 className="display text-[32px] sm:text-[40px]"><Swell text={title} /></h1>
+        {description && <p className="mt-3 max-w-[66ch] text-[15px] leading-relaxed text-ink-2">{description}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2" data-quiet>{actions}</div>}
+      </div>
     </div>
   );
 }
@@ -231,8 +235,8 @@ export function TabLinks({ tabs, active }: { tabs: { href: string; label: string
 /** Section heading with an optional link. */
 export function H2({ children, href, link, className }: { children: React.ReactNode; href?: string; link?: string; className?: string }) {
   return (
-    <div className={cn("mb-5 flex items-end justify-between gap-4", className)}>
-      <h2 className="wide text-[24px] font-bold leading-none sm:text-[28px]">{children}</h2>
+    <div className={cn("mb-4 flex items-end justify-between gap-4", className)}>
+      <h2 className="wide text-[20px] font-bold leading-tight sm:text-[21px]">{children}</h2>
       {href && <Link href={href} className="shrink-0 text-[14px] font-semibold text-ink-2 hover:text-ink"><span className="meet-line">{link}</span></Link>}
     </div>
   );

@@ -24,6 +24,8 @@ import { repriceFor } from "@/lib/domain/recommend";
 import { reputationFor } from "@/lib/domain/trust";
 import type { Listing, ListingPrivate } from "@/lib/domain/types";
 import { ReportListing, SaveToWishlist } from "@/components/app/listing-extras";
+import { Elsewhere, type PostingView } from "@/components/app/elsewhere";
+import type { MarketplaceId } from "@/lib/marketplaces/catalog";
 import { recordSignal } from "@/lib/recs/engine";
 
 const COND: Record<string, string> = { new: "New", like_new: "Like new", good: "Good", fair: "Fair", poor: "Poor" };
@@ -55,6 +57,10 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
     db().from("wishlist_items").select("id").eq("user_id", user.id).eq("listing_id", l.id).eq("status", "watching").limit(1).maybeSingle(),
     mine ? feeBpsFor(user.id) : 0, mine ? typicalSellerShipping(l) : 0, mine ? repriceFor(l as Listing, lp) : null,
   ]);
+  const [{ data: postings }, { data: conns }] = mine ? await Promise.all([
+    db().from("external_postings").select("marketplace, status, automatic, url, price_cents, last_error, offer_id").eq("listing_id", l.id),
+    db().from("marketplace_connections").select("marketplace, status").eq("user_id", user.id),
+  ]) : [{ data: [] }, { data: [] }];
   const images = [...(media ?? []).map(mediaUrl).filter(Boolean) as string[]];
   if (!images.length && catalogImage(l.product_key)) images.push(catalogImage(l.product_key)!);
   const dist = miles(me?.lat ?? null, me?.lng ?? null, l.lat, l.lng);
@@ -76,8 +82,8 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
               {l.status !== "active" && <Chip tone="warn">{l.status === "reserved" ? "In a deal" : l.status}</Chip>}
               {l.is_seeded && <Chip>Demo listing</Chip>}
             </div>
-            <h1 className="display text-[36px] sm:text-[48px]"><Swell text={l.title} /></h1>
-            <p className="display mt-5 text-[52px] text-ask"><Odometer value={usd(l.price_cents)} /></p>
+            <h1 className="display text-[30px] sm:text-[38px]"><Swell text={l.title} /></h1>
+            <p className="display mt-4 text-[40px] text-ask"><Odometer value={usd(l.price_cents)} /></p>
             {est.cents != null && (
               <p className="mt-2 flex flex-wrap items-center gap-2 text-[13.5px] text-muted">
                 Market estimate <span className="num font-medium text-ink">{usd(est.cents)}</span>
@@ -119,27 +125,32 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
         </div>
       </div>
 
-      <div className="mt-14 grid gap-12 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+      <div className="mt-12 grid gap-12 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <div className="space-y-10">
-          {l.description && <section><h2 className="wide mb-3 text-[25px] font-bold leading-tight">About this item</h2><p className="max-w-[68ch] whitespace-pre-wrap text-[15px] leading-relaxed text-ink-2">{l.description}</p></section>}
-          {l.accessories?.length > 0 && <section><h2 className="wide mb-3 text-[25px] font-bold leading-tight">What&apos;s included</h2><ul className="snap flex flex-wrap gap-2">{l.accessories.map((a: string) => <li key={a} className="rounded-full bg-surface px-4 py-2 text-[14px] font-semibold">{a}</li>)}</ul></section>}
+          {l.description && <section><h2 className="wide mb-3 text-[20px] font-bold leading-tight">About this item</h2><p className="max-w-[68ch] whitespace-pre-wrap text-[15px] leading-relaxed text-ink-2">{l.description}</p></section>}
+          {l.accessories?.length > 0 && <section><h2 className="wide mb-3 text-[20px] font-bold leading-tight">What&apos;s included</h2><ul className="snap flex flex-wrap gap-2">{l.accessories.map((a: string) => <li key={a} className="rounded-full bg-surface px-4 py-2 text-[14px] font-semibold">{a}</li>)}</ul></section>}
           {l.disclosures?.length > 0 && (
-            <section><h2 className="wide mb-3 text-[25px] font-bold leading-tight">Disclosed by the seller</h2>
+            <section><h2 className="wide mb-3 text-[20px] font-bold leading-tight">Disclosed by the seller</h2>
               <ul className="space-y-2">{l.disclosures.map((d: string) => <li key={d} className="rounded-[12px] bg-warn-soft px-3.5 py-2.5 text-[14px] text-ink">{d}</li>)}</ul></section>
           )}
           {l.faq?.length > 0 && (
-            <section><h2 className="wide mb-3 text-[25px] font-bold leading-tight">Questions agents asked</h2>
+            <section><h2 className="wide mb-3 text-[20px] font-bold leading-tight">Questions agents asked</h2>
               <dl className="divide-y divide-line border-y border-line">{(l.faq as { q: string; a: string }[]).slice(0, 10).map((f, i) => <div key={i} className="py-3"><dt className="text-[14px] font-medium">{f.q}</dt><dd className="mt-0.5 text-[14px] text-muted">{f.a}</dd></div>)}</dl></section>
           )}
         </div>
         {specs.length > 0 && (
-          <section><h2 className="wide mb-3 text-[25px] font-bold leading-tight">Specs</h2>
+          <section><h2 className="wide mb-3 text-[20px] font-bold leading-tight">Specs</h2>
             <dl className="divide-y divide-line border-y border-line">{specs.map(([k, v]) => <div key={k} className="flex justify-between gap-6 py-2.5 text-[14px]"><dt className="capitalize text-muted">{k.replace(/_/g, " ").replace(/\bgb\b/i, "(GB)").replace(/\bin\b/, "(in)")}</dt><dd className="num text-right font-medium">{String(v)}</dd></div>)}</dl></section>
         )}
       </div>
 
+      {mine && l.status !== "draft" && (
+        <div className="mt-12"><Elsewhere postings={(postings ?? []) as PostingView[]} sites={(conns ?? []).map((c) => c.marketplace as MarketplaceId)} ebayConnected={!!conns?.some((c) => c.marketplace === "ebay" && c.status === "active")}
+          item={{ id: l.id, title: l.title, description: l.description ?? "", accessories: l.accessories ?? [], defects: l.disclosures ?? [], priceCents: l.price_cents, status: l.status, photos: (media ?? []).filter((x) => x.storage_path).map(mediaUrl).filter(Boolean) as string[], brand: l.brand, model: l.model, specs: l.specs ?? {} }} /></div>
+      )}
+
       {mine && negs.length > 0 && (
-        <section className="mt-14"><h2 className="wide mb-3 text-[25px] font-bold leading-tight">Buyers your agent is talking to</h2><div className="-mx-3 divide-y divide-line">{negs.map((n) => <NegotiationRow key={n.id} n={n} />)}</div></section>
+        <section className="mt-12"><h2 className="wide mb-3 text-[20px] font-bold leading-tight">Buyers your agent is talking to</h2><div className="-mx-3 divide-y divide-line">{negs.map((n) => <NegotiationRow key={n.id} n={n} />)}</div></section>
       )}
     </div>
   );

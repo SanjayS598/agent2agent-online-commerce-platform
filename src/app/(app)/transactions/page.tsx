@@ -29,7 +29,7 @@ export default async function Transactions({ searchParams }: { searchParams: Pro
             const img = imgs.get(t.listings.item_id) ?? catalogImage(t.listings.product_key);
             return (
               <li key={t.id}>
-                <Link href={`/transactions/${t.id}`} className="group -mx-3 grid grid-cols-[60px_1fr_auto] items-center gap-4 rounded-[20px] px-3 py-3.5 hover:bg-surface sm:grid-cols-[60px_1fr_190px_130px]">
+                <Link href={`/transactions/${t.id}`} className="group -mx-3 grid grid-cols-[60px_1fr_auto] items-center gap-4 rounded-[14px] px-3 py-3.5 hover:bg-surface sm:grid-cols-[60px_1fr_190px_130px]">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   {img ? <img src={img} alt="" className="size-[60px] rounded-[14px] object-cover transition-[border-radius] duration-500 group-hover:rounded-[26px_6px_26px_6px]" /> : <div className="size-[60px] rounded-[14px] bg-line" />}
                   <div className="min-w-0">

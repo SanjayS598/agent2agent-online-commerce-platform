@@ -45,7 +45,7 @@ export default async function AdminUser({ params }: { params: Promise<{ id: stri
       <header className="flex flex-wrap items-start gap-5">
         <span className="grid size-14 place-items-center rounded-full bg-ink text-[22px] font-semibold text-white">{(p.display_name || u?.email || "?")[0].toUpperCase()}</span>
         <div className="min-w-0 flex-1">
-          <h1 className="display text-[44px] sm:text-[60px]">{p.display_name || "Unnamed"}</h1>
+          <h1 className="display text-[30px] sm:text-[38px]">{p.display_name || "Unnamed"}</h1>
           <div className="mt-2 flex flex-wrap gap-1.5">{p.role !== "user" && <Chip tone="ink">{p.role}</Chip>}{p.suspended_at && <Chip tone="bad">Suspended {date(p.suspended_at)}</Chip>}{p.is_seeded && <Chip>demo</Chip>}{id === admin.id && <Chip tone="bid">You</Chip>}</div>
         </div>
         {id !== admin.id && <div className="flex flex-wrap gap-2"><SignOutUser id={id} />{p.role !== "admin" && <UserModeration id={id} suspended={!!p.suspended_at} />}</div>}
@@ -79,10 +79,10 @@ export default async function AdminUser({ params }: { params: Promise<{ id: stri
           </section>
         </div>
         <aside className="space-y-8">
-          <dl className="rounded-[22px] bg-surface">{facts.map(([k, v]) => <div key={k} className="px-4 py-3"><dt className="text-[13px] text-ink-2">{k}</dt><dd className="mt-0.5 break-words text-[14px]">{v}</dd></div>)}</dl>
+          <dl className="rounded-[14px] bg-surface">{facts.map(([k, v]) => <div key={k} className="px-4 py-3"><dt className="text-[13px] text-ink-2">{k}</dt><dd className="mt-0.5 break-words text-[14px]">{v}</dd></div>)}</dl>
           <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-[22px] bg-surface p-4"><p className="text-[13px] text-ink-2">Spent</p><p className="num mt-1 text-[20px] font-semibold">{usd(bought)}</p></div>
-            <div className="rounded-[22px] bg-surface p-4"><p className="text-[13px] text-ink-2">Sold</p><p className="num mt-1 text-[20px] font-semibold">{usd(sold)}</p></div>
+            <div className="rounded-[14px] bg-surface p-4"><p className="text-[13px] text-ink-2">Spent</p><p className="num mt-1 text-[20px] font-semibold">{usd(bought)}</p></div>
+            <div className="rounded-[14px] bg-surface p-4"><p className="text-[13px] text-ink-2">Sold</p><p className="num mt-1 text-[20px] font-semibold">{usd(sold)}</p></div>
           </div>
           <section>
             <h2 className="wide mb-3 text-[15px] font-semibold">Staff actions on this account</h2>

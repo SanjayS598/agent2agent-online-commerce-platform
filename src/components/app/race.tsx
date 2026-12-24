@@ -19,14 +19,14 @@ export function Race({ rows, limitCents }: { rows: NegRow[]; limitCents: number 
   const now = (r: NegRow) => r.deal ?? r.ask;
   const sorted = [...rows].sort((a, b) => Number(b.status === "ACCEPTED") - Number(a.status === "ACCEPTED") || Number(OPEN.includes(b.status)) - Number(OPEN.includes(a.status)) || (now(a) ?? 9e9) - (now(b) ?? 9e9));
   return (
-    <div className="relative rounded-[28px] bg-surface p-4 sm:p-6">
+    <div className="relative rounded-[var(--radius-panel)] bg-surface p-4 sm:p-6">
       <div className="mb-3 flex items-center justify-between text-[13.5px] font-semibold text-ink-2"><span>{rows.length} seller{rows.length > 1 ? "s" : ""}, one budget</span><span className="num">Your limit {usd(limitCents)} all-in</span></div>
       <ul className="space-y-1.5">
         {sorted.map((r) => {
           const open = OPEN.includes(r.status), won = r.status === "ACCEPTED", price = now(r), under = price !== null ? limitCents - price : null;
           return (
             <motion.li layout key={r.id} transition={{ type: "spring", stiffness: 220, damping: 26 }}>
-              <Link href={`/negotiations/${r.id}`} className={cn("group grid gap-x-5 gap-y-3 rounded-[20px] px-4 py-4 transition-colors sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_100px] sm:items-center", won ? "bg-ink text-white" : open ? "bg-paper" : "opacity-60 hover:opacity-100")}>
+              <Link href={`/negotiations/${r.id}`} className={cn("group grid gap-x-5 gap-y-3 rounded-[14px] px-4 py-4 transition-colors sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_100px] sm:items-center", won ? "bg-ink text-white" : open ? "bg-paper" : "opacity-60 hover:opacity-100")}>
                 <span className="min-w-0"><span className="flex items-start gap-2 text-[15.5px] font-bold leading-snug">{won && <motion.span initial={{ y: -26, rotate: -40, opacity: 0 }} animate={{ y: 0, rotate: 0, opacity: 1 }} transition={{ type: "spring", bounce: 0.6 }}><Crown className="mt-0.5 size-4 fill-white" /></motion.span>}<span className="line-clamp-2">{r.title}</span></span><span className={cn("mt-1 flex items-center gap-2 text-[13px] font-medium", won ? "text-white/80" : "text-ink-2")}>{open && !r.paused && <span className="live-dot" />}<span>{r.paused ? "Paused" : LABEL[r.status] ?? r.status}{open && <span className="num">, round {r.round}</span>}</span></span></span>
                 <span className="relative block h-7" aria-hidden>
                   <span className={cn("absolute inset-x-0 top-3 h-1.5 rounded-full", won ? "bg-white/20" : "bg-line")} />

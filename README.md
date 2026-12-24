@@ -137,6 +137,7 @@ One action pauses the agent and all its missions and negotiations, and cancels p
 | Stripe test mode | `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`. Point the webhook at `/api/webhooks/stripe`. |
 | EasyPost test mode | `EASYPOST_API_KEY` and `EASYPOST_WEBHOOK_SECRET`. The webhook is `/api/webhooks/easypost`. |
 | Pro plan billing | `STRIPE_PRO_PRICE_ID`, a $14.99 monthly price. Without it, Pro turns on in the sandbox and charges nothing. |
+| Selling on eBay | `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, `EBAY_RUNAME` and `EBAY_VERIFICATION_TOKEN`. See [Other marketplaces](#other-marketplaces). |
 | eBay results in missions | `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, and `EBAY_CAMPAIGN_ID` for affiliate links. Search and links only; the agent never buys there. |
 | Contact address | `CONTACT_EMAIL`. Shown on the contact and policy pages. Without it, they only point to the in-app routes. |
 | Email summaries | `RESEND_API_KEY` and `EMAIL_FROM`. |
@@ -148,3 +149,23 @@ Moving real money needs compliance review, and the `live_payments` flag stays of
 ## Credits
 
 Product photos come from Unsplash under the Unsplash License. They're stored in the public `catalog` bucket.
+
+## Other marketplaces
+
+People choose the sites they use under **Marketplaces**, then post a live listing from its own page.
+
+| Site | How it works |
+|---|---|
+| eBay | The member connects their account with eBay's sign-in. Posting, price changes and take-downs go through eBay's Inventory API. The worker checks for sales about every four minutes. |
+| Facebook Marketplace, OfferUp, Craigslist, Mercari, Poshmark, Depop, Nextdoor | Assisted. We found no posting API open to individual sellers, so Amidly hands over the text and photos, opens the site, saves the link, and asks the seller to take it down when the item sells. |
+
+An item that gets a deal on Amidly comes down from eBay straight away. One that sells on eBay comes off Amidly at the next check, so a double sale is still possible in that gap; if it happens, the seller is told to cancel one. Nothing is ever posted or put back up without the seller pressing the button.
+
+To switch eBay on:
+
+1. Create an app at developer.ebay.com and copy its production client ID and secret.
+2. Under User Tokens, add a redirect (RuName) whose accepted and declined URLs are both `https://your-host/auth/ebay/callback`. Put the RuName in `EBAY_RUNAME`.
+3. Under Alerts and Notifications, set the account deletion endpoint to `https://your-host/api/webhooks/ebay`. Use a random 32 to 80 character token and put it in `EBAY_VERIFICATION_TOKEN`. `NEXT_PUBLIC_APP_URL` must match that host exactly.
+4. Sellers need shipping, payment and return policies on their eBay account. Amidly uses their defaults.
+
+Set `EBAY_SANDBOX=1` with sandbox keys to try it without real listings. eBay's redirects and notices need a public https address, so neither works on localhost.

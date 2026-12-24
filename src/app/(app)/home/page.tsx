@@ -7,6 +7,7 @@ import { NegotiationRow } from "@/components/app/negotiation-row";
 import { AskBar, Figures, Greeting, TwoSides } from "@/components/app/home-actions";
 import { EmptyState, H2 } from "@/components/ui";
 import { Suspense } from "react";
+import { Field } from "@/components/field";
 import { RecGrid } from "@/components/app/rec-grid";
 import { recommendFor } from "@/lib/recs/engine";
 import { Tour } from "@/components/tour";
@@ -39,12 +40,13 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ t
   const showTour = sp.tour === "1" || !profile?.tour_completed_at;
 
   return (
-    <div className="space-y-16">
+    <div className="space-y-12">
       <Tour show={showTour} steps={TOUR} />
-      <section>
-        <Greeting name={first} />
-        <p className="mt-5 text-[19px] font-medium text-ink-2">{status}</p>
-        <div className="mt-9 space-y-3"><TwoSides /><AskBar agentName={agent.name} /></div>
+      <section className="relative -mx-4 -mt-8 px-4 pt-8 sm:-mx-8 sm:px-8">
+        <Field strength={0.55} front={0.74} gap={26} className="[mask-image:linear-gradient(to_right,transparent_30%,#000_70%,#000_90%,transparent)]" />
+        <div className="relative w-fit" data-quiet><Greeting name={first} />
+        <p className="mt-3 text-[16px] font-medium text-ink-2">{status}</p></div>
+        <div className="relative mt-7 space-y-3"><TwoSides /><AskBar agentName={agent.name} /></div>
       </section>
 
       {pending > 0 && (
@@ -56,7 +58,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ t
 
       <Figures items={[{ label: "Total sales", value: sales, money: true, href: "/transactions?side=sold" }, { label: "Active missions", value: running ?? 0, href: "/missions" }, { label: "Negotiated savings", value: saved, money: true, href: "/transactions?side=bought" }]} />
 
-      <section className="grid gap-14 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+      <section className="grid gap-12 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
         <div className="min-w-0">
           <H2 href="/negotiations" link="See all">Live negotiations</H2>
           {negs.length ? <div className="snap -mx-3">{negs.map((x) => <NegotiationRow key={x.id} n={x} />)}</div>
@@ -68,7 +70,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ t
         </div>
       </section>
 
-      <Suspense fallback={<section><H2>Picked for you</H2><div className="grid grid-cols-2 gap-4 lg:grid-cols-4">{Array.from({ length: 4 }, (_, i) => <div key={i} className="skeleton aspect-[4/3.4] rounded-[18px]" />)}</div></section>}>
+      <Suspense fallback={<section><H2>Picked for you</H2><div className="grid grid-cols-2 gap-4 lg:grid-cols-4">{Array.from({ length: 4 }, (_, i) => <div key={i} className="skeleton aspect-[4/3.4] rounded-[14px]" />)}</div></section>}>
         <HomeRecs userId={user.id} />
       </Suspense>
     </div>

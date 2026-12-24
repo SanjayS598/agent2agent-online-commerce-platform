@@ -33,8 +33,8 @@ export function Topbar({ unread, agentStatus, userName, avatarUrl }: { unread: n
   }
 
   return (
-    <header className="sticky top-0 z-20 bg-paper/90 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-[1180px] items-center gap-3 px-4 sm:px-8">
+    <header className="sticky top-0 z-20 border-b border-line bg-paper/92 backdrop-blur-md">
+      <div className="mx-auto flex h-16 max-w-[1200px] items-center gap-3 px-4 sm:px-8">
         <div className="lg:hidden"><Wordmark href="/home" small /></div>
         <form className="relative hidden max-w-[420px] flex-1 sm:block" onSubmit={(e) => { e.preventDefault(); router.push(`/marketplace?view=products&q=${encodeURIComponent(q)}`); }}>
           <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-faint" />

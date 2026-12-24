@@ -29,14 +29,14 @@ export function HeroDemo() {
   const done = step >= SCRIPT.length;
 
   return (
-    <div className="relative lock rounded-[36px] bg-surface p-5 sm:p-8">
+    <div className="relative lock rounded-[20px] border border-line bg-paper p-5 shadow-[0_24px_60px_-28px_rgba(0,0,0,.28)] sm:p-7">
       <div className="flex items-center gap-4 pb-2">
-        <div className="size-16 overflow-hidden rounded-[18px] bg-paper">
+        <div className="size-16 overflow-hidden rounded-[14px] bg-surface">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={`${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/catalog/products/macbook-air-m4-13.jpg`} alt="" className="size-full object-cover" />
         </div>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[17px] font-bold">MacBook Air 13″ M4, 16GB / 512GB</p>
+          <p className="truncate text-[16px] font-bold">MacBook Air 13″ M4, 16GB / 512GB</p>
           <p className="text-[14px] text-ink-2">Your limit is $800. They can’t see it.</p>
         </div>
         <span className="num hidden shrink-0 text-[14px] font-bold sm:block">Round {Math.max(1, Math.ceil(shown.length / 2))}</span>
@@ -44,7 +44,7 @@ export function HeroDemo() {
 
       <Spread className="my-5" bid={lastOf("buyer")} ask={lastOf("seller")} deal={done ? 76000 : null} low={64000} high={84000} />
 
-      <div className="flex h-[250px] flex-col justify-end gap-2 overflow-hidden" aria-live="polite">
+      <div className="flex h-[236px] flex-col justify-end gap-2 overflow-hidden" aria-live="polite">
         <AnimatePresence initial={false}>
           {shown.slice(-4).map((l) => (
             <motion.div key={SCRIPT.indexOf(l)} layout initial={{ opacity: 0, x: l.side === "buyer" ? -120 : 120, scaleX: 0.6 }} animate={{ opacity: 1, x: 0, scaleX: 1 }} exit={{ opacity: 0, scale: 0.9 }} transition={{ type: "spring", bounce: 0.35, duration: 0.65 }}
@@ -61,7 +61,7 @@ export function HeroDemo() {
 
       <AnimatePresence>
         {done && (
-          <motion.div initial={{ opacity: 0, scaleX: 0.4 }} animate={{ opacity: 1, scaleX: 1 }} exit={{ opacity: 0 }} transition={{ type: "spring", bounce: 0.45, duration: 0.7 }} className="absolute inset-x-5 bottom-5 flex flex-wrap items-center justify-between gap-x-4 rounded-[22px] bg-ink px-6 py-5 text-white sm:inset-x-8 sm:bottom-8">
+          <motion.div initial={{ opacity: 0, scaleX: 0.4 }} animate={{ opacity: 1, scaleX: 1 }} exit={{ opacity: 0 }} transition={{ type: "spring", bounce: 0.45, duration: 0.7 }} className="absolute inset-x-5 bottom-5 flex flex-wrap items-center justify-between gap-x-4 rounded-[14px] bg-ink px-5 py-4 text-white sm:inset-x-7 sm:bottom-7">
             <span className="text-[16px] font-semibold">Deal. Pickup is set for tomorrow.</span>
             <span className="num wide text-[22px] font-bold">$40 under your limit</span>
           </motion.div>

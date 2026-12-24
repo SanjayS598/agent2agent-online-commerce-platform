@@ -58,7 +58,7 @@ export default async function Profile({ params, searchParams }: { params: Promis
       <section className="flex flex-col gap-6 sm:flex-row sm:items-end">
         <UserAvatar name={p.display_name} src={avatar} size={128} className="ring-4 ring-paper" />
         <div className="min-w-0 flex-1">
-          <h1 className="display text-[44px] sm:text-[72px]"><Swell text={p.display_name || "Amidly member"} /></h1>
+          <h1 className="display text-[34px] sm:text-[44px]"><Swell text={p.display_name || "Amidly member"} /></h1>
           {p.handle && <p className="num mt-1 text-[14px] text-muted">@{p.handle}</p>}
           <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-[14px] text-ink-2">
             {avg != null && <span className="flex items-center gap-1.5"><Star className="size-4 fill-ink" /><span className="num font-semibold">{avg.toFixed(1)}</span><span className="text-muted">({rs.length} rating{rs.length === 1 ? "" : "s"})</span></span>}
@@ -75,7 +75,7 @@ export default async function Profile({ params, searchParams }: { params: Promis
         <Stat icon={<Package className="size-4" />} value={sold?.length ?? 0} label="Sold" />
         <Stat icon={<ShoppingBag className="size-4" />} value={bought ?? 0} label="Bought" />
         {agent ? (
-          <div className="flex items-center gap-3 rounded-[22px] bg-surface p-5">
+          <div className="flex items-center gap-3 rounded-[14px] bg-surface p-5">
             <AgentMark handle={agent.handle} size={40} />
             <div className="min-w-0"><p className="truncate text-[14.5px] font-semibold">{agent.name}</p><p className="text-[12.5px] text-muted">Negotiates for {own ? "you" : firstName}, rated <span className="num">{Number(agent.reputation_score).toFixed(1)}</span></p></div>
           </div>
@@ -129,7 +129,7 @@ export default async function Profile({ params, searchParams }: { params: Promis
 
 function Stat({ icon, value, label }: { icon: React.ReactNode; value: number; label: string }) {
   return (
-    <div className="flex items-center gap-3 rounded-[22px] bg-surface p-5">
+    <div className="flex items-center gap-3 rounded-[14px] bg-surface p-5">
       <span className="grid size-11 place-items-center rounded-full bg-paper">{icon}</span>
       <div><p className="display num text-[34px]">{value}</p><p className="mt-1 text-[12.5px] text-muted">{label}</p></div>
     </div>

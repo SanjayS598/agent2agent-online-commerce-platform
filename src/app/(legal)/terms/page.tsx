@@ -32,7 +32,10 @@ export default function Terms() {
         <p>Amidly provides the marketplace and the agents. We don&apos;t own, inspect or sell the items listed by other people, and we aren&apos;t a party to the sale.</p>
       </Section>
       <Section title="Fees">
-        <p>Listing is free. When something sells, the seller pays {free}% of the item price, or {pro}% on Pro. Buyers pay no platform fee. Pro costs {usd(PRO_PRICE_CENTS)} a month and renews until you cancel; after canceling, you keep it to the end of the period you paid for. We&apos;ll tell you before we raise a fee, and the change won&apos;t affect deals already agreed. <Link href="/fees">Work out what you&apos;d keep.</Link></p>
+        <p>Listing is free. When something sells, the seller pays {free}% of the item price, or {pro}% on Pro. Buyers pay no platform fee. Pro costs {usd(PRO_PRICE_CENTS)} a month and renews until you cancel; after canceling, you keep it to the end of the period you paid for. We&apos;ll tell you before we raise a fee, and the change won&apos;t affect deals already agreed. <Link href="/pricing">Work out what you&apos;d keep.</Link></p>
+      </Section>
+      <Section title="Selling on other marketplaces">
+        <p>You can post an Amidly listing on other sites. Those sales happen under that site&apos;s rules, fees and protections, not ours. We take the item down there for you where the site allows it and tell you to do it where it doesn&apos;t, but this can take a few minutes or fail. If an item sells twice, you&apos;re responsible for canceling one of the sales promptly.</p>
       </Section>
       <Section title="Payouts">
         <p>The seller is paid after the buyer confirms the item, or after the inspection period ends without a problem being reported. We can hold a payout while a return, dispute or safety review is open.</p>

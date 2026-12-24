@@ -105,6 +105,9 @@ export async function commitDeal(negotiationId: string) {
   const res = must(await db().rpc("reserve_listing", { p_listing: l.id, p_negotiation: n.id, p_buyer: n.buyer_user_id, p_ttl_minutes: 90 }), "reserve") as { ok: boolean; code?: string; reservation_id?: string };
   if (!res.ok) return abort(res.code === "already_reserved" || res.code === "listing_unavailable" ? "The item was just reserved by another buyer." : `Reservation failed (${res.code}).`);
 
+  // It's spoken for, so it comes down from other marketplaces right away.
+  await emit("postings.sync", { listing_id: l.id }, { dedupeKey: `postings:${l.id}:${res.reservation_id}` });
+
   // Buyers offering within 3% of this deal, counted before their negotiations close.
   const { data: near } = await db().from("negotiations").select("id").eq("listing_id", l.id).neq("id", n.id).in("status", OPEN_NEGOTIATION).gte("last_buyer_cents", Math.floor(n.agreed_cents * 0.97));
 

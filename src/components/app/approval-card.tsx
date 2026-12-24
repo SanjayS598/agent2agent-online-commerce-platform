@@ -38,7 +38,7 @@ export function ApprovalCard({ a }: { a: Approval }) {
   const minutesLeft = a.expires_at ? Math.max(0, Math.round((new Date(a.expires_at).getTime() - Date.now()) / 60000)) : null;
 
   return (
-    <AnimatePresence>{!gone && <motion.div layout exit={{ x: went === "approve" ? 260 : -260, rotate: went === "approve" ? 5 : -5, opacity: 0, height: 0, marginBottom: 0, padding: 0 }} transition={{ type: "spring", bounce: 0.15, duration: 0.6 }} className="lock overflow-hidden rounded-[26px] bg-surface p-5 sm:p-7">
+    <AnimatePresence>{!gone && <motion.div layout exit={{ x: went === "approve" ? 260 : -260, rotate: went === "approve" ? 5 : -5, opacity: 0, height: 0, marginBottom: 0, padding: 0 }} transition={{ type: "spring", bounce: 0.15, duration: 0.6 }} className="lock overflow-hidden rounded-[var(--radius-panel)] bg-surface p-5 sm:p-7">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="mb-2 flex items-center gap-2"><Chip tone={k.tone}>{k.label}</Chip><span className="text-[13px] text-ink-2">{timeAgo(a.created_at)}</span></div>

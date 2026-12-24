@@ -1,3 +1,4 @@
+import { MARKETPLACES } from "@/lib/marketplaces/catalog";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requirePageUser } from "@/lib/server/auth";
@@ -24,9 +25,20 @@ type Ext = { id: string; source: string; title: string; price_cents: number; shi
 function External({ rows }: { rows: Ext[] }) {
   return (
     <section>
-      <h2 className="wide text-[25px] font-bold leading-tight">Found elsewhere</h2>
+      <h2 className="wide text-[20px] font-bold leading-tight">Found elsewhere</h2>
       <p className="mb-4 mt-1 text-[14.5px] text-ink-2">Your agent can&apos;t haggle on these. They open on the other site, where its own prices and protections apply.</p>
       <ul className="snap space-y-1">{rows.map((o) => <li key={o.id}><a href={o.url} target="_blank" rel="noopener noreferrer nofollow" className="group -mx-3 flex items-center gap-4 rounded-[16px] px-3 py-3 hover:bg-surface"><span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-bold">{o.title}</span><span className="text-[13.5px] text-ink-2">{SOURCE[o.source] ?? o.source}{o.condition ? `, ${o.condition}` : ""}{o.shipping_cents === 0 ? ", free shipping" : o.shipping_cents ? `, plus ${usd(o.shipping_cents)} shipping` : ""}</span></span><span className="num wide text-[18px] font-bold">{usd(o.price_cents)}</span></a></li>)}</ul>
+    </section>
+  );
+}
+
+/** Sites we can't search for them. The links open with the search already filled in. */
+function SearchElsewhere({ title, budgetCents }: { title: string; budgetCents: number | null }) {
+  return (
+    <section>
+      <h2 className="wide text-[20px] font-bold leading-tight">Look elsewhere yourself</h2>
+      <p className="mb-4 mt-1 text-[14.5px] text-ink-2">Your agent can&apos;t search or haggle on these. Each one opens with your search filled in.</p>
+      <ul className="flex flex-wrap gap-2">{MARKETPLACES.flatMap((x) => x.search ? [<li key={x.id}><a href={x.search(title, budgetCents ? budgetCents / 100 : null)} target="_blank" rel="noopener noreferrer" className="inline-flex h-10 items-center rounded-[10px] border-2 border-line-2 px-4 text-[14px] font-bold hover:border-ink">{x.name}</a></li>] : [])}</ul>
     </section>
   );
 }
@@ -70,7 +82,7 @@ export default async function MissionPage({ params }: { params: Promise<{ id: st
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-[15px] font-semibold text-ink-2">{MISSION_KIND[m.kind]}</p>
-          <h1 className="display mt-1.5 text-[38px] sm:text-[56px]"><Swell text={m.title} /></h1>
+          <h1 className="display mt-1.5 text-[30px] sm:text-[38px]"><Swell text={m.title} /></h1>
           <div className="mt-3 flex items-center gap-2"><Chip tone={s.tone} live={s.live}>{s.label}</Chip>{m.status_reason && <span className="text-[13.5px] text-muted">{m.status_reason}</span>}</div>
         </div>
       </div>
@@ -84,26 +96,27 @@ export default async function MissionPage({ params }: { params: Promise<{ id: st
       <div className="mt-12 grid gap-12 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <div className="space-y-12">
           {!!children?.length && (
-            <section><h2 className="wide mb-3 text-[25px] font-bold leading-tight">Steps</h2>
+            <section><h2 className="wide mb-3 text-[20px] font-bold leading-tight">Steps</h2>
               <ol className="space-y-2">{children.map((c, i) => { const cs = MISSION_STATUS[c.status] ?? { label: c.status, tone: "neutral" as const }; return (
                 <li key={c.id}><Link href={`/missions/${c.id}`} className="flex items-center gap-4 rounded-[14px] border border-line px-4 py-3.5 hover:border-ink"><span className="num grid size-7 place-items-center rounded-full bg-surface text-[13px] font-semibold">{i + 1}</span><span className="flex-1"><span className="block text-[14.5px] font-medium">{c.title}</span>{c.status_reason && <span className="text-[12.5px] text-muted">{c.status_reason}</span>}</span><Chip tone={cs.tone} live={cs.live}>{cs.label}</Chip></Link></li>); })}</ol></section>
           )}
           {externals && externals.length > 0 && <External rows={externals} />}
-          <section><h2 className="wide mb-4 text-[25px] font-bold leading-tight">{m.kind === "buy" ? "Who's in the running" : "Negotiations"}</h2>
+          <section><h2 className="wide mb-4 text-[20px] font-bold leading-tight">{m.kind === "buy" ? "Who's in the running" : "Negotiations"}</h2>
             {negs.length && m.kind === "buy" && m.budget_cents ? <Race rows={negs} limitCents={m.budget_cents} /> : negs.length ? <div className="snap -mx-3">{negs.map((n) => <NegotiationRow key={n.id} n={n} />)}</div> : <p className="text-[14px] text-muted">{["COMPLETED", "CANCELED", "EXPIRED"].includes(m.status) ? "No negotiations." : `Nobody yet. Your agent starts talking the moment something fits.${m.kind === "buy" && markets.length ? ` It also checks ${markets.map((x) => x.name).join(", ")}.` : ""}`}</p>}
           </section>
+          {m.kind === "buy" && ["ACTIVE", "SEARCHING", "NEGOTIATING", "PAUSED"].includes(m.status) && <SearchElsewhere title={m.title.replace(/^(buy|find|get)\s+(me\s+)?(an?\s+)?/i, "")} budgetCents={m.budget_cents} />}
           {!!txs?.length && (
-            <section><h2 className="wide mb-3 text-[25px] font-bold leading-tight">Deals</h2>
+            <section><h2 className="wide mb-3 text-[20px] font-bold leading-tight">Deals</h2>
               <ul className="divide-y divide-line border-y border-line">{txs.map((t) => <li key={t.id}><Link href={`/transactions/${t.id}`} className="flex justify-between gap-4 py-3 text-[14.5px] hover:underline"><span>{t.item_title}</span><span className="num font-medium">{t.buyer_user_id === user.id ? usd(t.total_cents) : `+${usd(t.seller_net_cents)}`}</span></Link></li>)}</ul></section>
           )}
           {candidates.length > 0 && m.kind === "buy" && (
-            <section><h2 className="wide mb-1 text-[25px] font-bold leading-tight">Everything that fits</h2><p className="mb-4 text-[13.5px] text-muted">Listings that fit your mission, best fit first.</p>
+            <section><h2 className="wide mb-1 text-[20px] font-bold leading-tight">Everything that fits</h2><p className="mb-4 text-[13.5px] text-muted">Listings that fit your mission, best fit first.</p>
               <div className="grid grid-cols-2 gap-x-4 gap-y-6 md:grid-cols-4">{candidates.map((l) => <ListingCard key={l.id} l={l} />)}</div></section>
           )}
         </div>
         <aside className="space-y-10">
-          <section><h2 className="wide mb-3 text-[25px] font-bold leading-tight">Steer it</h2><StepUpProvider><MissionControls id={m.id} status={m.status} kind={m.kind} budgetCents={m.budget_cents} autonomy={m.autonomy_override} child={!!m.parent_mission_id} /></StepUpProvider></section>
-          <section><h2 className="wide mb-2 text-[25px] font-bold leading-tight">Log</h2><ActivityFeed events={(events ?? []) as never} /></section>
+          <section><h2 className="wide mb-3 text-[20px] font-bold leading-tight">Steer it</h2><StepUpProvider><MissionControls id={m.id} status={m.status} kind={m.kind} budgetCents={m.budget_cents} autonomy={m.autonomy_override} child={!!m.parent_mission_id} /></StepUpProvider></section>
+          <section><h2 className="wide mb-2 text-[20px] font-bold leading-tight">Log</h2><ActivityFeed events={(events ?? []) as never} /></section>
         </aside>
       </div>
     </div>
