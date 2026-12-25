@@ -4,14 +4,14 @@
  */
 import { CATALOG_BY_KEY, CONDITION_FACTOR, type Condition } from "@/lib/catalog";
 import { roundStep } from "@/lib/money";
-import { sellerNet } from "./fees";
+import { type Fee, sellerNet } from "./fees";
 
 export type EvidenceSource = "amidly_sales" | "reference_sales" | "asking_prices" | "catalog_reference";
 export const SOURCE_LABEL: Record<EvidenceSource, string> = {
   amidly_sales: "Completed Amidly sales", reference_sales: "Reference price data", asking_prices: "Current asking prices", catalog_reference: "Catalog reference price",
 };
 export interface PriceInput {
-  productKey: string | null; condition: Condition; specs: Record<string, string | number>; defects: string[]; feeBps: number; sellerShippingCents: number;
+  productKey: string | null; condition: Condition; specs: Record<string, string | number>; defects: string[]; feeRate: Fee; sellerShippingCents: number;
   observations: { priceCents: number; condition: string; observedAt: string; platform: boolean }[];
   competing: { priceCents: number; condition: string }[];
   buyers: number;
@@ -22,7 +22,7 @@ export interface Recommendation {
   available: boolean; valueCents: number | null; lowCents: number | null; highCents: number | null; tiers: PriceTier[];
   confidence: "high" | "medium" | "low" | "none"; sampleSize: number; source: EvidenceSource | null; sourceLabel: string | null; newestAt: string | null;
   factors: { label: string; effectPct: number | null; detail: string }[];
-  daysBasis: "sales" | "rule_of_thumb"; feeBps: number;
+  daysBasis: "sales" | "rule_of_thumb"; feeRate: Fee;
 }
 
 const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
@@ -59,7 +59,7 @@ export function monthlyTrend(obs: { price: number; at: number }[]) {
 
 export function recommendPrice(i: PriceInput): Recommendation {
   const good = (p: number, c: string) => p / (CONDITION_FACTOR[c as Condition] ?? 1);
-  const none: Recommendation = { available: false, valueCents: null, lowCents: null, highCents: null, tiers: [], confidence: "none", sampleSize: 0, source: null, sourceLabel: null, newestAt: null, factors: [], daysBasis: "rule_of_thumb", feeBps: i.feeBps };
+  const none: Recommendation = { available: false, valueCents: null, lowCents: null, highCents: null, tiers: [], confidence: "none", sampleSize: 0, source: null, sourceLabel: null, newestAt: null, factors: [], daysBasis: "rule_of_thumb", feeRate: i.feeRate };
   const platform = i.observations.filter((o) => o.platform);
   // Real sales outrank reference data as soon as there are enough of them to be meaningful.
   const sales = platform.length >= 3 ? platform : i.observations;
@@ -102,12 +102,12 @@ export function recommendPrice(i: PriceInput): Recommendation {
   const cap = bestAsk && asks.length >= 3 ? bestAsk * 1.1 : Infinity;
   const mk = (key: PriceTier["key"], label: string, f: number, d: number): PriceTier => {
     const priceCents = Math.max(100, roundStep(Math.max(500, key === "max" ? Math.min(value * f, Math.max(cap, value)) : value * f)));
-    return { key, label, priceCents, netCents: sellerNet(priceCents, i.feeBps, i.sellerShippingCents), days: range(d) };
+    return { key, label, priceCents, netCents: sellerNet(priceCents, i.feeRate, i.sellerShippingCents), days: range(d) };
   };
   return {
     available: true, valueCents: roundStep(value), lowCents: roundStep(value * spread[0], "down"), highCents: roundStep(value * spread[1], "up"),
     tiers: [mk("quick", "Sell quickly", 0.92, 0.4), mk("balanced", "Balanced", 1.03, 1), mk("max", "Maximize value", 1.12, 2)],
-    confidence, sampleSize: n, source, sourceLabel: SOURCE_LABEL[source], newestAt: sales[0]?.observedAt ?? null, factors, daysBasis: typical ? "sales" : "rule_of_thumb", feeBps: i.feeBps,
+    confidence, sampleSize: n, source, sourceLabel: SOURCE_LABEL[source], newestAt: sales[0]?.observedAt ?? null, factors, daysBasis: typical ? "sales" : "rule_of_thumb", feeRate: i.feeRate,
   };
 }
 

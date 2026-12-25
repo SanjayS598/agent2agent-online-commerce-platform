@@ -2,11 +2,12 @@ import "server-only";
 import { db, must } from "@/lib/supabase/admin";
 import { serverEnv } from "@/lib/env";
 import { HttpError } from "@/lib/errors";
+import { capRate, describeFee, platformFee, type FeeRate } from "./fees";
 import { LIVE_MISSION } from "./states";
 import { logActivity } from "./activity";
 
 export type Plan = "free" | "pro";
-export const PRO_PRICE_CENTS = 1499;
+export const PRO_PRICE_CENTS = 499;
 export const PLAN_LIMITS: Record<Plan, { buyingMissions: number; bulkSelling: boolean; recurringUpgrades: boolean; marketAnalysis: boolean; crossMarketScanMinutes: number }> = {
   free: { buyingMissions: 5, bulkSelling: false, recurringUpgrades: false, marketAnalysis: false, crossMarketScanMinutes: 360 },
   pro: { buyingMissions: 50, bulkSelling: true, recurringUpgrades: true, marketAnalysis: true, crossMarketScanMinutes: 60 },
@@ -23,10 +24,12 @@ export async function planFor(userId: string): Promise<Plan> {
   const current = !s.current_period_end || new Date(s.current_period_end) > new Date();
   return s.plan === "pro" && s.status !== "canceled" && current ? "pro" : "free";
 }
-/** The seller fee. Lower when the person's agent runs on their own AI provider, because we don't pay for it. */
-export function feeBpsForPlan(plan: Plan, ownAi = false) {
+/** The seller fee. Lower when the person's agent runs on their own AI provider, because we don't pay for it, and for pickups. */
+export function feeForPlan(plan: Plan, ownAi = false, pickup = false): FeeRate {
   const base = plan === "pro" ? serverEnv.proFeeBps : serverEnv.platformFeeBps;
-  return ownAi ? Math.min(base, plan === "pro" ? serverEnv.proOwnAiFeeBps : serverEnv.ownAiFeeBps) : base;
+  const bps = ownAi ? Math.min(base, plan === "pro" ? serverEnv.proOwnAiFeeBps : serverEnv.ownAiFeeBps) : base;
+  const rate = { bps, overBps: Math.min(bps, serverEnv.feeOverBps), tierCents: serverEnv.feeTierCents };
+  return pickup ? capRate(rate, serverEnv.pickupFeeBps) : rate;
 }
 /**
  * Whether Amidly is off the hook for this person's AI: their own provider is in use and they haven't
@@ -38,10 +41,13 @@ export async function usesOwnAi(userId: string) {
   const { data } = await db().from("ai_provider_connections").select("provider, status, fallback_authorized").eq("user_id", userId).eq("is_default", true).maybeSingle();
   return isOwnAi(data);
 }
-export async function feeBpsFor(userId: string) {
+export async function feeFor(userId: string, o: { pickup?: boolean } = {}): Promise<FeeRate> {
   const [plan, own] = await Promise.all([planFor(userId), usesOwnAi(userId)]);
-  return feeBpsForPlan(plan, own);
+  return feeForPlan(plan, own, o.pickup);
 }
+
+/** Sales a month, at the tier price or above, before Pro costs less than Free. */
+export const proPaysOffAt = () => Math.ceil(PRO_PRICE_CENTS / Math.max(1, platformFee(serverEnv.feeTierCents, feeForPlan("free")) - platformFee(serverEnv.feeTierCents, feeForPlan("pro"))));
 
 export async function requirePro(userId: string, feature: "bulkSelling" | "recurringUpgrades" | "marketAnalysis", label: string) {
   if (!PLAN_LIMITS[await planFor(userId)][feature]) throw new HttpError(402, "pro_required", `${label} is part of Amidly Pro.`);
@@ -57,7 +63,7 @@ export async function setSubscription(userId: string, s: Partial<Subscription> &
   const before = await planFor(userId);
   must(await db().from("subscriptions").upsert({ user_id: userId, ...s, updated_at: new Date().toISOString() }).select("user_id").single(), "subscription");
   const after = await planFor(userId);
-  if (before !== after) await logActivity({ userId, type: "plan.changed", title: after === "pro" ? "You're on Amidly Pro" : "You're back on the Free plan", detail: `Your seller fee is now ${(await feeBpsFor(userId)) / 100}%.`, tone: after === "pro" ? "positive" : "neutral" });
+  if (before !== after) await logActivity({ userId, type: "plan.changed", title: after === "pro" ? "You're on Amidly Pro" : "You're back on the Free plan", detail: `Your seller fee is now ${describeFee(await feeFor(userId))}.`, tone: after === "pro" ? "positive" : "neutral" });
 }
 
 /** Sandbox renewals: extend, or end the plan when the person asked to cancel. Stripe subscriptions renew by webhook. */

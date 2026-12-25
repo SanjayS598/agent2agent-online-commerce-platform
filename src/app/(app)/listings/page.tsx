@@ -5,7 +5,7 @@ import { db } from "@/lib/supabase/admin";
 import { imagesFor } from "@/lib/server/queries";
 import { catalogImage } from "@/lib/catalog";
 import { usd } from "@/lib/money";
-import { feeBpsFor } from "@/lib/domain/plans";
+import { feeFor } from "@/lib/domain/plans";
 import { sellerNet } from "@/lib/domain/fees";
 import { Button, Chip, EmptyState, PageHeader, TabLinks, type Tone } from "@/components/ui";
 import { ItemImage } from "@/components/app/item-image";
@@ -20,9 +20,9 @@ export default async function MyListings({ searchParams }: { searchParams: Promi
   const user = await requirePageUser();
   const asked = (await searchParams).show;
   const show = TABS.find(([k]) => k === asked)?.[0] ?? "live";
-  const [{ data: all }, fee] = await Promise.all([
-    db().from("listings").select("id, item_id, product_key, title, price_cents, status, strategy, view_count, deadline_at, published_at, listing_private(min_net_cents, auto_sell, publish_after_mission)").eq("seller_user_id", user.id).order("created_at", { ascending: false }).limit(200),
-    feeBpsFor(user.id),
+  const [{ data: all }, fee, pickupFee] = await Promise.all([
+    db().from("listings").select("id, item_id, product_key, title, price_cents, ships, status, strategy, view_count, deadline_at, published_at, listing_private(min_net_cents, auto_sell, publish_after_mission)").eq("seller_user_id", user.id).order("created_at", { ascending: false }).limit(200),
+    feeFor(user.id), feeFor(user.id, { pickup: true }),
   ]);
   const rows = (all ?? []).filter((l) => IN[show].includes(l.status));
   const [imgs, { data: negs }] = await Promise.all([
@@ -46,7 +46,7 @@ export default async function MyListings({ searchParams }: { searchParams: Promi
                 <div className="aspect-square overflow-hidden rounded-[16px] bg-surface transition-[border-radius] duration-500 group-hover:rounded-[30px_6px_30px_6px]"><ItemImage src={imgs.get(l.item_id) ?? catalogImage(l.product_key)} title={l.title} /></div>
                 <div className="min-w-0"><p className="thicken truncate text-[17px] font-bold">{l.title}</p><div className="mt-1.5 flex flex-wrap items-center gap-2 text-[13.5px] text-ink-2"><Chip tone={s.tone} live={s.live}>{lp?.publish_after_mission && l.status === "draft" ? "Waiting for your upgrade" : s.label}</Chip><span>{STYLE[l.strategy] ?? "Balanced"}{lp?.auto_sell ? ", sells without asking" : ""}</span></div></div>
                 <div className="num col-start-2 text-[14px] sm:col-start-3">{t ? <><p className="font-bold text-bid">{t.n} buyer{t.n > 1 ? "s" : ""} talking</p><p className="text-ink-2">{t.best ? `Best offer ${usd(t.best)}` : "No offer yet"}</p></> : <p className="text-ink-2">{l.view_count ?? 0} view{l.view_count === 1 ? "" : "s"}</p>}</div>
-                <div className="num col-start-2 sm:col-start-4 sm:text-right"><p className="wide text-[22px] font-bold leading-none">{usd(l.price_cents)}</p><p className="mt-1.5 text-[13px] text-ink-2">You receive {usd(sellerNet(l.price_cents, fee))}</p></div>
+                <div className="num col-start-2 sm:col-start-4 sm:text-right"><p className="wide text-[22px] font-bold leading-none">{usd(l.price_cents)}</p><p className="mt-1.5 text-[13px] text-ink-2">You receive {usd(sellerNet(l.price_cents, l.ships ? fee : pickupFee))}</p></div>
               </Link></li>);
           })}
         </ul>

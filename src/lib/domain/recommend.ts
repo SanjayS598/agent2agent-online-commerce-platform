@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "@/lib/supabase/admin";
 import { CATALOG_BY_KEY, identifyProduct, type Condition } from "@/lib/catalog";
-import { feeBpsFor } from "./plans";
+import { feeFor } from "./plans";
 import { recommendPrice, repriceAdvice, type Recommendation } from "./pricing-model";
 import { typicalSellerShipping } from "./selling";
 import type { ShippingPayer } from "./fees";
@@ -21,17 +21,17 @@ export async function recommendFor(userId: string, i: RecommendInput): Promise<R
   const { data: me } = await db().from("profiles").select("postal_code").eq("id", userId).single();
   const words = i.title.replace(/[^\p{L}\p{N} ]/gu, " ").split(/\s+/).filter((w) => w.length > 2).slice(0, 4).join(" ");
   const similar = db().from("listings").select("id, price_cents, condition").eq("status", "active").neq("seller_user_id", userId).neq("id", i.excludeListingId ?? "00000000-0000-0000-0000-000000000000").limit(40);
-  const [obs, asks, demand, sold, feeBps, ship] = await Promise.all([
+  const [obs, asks, demand, sold, feeRate, ship] = await Promise.all([
     key ? db().from("market_observations").select("price_cents, condition, observed_at, source").eq("product_key", key).neq("source", "listing_snapshot").gte("observed_at", since).order("observed_at", { ascending: false }).limit(60) : { data: [] },
     key ? similar.eq("product_key", key) : words ? similar.eq("category", i.category).textSearch("search_tsv", words, { type: "plain", config: "english" }) : { data: [] },
     key ? db().from("buying_intents").select("user_id").eq("product_key", key).eq("status", "active").neq("user_id", userId).limit(200) : { data: [] },
     key ? db().from("listings").select("published_at, sold_at").eq("product_key", key).not("sold_at", "is", null).not("published_at", "is", null).limit(100) : { data: [] },
-    feeBpsFor(userId),
+    feeFor(userId, { pickup: !i.ships }),
     typicalSellerShipping({ ships: i.ships, shipping_payer: i.shippingPayer, postal_code: me?.postal_code ?? null, weight_oz: i.weightOz ?? null, category: i.category }),
   ]);
   const days = (sold.data ?? []).map((s) => (new Date(s.sold_at!).getTime() - new Date(s.published_at!).getTime()) / 864e5);
   const r = recommendPrice({
-    productKey: key, condition: i.condition, specs: i.specs, defects: i.defects.filter(Boolean), feeBps, sellerShippingCents: ship,
+    productKey: key, condition: i.condition, specs: i.specs, defects: i.defects.filter(Boolean), feeRate, sellerShippingCents: ship,
     observations: (obs.data ?? []).map((o) => ({ priceCents: o.price_cents, condition: o.condition, observedAt: o.observed_at, platform: o.source === "platform_sale" })),
     competing: (asks.data ?? []).map((a) => ({ priceCents: a.price_cents, condition: a.condition })), buyers: new Set((demand.data ?? []).map((d) => d.user_id)).size,
     daysToSell: days.length ? { avg: days.reduce((a, b) => a + b, 0) / days.length, n: days.length } : null,

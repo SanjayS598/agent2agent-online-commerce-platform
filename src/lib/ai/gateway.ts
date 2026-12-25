@@ -14,7 +14,7 @@ import { ProviderError, type ProviderAdapter, type ProviderResult, type Structur
  * AI provider gateway.
  *
  *  - Routes each request to the user's selected provider (platform AI by default).
- *  - Without a pinned model, uses the cheapest one that works and steps up only when it has to.
+ *  - Without a pinned model, uses the one we recommend for that provider, and the next only when it has to.
  *  - Enforces per-mission inference budgets and the user's monthly token budget.
  *  - Records usage and cost for every call.
  *  - Never silently bills a different provider: on failure of a user-funded
@@ -36,6 +36,8 @@ const PRICES: [RegExp, number, number][] = [
   [/^claude-3-5-haiku|^claude-haiku-4/, 1, 5], [/^claude-sonnet-4|^claude-3-7/, 3, 15], [/^claude-opus-4/, 5, 25],
   [/^gpt-6-luna/, 0.1, 0.5], [/^gpt-6(\.\d+)?-terra/, 1, 5], [/^gpt-6(\.\d+)?-sol/, 2, 10],
   [/^gpt-5-nano/, 0.05, 0.4], [/^gpt-5-mini/, 0.25, 2], [/^gpt-5/, 1.25, 10], [/^gpt-4\.1-mini/, 0.4, 1.6], [/^gpt-4o-mini/, 0.15, 0.6], [/^gpt-4o/, 2.5, 10],
+  [/^gpt-oss-120b/, 0.33, 0.71], [/^qwen3\.8-27b/, 0.8, 4], [/^mistral-small/, 0.15, 0.6], [/^deepseek-flash/, 0.3, 1.2], [/^deepseek-v4-pro/, 1.32, 3.96],
+  [/^grok-4\.3/, 1.25, 2.5], [/^grok-4\.7/, 2, 6], [/^GLM-5\.3-Flash/, 0.15, 0.5], [/^MiniMax-M3\.1-Flash/, 0.15, 0.6], [/^gemini-3\.8-flash/, 0.825, 4.125],
   [/^gemini-3\.5-flash-lite/, 0.3, 2.5], [/^gemini-2\.5-flash-lite/, 0.1, 0.4], [/^gemini-2\.5-flash/, 0.3, 2.5], [/^gemini-2\.5-pro/, 1.25, 10],
 ];
 const autoFor = (provider: string, baseUrl?: string | null) => autoModels(baseUrl === openrouterBase() ? "openrouter" : provider, baseUrl);

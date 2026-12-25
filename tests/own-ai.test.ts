@@ -4,9 +4,10 @@ import { autoModels } from "@/lib/ai/auto";
 import { httpError } from "@/lib/ai/json";
 import { testConnection } from "@/lib/ai/gateway";
 import { openRouterVerifier, redeemOpenRouter, startOpenRouter } from "@/lib/ai/openrouter";
-import { feeBpsForPlan, isOwnAi } from "@/lib/domain/plans";
+import { describeFee, platformFee } from "@/lib/domain/fees";
+import { feeForPlan, isOwnAi, proPaysOffAt } from "@/lib/domain/plans";
 
-beforeAll(() => { process.env.APP_ENCRYPTION_KEY = "ab".repeat(32); for (const k of ["PLATFORM_FEE_BPS", "PRO_FEE_BPS", "OWN_AI_FEE_BPS", "PRO_OWN_AI_FEE_BPS", "OPENROUTER_TEST_HOST"]) delete process.env[k]; });
+beforeAll(() => { process.env.APP_ENCRYPTION_KEY = "ab".repeat(32); for (const k of ["PLATFORM_FEE_BPS", "PRO_FEE_BPS", "PICKUP_FEE_BPS", "FEE_OVER_BPS", "FEE_TIER_CENTS", "OWN_AI_FEE_BPS", "PRO_OWN_AI_FEE_BPS", "OPENROUTER_TEST_HOST"]) delete process.env[k]; });
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); delete process.env.OWN_AI_FEE_BPS; });
 
 const OR = "https://openrouter.ai/api/v1";
@@ -20,9 +21,24 @@ function chat(answer: (model: string) => Response) {
 
 describe("seller fee with your own AI", () => {
   it("is lower on both plans and never above the plan's own fee", () => {
-    expect([feeBpsForPlan("free"), feeBpsForPlan("free", true), feeBpsForPlan("pro"), feeBpsForPlan("pro", true)]).toEqual([700, 600, 400, 350]);
+    expect([feeForPlan("free"), feeForPlan("free", true), feeForPlan("pro"), feeForPlan("pro", true)].map((r) => r.bps)).toEqual([700, 600, 500, 450]);
     process.env.OWN_AI_FEE_BPS = "900";
-    expect(feeBpsForPlan("free", true)).toBe(700);
+    expect(feeForPlan("free", true).bps).toBe(700);
+  });
+  it("halves above the tier, and caps pickups", () => {
+    expect(describeFee(feeForPlan("free"))).toBe("7% of the first $50, then 3.5%");
+    expect(feeForPlan("free", false, true).bps).toBe(450);
+    expect(feeForPlan("pro", true, true).bps).toBe(450);
+    expect(proPaysOffAt()).toBe(5);
+  });
+  it("covers a sale's own payment costs from $50 up, on every plan", () => {
+    // Stripe: 2.9% + 30¢ on the charge, 0.25% + 25¢ on the payout. 6% tax, plus $10 shipping unless it's picked up.
+    const cost = (p: number, ship: number) => (p * 1.06 + ship) * 0.029 + 30 + p * 0.0025 + 25;
+    for (let p = 5000; p <= 5_000_000; p += 2500) {
+      for (const own of [false, true]) expect(platformFee(p, feeForPlan("free", own))).toBeGreaterThan(cost(p, 1000));
+      expect(platformFee(p, feeForPlan("pro"))).toBeGreaterThan(cost(p, 1000) - 1);
+      expect(platformFee(p, feeForPlan("free", false, true))).toBeGreaterThan(cost(p, 0));
+    }
   });
   it("only counts when Amidly never pays for the agent's AI", () => {
     const c = { provider: "openai", status: "active", fallback_authorized: false };
@@ -36,6 +52,16 @@ describe("seller fee with your own AI", () => {
 });
 
 describe("automatic model choice", () => {
+  it("recommends a model for every known provider", () => {
+    for (const b of ["https://api.groq.com/openai/v1", "https://api.mistral.ai/v1", "https://api.deepseek.com/v1", "https://api.x.ai/v1", "https://api.together.xyz/v1", OR]) expect(autoModels("openai_compatible", b).length).toBeGreaterThan(1);
+    for (const p of ["anthropic", "openai", "gemini"]) expect(autoModels(p).length).toBeGreaterThan(1);
+  });
+  it("asks for little thinking, and drops the hint if a model refuses it", async () => {
+    const sent: { reasoning_effort?: string; response_format?: { type: string } }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init: RequestInit) => { const b = JSON.parse(init.body as string); sent.push(b); return b.reasoning_effort ? new Response("Unsupported parameter: reasoning_effort", { status: 400 }) : reply('{"ok":true}'); }));
+    expect(await testConnection("openai", "k-12345678")).toEqual({ ok: true, model: "gpt-6-luna" });
+    expect(sent.map((b) => [b.reasoning_effort, b.response_format?.type])).toEqual([["low", "json_schema"], [undefined, "json_schema"]]);
+  });
   it("knows OpenRouter by its host, and needs a pick elsewhere", () => {
     expect(autoModels("openai_compatible", OR).length).toBeGreaterThan(1);
     expect(autoModels("openai_compatible", "https://openrouter.ai.evil.example/v1")).toEqual([]);

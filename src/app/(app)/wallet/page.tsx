@@ -2,7 +2,8 @@ import Link from "next/link";
 import { requirePageUser } from "@/lib/server/auth";
 import { db } from "@/lib/supabase/admin";
 import { usd } from "@/lib/money";
-import { feeBpsForPlan, planFor, usesOwnAi } from "@/lib/domain/plans";
+import { describeFee } from "@/lib/domain/fees";
+import { feeForPlan, planFor, usesOwnAi } from "@/lib/domain/plans";
 import { Chip, H2, PageHeader } from "@/components/ui";
 import { Odometer } from "@/components/motion";
 import { LimitBar, PaymentMethods, PayoutSetup } from "@/components/app/wallet-client";
@@ -28,6 +29,8 @@ export default async function Wallet({ searchParams }: { searchParams: Promise<{
     planFor(user.id), usesOwnAi(user.id),
   ]);
   const since = (ms: number) => (holds ?? []).filter((h) => new Date(h.created_at).getTime() >= now - ms).reduce((s, h) => s + h.amount_cents, 0);
+  const rate = feeForPlan(plan, ownAi);
+  const feeLine = `Your seller fee${plan === "pro" ? " on Pro" : ""}${ownAi ? " with your own AI" : ""}: ${describeFee(rate)}. Pickups start at ${feeForPlan(plan, ownAi, true).bps / 100}%.`;
   const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
   const sum = (f: (s: string) => boolean) => (payouts ?? []).filter((p) => f(p.status)).reduce((s, p) => s + p.amount_cents, 0);
   const pending = sum((s) => ["pending", "scheduled", "in_transit", "held"].includes(s)), paid = sum((s) => s === "paid");
@@ -59,9 +62,9 @@ export default async function Wallet({ searchParams }: { searchParams: Promise<{
       <section className="mt-12"><H2>Bank accounts</H2><PayoutSetup accounts={accounts ?? []} /></section>
 
       <section className="mt-12 flex flex-wrap items-center gap-x-8 gap-y-4 rounded-[var(--radius-panel)] bg-surface p-6 sm:p-8">
-        <p className="display num text-[44px]">{feeBpsForPlan(plan, ownAi) / 100}%</p>
-        <p className="min-w-[220px] flex-1 text-[15px] leading-relaxed text-ink-2">{plan === "pro" ? `Your seller fee on Pro${ownAi ? " with your own AI" : ""}. Buyers never pay a platform fee.` : `Your seller fee${ownAi ? " with your own AI" : ""}. Buyers never pay one. On Pro it drops to ${feeBpsForPlan("pro", ownAi) / 100}%.`}</p>
-        {!ownAi && feeBpsForPlan(plan, true) < feeBpsForPlan(plan) && <Link href="/settings?tab=ai" className="text-[15px] font-bold"><span className="meet-line">Lower it with your own AI</span></Link>}
+        <p className="display num text-[44px]">{feeForPlan(plan, ownAi).bps / 100}%</p>
+        <p className="min-w-[220px] flex-1 text-[15px] leading-relaxed text-ink-2">{plan === "pro" ? `${feeLine} Buyers never pay a platform fee.` : `${feeLine} Buyers never pay one. Pro starts at ${feeForPlan("pro", ownAi).bps / 100}%.`}</p>
+        {!ownAi && feeForPlan(plan, true).bps < rate.bps && <Link href="/settings?tab=ai" className="text-[15px] font-bold"><span className="meet-line">Lower it with your own AI</span></Link>}
         <Link href="/pricing" className="text-[15px] font-bold"><span className="meet-line">Work out a sale</span></Link>
         {plan !== "pro" && <Link href="/pro" className="text-[15px] font-bold"><span className="meet-line">See Pro</span></Link>}
       </section>

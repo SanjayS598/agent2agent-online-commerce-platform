@@ -2,7 +2,7 @@ import "server-only";
 import { randomInt } from "node:crypto";
 import { db, must } from "@/lib/supabase/admin";
 import { serverEnv } from "@/lib/env";
-import { feeBpsFor } from "./plans";
+import { feeFor } from "./plans";
 import { ledger } from "./ledger";
 import { CATEGORY_BY_SLUG } from "@/lib/catalog";
 import { log } from "@/lib/log";
@@ -85,12 +85,12 @@ export async function commitDeal(negotiationId: string) {
   const sellerPerms = must(await db().from("agent_permissions").select("*").eq("user_id", n.seller_user_id).single(), "perms") as Permissions;
   const lp = (await db().from("listing_private").select("*").eq("listing_id", l.id).maybeSingle()).data as ListingPrivate | null;
   const payer = n.shipping_payer ?? l.shipping_payer;
-  const feeBps = await feeBpsFor(n.seller_user_id);
+  const feeRate = await feeFor(n.seller_user_id, { pickup: n.delivery_method === "pickup" });
   const buyerProfile = (await db().from("profiles").select("region, postal_code").eq("id", n.buyer_user_id).single()).data;
 
   const shipping = n.delivery_method === "ship"
     ? await estimateShipping(l.postal_code, buyerProfile?.postal_code ?? null, l.weight_oz ?? CATEGORY_BY_SLUG[l.category]?.defaultWeightOz ?? 48) : 0;
-  const quote = quoteDeal({ priceCents: n.agreed_cents, shippingCents: shipping, shippingPaidBy: payer, buyerRegion: buyerProfile?.region, platformFeeBps: feeBps });
+  const quote = quoteDeal({ priceCents: n.agreed_cents, shippingCents: shipping, shippingPaidBy: payer, buyerRegion: buyerProfile?.region, fee: feeRate });
 
   const abort = async (reason: string) => {
     await db().from("negotiations").update({ status: "CANCELED", status_reason: reason }).eq("id", n.id).eq("status", "ACCEPTED");
@@ -160,7 +160,7 @@ export async function commitDeal(negotiationId: string) {
     buyer_agent_id: n.buyer_agent_id, seller_agent_id: n.seller_agent_id, buyer_mission_id: n.buyer_mission_id, seller_mission_id: n.seller_mission_id,
     item_title: l.title, price_cents: quote.priceCents, shipping_cents: quote.shippingCents, tax_cents: quote.taxCents, buyer_fee_cents: quote.buyerFeeCents,
     platform_fee_cents: quote.platformFeeCents, total_cents: quote.totalCents, seller_net_cents: quote.sellerNetCents,
-    delivery_method: n.delivery_method ?? "ship", terms: { ...(n.agreed_terms ?? {}), shipping_paid_by: payer, fee_bps: feeBps, handling_days: l.handling_days, accepts_returns: l.accepts_returns },
+    delivery_method: n.delivery_method ?? "ship", terms: { ...(n.agreed_terms ?? {}), shipping_paid_by: payer, fee_rate: feeRate, handling_days: l.handling_days, accepts_returns: l.accepts_returns },
     status: "PENDING_AUTHORIZATION", authorization_mode: approvalsRequired.length ? "user_approved" : "autonomous",
     spending_reservation_id: spendId, reservation_id: res.reservation_id, idempotency_key: `tx:${n.id}`,
     is_simulated: paymentProvider().sandbox, approvals_required: approvalsRequired,

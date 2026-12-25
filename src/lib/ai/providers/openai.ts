@@ -20,8 +20,12 @@ function make(id: string, defaultBase: string, defaultModel: string | null): Pro
       const user = req.content.map((p) => p.type === "text" ? { type: "text", text: p.text } : { type: "image_url", image_url: { url: `data:${p.mediaType};base64,${p.data}` } });
       const textOnly = req.content.every((p) => p.type === "text");
       let last: ProviderError | null = null;
+      // These think at medium effort unless told otherwise, and the member pays for it. A short offer doesn't need it.
+      let effort = /(^|\.)(openai\.com|openrouter\.ai|groq\.com)$/.test(new URL(base).hostname) && /^(openai\/)?(gpt-(oss|[5-9])|o\d)/.test(model);
 
-      for (const mode of ["json_schema", "json_object", "prompt"] as Mode[]) {
+      const modes: Mode[] = ["json_schema", "json_object", "prompt"];
+      for (let i = 0; i < modes.length; i++) {
+        const mode = modes[i];
         const system = mode === "json_schema" ? req.system : req.system + schemaInstruction(req.schema);
         const body: Record<string, unknown> = {
           model,
@@ -32,6 +36,8 @@ function make(id: string, defaultBase: string, defaultModel: string | null): Pro
         if (mode === "json_schema") body.response_format = { type: "json_schema", json_schema: { name: "result", schema: jsonSchema(req.schema), strict: false } };
         if (mode === "json_object") body.response_format = { type: "json_object" };
 
+        if (effort) body.reasoning_effort = "low";
+
         const res = await fetch(`${base}/chat/completions`, {
           method: "POST",
           headers: { "Content-Type": "application/json", ...(cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {}), "X-Title": "Amidly" },
@@ -41,7 +47,8 @@ function make(id: string, defaultBase: string, defaultModel: string | null): Pro
         }).catch((e) => { throw new ProviderError(`Couldn't reach ${base}: ${(e as Error).message}`, "unavailable"); });
 
         if (!res.ok) {
-          const err = httpError(res.status, await res.text().catch(() => ""));
+          const text = await res.text().catch(() => ""), err = httpError(res.status, text);
+          if (effort && res.status === 400 && /reasoning/i.test(text)) { effort = false; i--; continue; } // same format, without the hint
           // 400/422 usually means "this model doesn't support that response format": step down.
           if (res.status === 400 || res.status === 422) { last = err; continue; }
           throw err;
@@ -61,5 +68,5 @@ function make(id: string, defaultBase: string, defaultModel: string | null): Pro
   };
 }
 
-export const openaiAdapter = make("openai", "https://api.openai.com/v1", "gpt-5-mini");
+export const openaiAdapter = make("openai", "https://api.openai.com/v1", "gpt-6-luna");
 export const openaiCompatibleAdapter = make("openai_compatible", "http://localhost:11434/v1", null);

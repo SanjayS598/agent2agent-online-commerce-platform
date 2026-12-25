@@ -28,12 +28,22 @@ export const serverEnv = {
   get sandboxShippingStepMs() { return Number(opt("SANDBOX_SHIPPING_STEP_MS") ?? 15000); },
   get negotiationTurnDelayMs() { return Number(opt("NEGOTIATION_TURN_DELAY_MS") ?? 2500); },
   get inspectionWindowMs() { return Number(opt("INSPECTION_WINDOW_MS") ?? 20000); },
-  /** Seller fee, in basis points: 7% on Free, 4% on Pro. Card processing (about 3 to 4%) comes out of it, so lower than that loses money. */
+  /**
+   * Seller fees, in basis points. They're set to cover costs, not to profit. A card payment costs 2.9% + 30¢ on the
+   * whole charge and a payout 0.25% + 25¢, so anything under about 3.3% loses money at any size. The higher rate on the
+   * first FEE_TIER_CENTS of each sale pays for the fixed cents, plus hosting, the database and AI. Not covered per sale:
+   * Connect's $2 for each seller paid in a month, which a seller with one small sale doesn't earn back.
+   */
   get platformFeeBps() { return Number(opt("PLATFORM_FEE_BPS") ?? 700); },
-  get proFeeBps() { return Number(opt("PRO_FEE_BPS") ?? 400); },
-  /** Seller fee for people whose agent runs on their own AI provider: 6% on Free, 3.5% on Pro. */
+  get proFeeBps() { return Number(opt("PRO_FEE_BPS") ?? 500); },
+  /** For people whose agent runs on their own AI provider. */
   get ownAiFeeBps() { return Number(opt("OWN_AI_FEE_BPS") ?? 600); },
-  get proOwnAiFeeBps() { return Number(opt("PRO_OWN_AI_FEE_BPS") ?? 350); },
+  get proOwnAiFeeBps() { return Number(opt("PRO_OWN_AI_FEE_BPS") ?? 450); },
+  /** The most anyone pays when the buyer picks the item up. */
+  get pickupFeeBps() { return Number(opt("PICKUP_FEE_BPS") ?? 450); },
+  /** Every plan pays this on the part of a price above the tier. */
+  get feeOverBps() { return Number(opt("FEE_OVER_BPS") ?? 350); },
+  get feeTierCents() { return Number(opt("FEE_TIER_CENTS") ?? 5000); },
   get stripeProPriceId() { return opt("STRIPE_PRO_PRICE_ID"); },
   /** How long a buying agent holds an acceptable offer while it compares the others. */
   get compareWindowMs() { return Number(opt("COMPARE_WINDOW_MS") ?? 45000); },

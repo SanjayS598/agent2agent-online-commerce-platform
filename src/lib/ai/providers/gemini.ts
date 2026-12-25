@@ -6,7 +6,7 @@ export const geminiAdapter: ProviderAdapter = {
   id: "gemini",
   supportsVision: true,
   async structured<T>(req: StructuredRequest<T>, cfg: { apiKey: string; model?: string | null }) {
-    const model = (cfg.model || "gemini-2.5-flash").replace(/^models\//, "");
+    const model = (cfg.model || "gemini-3.5-flash-lite").replace(/^models\//, "");
     const parts = req.content.map((p) => p.type === "text" ? { text: p.text } : { inlineData: { mimeType: p.mediaType, data: p.data } });
     let last: ProviderError | null = null;
     for (const native of [true, false]) {

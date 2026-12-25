@@ -68,11 +68,21 @@ An agent can never buy above or sell below what its owner set. The system prompt
 
 People write their own listings: photos, title, description, condition and price. The agent never invents details, edits a description or publishes. It takes over after that, answering questions, negotiating, and arranging payment and delivery. "Recommend price" is a suggestion the seller can ignore.
 
-Sellers pay 7% of the sale, or 4% on Pro ($14.99 a month). Buyers pay no platform fee. `/fees` has a public calculator. Change the rates with `PLATFORM_FEE_BPS` and `PRO_FEE_BPS`.
+Fees are set to cover costs, not to profit. They work like tax brackets, so a higher price never pays the seller less:
 
-Members who bring their own AI provider pay 6%, or 3.5% on Pro (`OWN_AI_FEE_BPS`, `PRO_OWN_AI_FEE_BPS`), because Amidly doesn't pay for their agent's thinking. The lower rate applies while their provider is the one in use and Amidly's AI isn't authorised as a stand-in. Each deal keeps the fee it was agreed with, and seller minimums are recalculated whenever the fee changes.
+| | First $50 of the price | Everything above |
+|---|---|---|
+| Free | 7% | 3.5% |
+| Free, own AI provider | 6% | 3.5% |
+| Pro ($4.99 a month) | 5% | 3.5% |
+| Pro, own AI provider | 4.5% | 3.5% |
+| Local pickup, any plan | 4.5% at most | 3.5% |
 
-They connect one in Settings, AI provider: **Sign in with OpenRouter** (OAuth with PKCE, nothing to register or configure) or an API key. Without a pinned model, `src/lib/ai/auto.ts` lists the models to try, cheapest first. ChatGPT, Claude and Gemini consumer subscriptions can't be connected.
+Buyers pay no platform fee, and `/pricing` has a calculator. The rates are `PLATFORM_FEE_BPS`, `OWN_AI_FEE_BPS`, `PRO_FEE_BPS`, `PRO_OWN_AI_FEE_BPS`, `PICKUP_FEE_BPS`, `FEE_OVER_BPS` and `FEE_TIER_CENTS`. Stripe takes 2.9% + 30¢ of the whole charge, 0.25% + 25¢ per payout and $2 a month per seller paid that month, so `FEE_OVER_BPS` below about 330 loses money on every sale.
+
+The own-AI rate applies while the member's provider is the one in use and Amidly's AI isn't authorised as a stand-in. Each deal keeps the fee it was agreed with, and seller minimums are recalculated whenever the fee changes.
+
+They connect one in Settings, AI provider: **Sign in with OpenRouter** (OAuth with PKCE, nothing to register or configure) or an API key. Without a pinned model, `src/lib/ai/auto.ts` lists the recommended model for each provider and what to try next. ChatGPT, Claude and Gemini consumer subscriptions can't be connected.
 
 Migration `0008_product_spec.sql` adds the tables and columns for this, plus wishlists, verification, reports and manual takeover. Run `npm run db:migrate` before deploying this version.
 
@@ -151,7 +161,7 @@ One action pauses the agent and all its missions and negotiations, and cancels p
 | Real AI | `ANTHROPIC_API_KEY` (every step runs on `claude-haiku-5-5`, the cheapest current model, at low effort; override with `PLATFORM_MODEL_COMPLEX` / `PLATFORM_MODEL_ROUTINE`), or let users connect their own provider in Settings. |
 | Stripe test mode | `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`. Point the webhook at `/api/webhooks/stripe`. |
 | EasyPost test mode | `EASYPOST_API_KEY` and `EASYPOST_WEBHOOK_SECRET`. The webhook is `/api/webhooks/easypost`. |
-| Pro plan billing | `STRIPE_PRO_PRICE_ID`, a $14.99 monthly price. Without it, Pro turns on in the sandbox and charges nothing. |
+| Pro plan billing | `STRIPE_PRO_PRICE_ID`, a $4.99 monthly price. Without it, Pro turns on in the sandbox and charges nothing. |
 | Selling on eBay | `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, `EBAY_RUNAME` and `EBAY_VERIFICATION_TOKEN`. See [Other marketplaces](#other-marketplaces). |
 | eBay results in missions | `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, and `EBAY_CAMPAIGN_ID` for affiliate links. Search and links only; the agent never buys there. |
 | Contact address | `CONTACT_EMAIL`. Shown on the contact and policy pages. Without it, they only point to the in-app routes. |

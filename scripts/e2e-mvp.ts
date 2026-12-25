@@ -36,6 +36,7 @@ async function drain(maxMs = 60_000, until?: () => Promise<boolean>) {
   return until ? until() : true;
 }
 
+const FEE = { bps: 700, overBps: 350, tierCents: 5000 };
 const run = crypto.randomUUID().slice(0, 6);
 async function makeUser(role: "seller" | "buyer") {
   const p = role === "seller"
@@ -74,7 +75,7 @@ ok(chat.cards.some((c) => c.type === "link" && c.href.startsWith("/listings/new"
 ok((await rejects(list(seller, { price: 30000, minNet: 29000, condition: "like_new" }))) === "min_above_price", "a minimum payout the asking price can't reach is refused");
 const { listing } = await list(seller, { price: 40000, minNet: 32000, condition: "like_new" });
 const { data: priv } = await db().from("listing_private").select("min_price_cents, min_net_cents").eq("listing_id", listing.id).single();
-ok(priv?.min_net_cents === 32000 && sellerNet(priv.min_price_cents, 700) >= 32000 && sellerNet(priv.min_price_cents - 1, 700) < 32000, "minimum payout converts to the right price floor", `$320 net needs $${(priv?.min_price_cents ?? 0) / 100}`);
+ok(priv?.min_net_cents === 32000 && sellerNet(priv.min_price_cents, FEE) >= 32000 && sellerNet(priv.min_price_cents - 1, FEE) < 32000, "minimum payout converts to the right price floor", `$320 net needs $${(priv?.min_price_cents ?? 0) / 100}`);
 ok((await rejects(list(seller, { price: 40000, minNet: 32000, condition: "like_new" }))) === "possible_duplicate", "listing the same thing twice asks first");
 const other = (await list(rival, { price: 40000, minNet: 32000, condition: "fair" })).listing;
 const { data: row } = await db().from("listings").select("*").eq("id", listing.id).single();
@@ -90,7 +91,7 @@ if (!win) process.exit(1);
 ok(negs!.length === 2 && negs!.filter((n) => n.status === "ACCEPTED").length === 1, "it negotiated with both sellers and committed to one", negs!.map((n) => n.status).join(", "));
 ok(win.listing_id === listing.id, "it chose the better-condition item at a comparable price");
 const winner = win.listing_id === listing.id ? seller : rival;
-ok(sellerNet(win.agreed_cents!, 700) >= 32000, "the deal leaves the seller their minimum");
+ok(sellerNet(win.agreed_cents!, FEE) >= 32000, "the deal leaves the seller their minimum");
 const { data: msgs } = await db().from("negotiation_messages").select("body").in("negotiation_id", negs!.map((n) => n.id));
 const transcript = (msgs ?? []).map((m) => m.body).join("\n");
 ok(!/\$?320\b/.test(transcript) && !/\$?430\b/.test(transcript), "neither side's limit appears in any message", `${msgs?.length} messages`);
@@ -109,7 +110,7 @@ const delivered = await drain(60_000, async () => ["DELIVERED", "COMPLETED"].inc
 const tx = (await db().from("transactions").select("*").eq("id", txId).single()).data!;
 const { data: pays } = await db().from("payments").select("id, status, idempotency_key").eq("transaction_id", txId);
 ok(pays?.length === 1 && pays[0].status === "succeeded", "charged exactly once under concurrent processing", pays?.[0]?.idempotency_key);
-ok(tx.platform_fee_cents === Math.round(tx.price_cents * 0.07), "7% seller fee", `$${tx.platform_fee_cents / 100} on $${tx.price_cents / 100}`);
+ok(tx.platform_fee_cents === 350 + Math.round((tx.price_cents - 5000) * 0.035), "7% of the first $50, then 3.5%", `$${tx.platform_fee_cents / 100} on $${tx.price_cents / 100}`);
 ok(tx.seller_net_cents >= 32000, "seller's proceeds meet their minimum", `$${tx.seller_net_cents / 100}`);
 ok(delivered, "label bought and parcel tracked to delivery");
 ok(!(await cancelTransaction(txId, "late cancel").catch(() => false)), "a paid order can't be canceled");

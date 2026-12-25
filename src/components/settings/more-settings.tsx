@@ -10,7 +10,8 @@ import { PushToggle } from "./push-toggle";
 import { useStepUp } from "./step-up";
 import { US_STATES } from "@/lib/geo";
 import { cn } from "@/lib/cn";
-import { autoModels } from "@/lib/ai/auto";
+import type { FeeRate } from "@/lib/domain/fees";
+import { recommendedFor } from "@/lib/ai/auto";
 
 /* ---------------- Notifications & delivery ---------------- */
 type Notif = { email_digest: "off" | "daily" | "weekly"; push: boolean; quiet_hours: { enabled: boolean; start: string; end: string }; immediate: ("action" | "important" | "info")[]; timezone?: string };
@@ -103,19 +104,19 @@ export function AddressSettings({ addresses, defaultName }: { addresses: Addr[];
 /* ---------------- AI providers ---------------- */
 type Conn = { id: string; provider: string; label: string; model: string | null; base_url?: string | null; credential_hint: string | null; status: string; is_default: boolean; fallback_authorized: boolean; last_error: string | null };
 type Wire = "anthropic" | "openai" | "gemini" | "openai_compatible";
-type Preset = { id: string; name: string; wire: Wire; base?: string; keyUrl?: string; model?: string; suggest?: string[]; note: string; keyless?: boolean; customBase?: boolean; local?: boolean };
+type Preset = { id: string; name: string; wire: Wire; base?: string; keyUrl?: string; model?: string; note: string; keyless?: boolean; customBase?: boolean; local?: boolean };
 /** Any model behind one of four wire formats. Most hosts speak the OpenAI format. */
 const PRESETS: Preset[] = [
   { id: "anthropic", name: "Anthropic", wire: "anthropic", keyUrl: "https://platform.claude.com/settings/keys", note: "Claude models" },
   { id: "openai", name: "OpenAI", wire: "openai", keyUrl: "https://platform.openai.com/api-keys", note: "GPT models" },
   { id: "gemini", name: "Google Gemini", wire: "gemini", keyUrl: "https://aistudio.google.com/apikey", note: "Gemini models" },
   { id: "openrouter", name: "OpenRouter", wire: "openai_compatible", base: "https://openrouter.ai/api/v1", keyUrl: "https://openrouter.ai/keys", note: "Many models, one key" },
-  { id: "groq", name: "Groq", wire: "openai_compatible", base: "https://api.groq.com/openai/v1", keyUrl: "https://console.groq.com/keys", suggest: ["llama-3.3-70b-versatile", "openai/gpt-oss-120b"], note: "Fast open models" },
-  { id: "mistral", name: "Mistral", wire: "openai_compatible", base: "https://api.mistral.ai/v1", keyUrl: "https://console.mistral.ai/api-keys", suggest: ["mistral-small-latest", "mistral-medium-latest"], note: "Mistral models" },
-  { id: "deepseek", name: "DeepSeek", wire: "openai_compatible", base: "https://api.deepseek.com/v1", keyUrl: "https://platform.deepseek.com/api_keys", suggest: ["deepseek-chat"], note: "DeepSeek models" },
-  { id: "xai", name: "xAI", wire: "openai_compatible", base: "https://api.x.ai/v1", keyUrl: "https://console.x.ai", suggest: ["grok-3-mini", "grok-4-fast"], note: "Grok models" },
-  { id: "together", name: "Together AI", wire: "openai_compatible", base: "https://api.together.xyz/v1", keyUrl: "https://api.together.ai/settings/api-keys", suggest: ["meta-llama/Llama-3.3-70B-Instruct-Turbo"], note: "Open models" },
-  { id: "local", name: "On this computer", wire: "openai_compatible", base: "http://host.docker.internal:11434/v1", keyless: true, customBase: true, local: true, note: "Ollama or LM Studio" },
+  { id: "groq", name: "Groq", wire: "openai_compatible", base: "https://api.groq.com/openai/v1", keyUrl: "https://console.groq.com/keys", note: "Fast open models" },
+  { id: "mistral", name: "Mistral", wire: "openai_compatible", base: "https://api.mistral.ai/v1", keyUrl: "https://console.mistral.ai/api-keys", note: "Mistral models" },
+  { id: "deepseek", name: "DeepSeek", wire: "openai_compatible", base: "https://api.deepseek.com/v1", keyUrl: "https://platform.deepseek.com/api_keys", note: "DeepSeek models" },
+  { id: "xai", name: "xAI", wire: "openai_compatible", base: "https://api.x.ai/v1", keyUrl: "https://console.x.ai", note: "Grok models" },
+  { id: "together", name: "Together AI", wire: "openai_compatible", base: "https://api.together.xyz/v1", keyUrl: "https://api.together.ai/settings/api-keys", note: "Open models" },
+  { id: "local", name: "On this computer", wire: "openai_compatible", base: "http://host.docker.internal:11434/v1", model: "granite4.2:8b", keyless: true, customBase: true, local: true, note: "Ollama or LM Studio" },
   { id: "custom", name: "Other", wire: "openai_compatible", customBase: true, note: "Any OpenAI-compatible API" },
 ];
 const WIRE_NAME: Record<string, string> = { anthropic: "Anthropic", openai: "OpenAI", gemini: "Google Gemini", openai_compatible: "OpenAI-compatible" };
@@ -128,7 +129,7 @@ const CONNECT_RESULT: Record<string, { good?: boolean; text: string }> = {
   failed: { text: "OpenRouter couldn't be connected. Try again, or paste a key instead." },
 };
 const spent = (micros: number) => micros <= 0 ? "" : micros < 10_000 ? ", under 1¢" : `, about $${(micros / 1e6).toFixed(2)}`;
-export interface AiFees { plan: number; own: number; using: boolean }
+export interface AiFees { plan: FeeRate; own: FeeRate; using: boolean }
 
 export function AiSettings({ conns, usage, platformAi, localAllowed, fees, connect }: { conns: Conn[]; usage: Record<string, { tokens: number; micros: number }>; platformAi: boolean; localAllowed: boolean; fees: AiFees; connect?: string }) {
   const router = useRouter();
@@ -143,7 +144,7 @@ export function AiSettings({ conns, usage, platformAi, localAllowed, fees, conne
   const payload = () => ({ provider: preset.wire, apiKey, baseUrl: preset.wire === "openai_compatible" ? baseUrl || preset.base || null : null });
   async function loadModels() {
     setLoadingModels(true);
-    try { const r = await api<{ models: string[] }>("/api/ai/models", { body: payload() }); setModels(r.models); if (!r.models.length) toast("No models listed. Type the model ID instead."); else if (auto ? model && !r.models.includes(model) : !model || !r.models.includes(model)) setModel([...(preset.suggest ?? []), preset.model ?? ""].find((m) => m && r.models.includes(m)) ?? ""); }
+    try { const r = await api<{ models: string[] }>("/api/ai/models", { body: payload() }); setModels(r.models); if (!r.models.length) toast("No models listed. Type the model ID instead."); else if (auto ? model && !r.models.includes(model) : !model || !r.models.includes(model)) setModel(preset.model && r.models.includes(preset.model) ? preset.model : ""); }
     finally { setLoadingModels(false); }
   }
   async function add(e: React.FormEvent) {
@@ -158,22 +159,22 @@ export function AiSettings({ conns, usage, platformAi, localAllowed, fees, conne
   async function retest(id: string) { setTesting(id); try { await api(`/api/ai/connections/${id}`, { method: "PATCH", body: { retest: true } }); toast.success("Working again"); router.refresh(); } catch { /* the toast says why */ } finally { setTesting(null); } }
   const [testing, setTesting] = useState<string | null>(null);
   const needsKey = !preset.keyless;
-  const auto = autoModels(preset.wire, baseUrl || preset.base).length > 0;
+  const rec = recommendedFor(preset.wire, preset.customBase ? baseUrl : preset.base), auto = !!rec;
   const result = connect ? CONNECT_RESULT[connect] : undefined;
-  const cheaper = fees.own < fees.plan;
+  const cheaper = fees.own.bps < fees.plan.bps;
   return (
     <div className="space-y-5">
       {result && <p role="status" className={cn("rounded-[14px] px-5 py-4 text-[15px] font-semibold", result.good ? "bg-bid-soft" : "bg-surface")}>{result.text}</p>}
       <section className="rounded-[20px] bg-ink p-6 text-white sm:p-8">
         <h3 className="wide text-[22px] font-bold leading-tight">{!cheaper ? "Bring your own AI" : fees.using ? "Your own AI is saving you money" : "Bring your own AI, pay a lower fee"}</h3>
         {cheaper && (
-          <p className="num mt-5 flex items-center gap-4" aria-label={fees.using ? `Your seller fee is ${fees.own}% instead of ${fees.plan}%` : `Your seller fee would drop from ${fees.plan}% to ${fees.own}%`}>
-            <span aria-hidden className="relative text-[30px] font-bold text-white/60 sm:text-[38px]">{fees.plan}%<motion.span className="absolute left-0 top-1/2 h-[4px] w-full origin-left rounded-full bg-ask" initial={reduce ? false : { scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ delay: 0.25, duration: 0.45, ease: [0.2, 0.8, 0.2, 1] }} /></span>
-            <motion.span aria-hidden className="display text-[60px] sm:text-[76px]" initial={reduce ? false : { x: 60, opacity: 0 }} animate={{ x: 0, opacity: 1 }} transition={{ delay: 0.45, type: "spring", stiffness: 170, damping: 19 }}>{fees.own}%</motion.span>
-            <span aria-hidden className="text-[15px] font-semibold leading-snug text-white/85">seller fee,<br />{fees.using ? "yours now" : "on every sale"}</span>
+          <p className="num mt-5 flex items-center gap-4" aria-label={fees.using ? `Your seller fee is ${fees.own.bps / 100}% instead of ${fees.plan.bps / 100}%` : `Your seller fee would drop from ${fees.plan.bps / 100}% to ${fees.own.bps / 100}%`}>
+            <span aria-hidden className="relative text-[30px] font-bold text-white/60 sm:text-[38px]">{fees.plan.bps / 100}%<motion.span className="absolute left-0 top-1/2 h-[4px] w-full origin-left rounded-full bg-ask" initial={reduce ? false : { scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ delay: 0.25, duration: 0.45, ease: [0.2, 0.8, 0.2, 1] }} /></span>
+            <motion.span aria-hidden className="display text-[60px] sm:text-[76px]" initial={reduce ? false : { x: 60, opacity: 0 }} animate={{ x: 0, opacity: 1 }} transition={{ delay: 0.45, type: "spring", stiffness: 170, damping: 19 }}>{fees.own.bps / 100}%</motion.span>
+            <span aria-hidden className="text-[15px] font-semibold leading-snug text-white/85">on the first {usd(fees.own.tierCents)}<br />of every sale</span>
           </p>
         )}
-        <p className="mt-4 max-w-[58ch] text-[15px] leading-relaxed text-white/85">You pay your provider for what your agent uses. It starts on their cheapest suitable model and steps up only when it has to.</p>
+        <p className="mt-4 max-w-[58ch] text-[15px] leading-relaxed text-white/85">You pay your provider for what your agent uses. We pick a low-cost model that suits this work, or you choose your own.</p>
         {!fees.using && <>
           <div className="mt-6 flex flex-wrap gap-2.5">
             <a href="/auth/openrouter" className="meet inline-flex h-11 items-center rounded-[12px] bg-white px-5 text-[15px] font-bold text-ink hover:text-white">Sign in with OpenRouter</a>
@@ -195,7 +196,7 @@ export function AiSettings({ conns, usage, platformAi, localAllowed, fees, conne
         <div key={x.id} className="flex flex-wrap items-center gap-4 rounded-[20px] bg-surface p-5">
           <div className="min-w-0 flex-1 basis-[240px]">
             <div className="flex items-center gap-2"><p className="text-[15px] font-semibold">{x.label}</p>{x.is_default && <Chip tone="ink" className="h-5 text-[11px]">In use</Chip>}{x.status !== "active" && <Chip tone="warn" className="h-5 text-[11px]">{x.status === "error" ? "Needs attention" : x.status}</Chip>}</div>
-            <p className="num text-[13px] text-muted [overflow-wrap:anywhere]">{x.model ?? "Cheapest model that works"}{x.provider === "openai_compatible" && x.base_url ? `, ${host(x.base_url)}` : `, ${WIRE_NAME[x.provider] ?? x.provider}`}{x.credential_hint && x.credential_hint !== "none" ? `, key ${x.credential_hint}` : ""}{usage[x.id]?.tokens ? `, ${usage[x.id].tokens.toLocaleString()} tokens this month${spent(usage[x.id].micros)}` : ""}</p>
+            <p className="num text-[13px] text-muted [overflow-wrap:anywhere]">{x.model ?? `Recommended model${recommendedFor(x.provider, x.base_url) ? `, ${recommendedFor(x.provider, x.base_url)!.models[0]}` : ""}`}{x.provider === "openai_compatible" && x.base_url ? `, ${host(x.base_url)}` : `, ${WIRE_NAME[x.provider] ?? x.provider}`}{x.credential_hint && x.credential_hint !== "none" ? `, key ${x.credential_hint}` : ""}{usage[x.id]?.tokens ? `, ${usage[x.id].tokens.toLocaleString()} tokens this month${spent(usage[x.id].micros)}` : ""}</p>
             {x.last_error && <p className="mt-1 text-[12.5px] text-bad">{x.last_error}</p>}
           </div>
           {(x.status === "error" || x.last_error) && <Button size="sm" variant="secondary" loading={testing === x.id} onClick={() => retest(x.id)}>Check again</Button>}
@@ -219,9 +220,16 @@ export function AiSettings({ conns, usage, platformAi, localAllowed, fees, conne
             <Input type="password" value={apiKey} onChange={(e) => { setApiKey(e.target.value); setModels(null); }} required={preset.wire !== "openai_compatible" || !preset.customBase} autoComplete="off" className="num" />
             {preset.keyUrl && <a href={preset.keyUrl} target="_blank" rel="noreferrer" className="mt-1.5 inline-block text-[12.5px] text-bid hover:underline">Get your {preset.name} key</a>}
           </Field>}
-          <Field label="Model" hint={auto ? "Leave this empty and your agent uses the cheapest model that works." : undefined}>
+          {(rec || preset.local) && (
+            <div className="rounded-[14px] bg-bid-soft px-4 py-3.5">
+              <p className="text-[13px] font-semibold text-ink-2">Recommended for Amidly</p>
+              <p className="num mt-0.5 text-[15.5px] font-bold [overflow-wrap:anywhere]">{rec?.models[0] ?? preset.model}</p>
+              <p className="mt-1 text-[13px] leading-snug text-ink-2">{rec ? `${rec.why} Leave the model empty to use it. If it's ever unavailable, your agent switches to ${rec.models[1]}.` : `Runs on most laptops. Download it first with: ollama pull ${preset.model}`}</p>
+            </div>
+          )}
+          <Field label="Model">
             <div className="flex gap-2">
-              <Input value={model} onChange={(e) => setModel(e.target.value)} list="ai-models" placeholder={auto ? "Automatic" : "Load the list or type a model ID"} className="num flex-1" required={!auto} />
+              <Input value={model} onChange={(e) => setModel(e.target.value)} list="ai-models" placeholder={auto ? "Use the recommended model" : "Load the list or type a model ID"} className="num flex-1" required={!auto} />
               <Button type="button" variant="secondary" loading={loadingModels} disabled={needsKey && apiKey.length < 8 && !preset.customBase} onClick={loadModels}>{models ? "Reload" : "Load models"}</Button>
             </div>
             <datalist id="ai-models">{(models ?? []).map((m) => <option key={m} value={m} />)}</datalist>

@@ -17,7 +17,7 @@ import { Swell } from "@/components/swell";
 import { Odometer } from "@/components/motion";
 import { NegotiationRow } from "@/components/app/negotiation-row";
 import { negotiationRows } from "@/lib/server/negotiations";
-import { feeBpsFor } from "@/lib/domain/plans";
+import { feeFor } from "@/lib/domain/plans";
 import { sellerNet } from "@/lib/domain/fees";
 import { typicalSellerShipping } from "@/lib/domain/selling";
 import { repriceFor } from "@/lib/domain/recommend";
@@ -53,10 +53,10 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
   ]);
   if (!mine) { void db().from("listings").update({ view_count: (l.view_count ?? 0) + 1 }).eq("id", l.id).then(() => {}); void recordSignal(user.id, "view", { listingId: l.id, productKey: l.product_key, category: l.category, brand: l.brand, priceCents: l.price_cents }); }
   const lp = priv.data as ListingPrivate | null;
-  const [rep, { data: wish }, feeBps, sellerShip, advice] = await Promise.all([
+  const [rep, { data: wish }, feeRate, sellerShip, advice] = await Promise.all([
     reputationFor(l.seller_user_id),
     db().from("wishlist_items").select("id").eq("user_id", user.id).eq("listing_id", l.id).eq("status", "watching").limit(1).maybeSingle(),
-    mine ? feeBpsFor(user.id) : 0, mine ? typicalSellerShipping(l) : 0, mine ? repriceFor(l as Listing, lp) : null,
+    mine ? feeFor(user.id, { pickup: !l.ships }) : 0, mine ? typicalSellerShipping(l) : 0, mine ? repriceFor(l as Listing, lp) : null,
   ]);
   const [{ data: postings }, { data: conns }] = mine ? await Promise.all([
     db().from("external_postings").select("marketplace, status, automatic, url, price_cents, last_error, offer_id").eq("listing_id", l.id),
@@ -97,7 +97,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
 
           {mine ? <OwnerListingControls key={`${l.price_cents}:${l.status}:${lp?.min_net_cents}`} l={{
               id: l.id, title: l.title, description: l.description ?? "", defects: l.disclosures ?? [], accessories: l.accessories ?? [], category: l.category, productKey: l.product_key, condition: l.condition, specs: l.specs ?? {}, ships: l.ships, shippingPayer: l.shipping_payer,
-              status: l.status, priceCents: l.price_cents, minNetCents: lp?.min_net_cents ?? sellerNet(lp?.min_price_cents ?? l.price_cents, feeBps, sellerShip), feeBps, sellerShippingCents: sellerShip, waiting: !!lp?.publish_after_mission && l.status === "draft", advice,
+              status: l.status, priceCents: l.price_cents, minNetCents: lp?.min_net_cents ?? sellerNet(lp?.min_price_cents ?? l.price_cents, feeRate, sellerShip), feeRate, sellerShippingCents: sellerShip, waiting: !!lp?.publish_after_mission && l.status === "draft", advice,
               terms: { strategy: l.strategy === "auto_reduce" ? "balanced" : l.strategy, deadline: l.deadline_at?.slice(0, 10) ?? "", autoSell: !!lp?.auto_sell, allowAutoReduce: !!lp?.allow_auto_reduce, everyHours: l.auto_reduce?.every_hours ?? 168, stepPct: l.auto_reduce?.step_pct ?? 5, maxReductionPct: lp?.max_reduction_pct || 15, allowShippingNegotiation: !!lp?.allow_shipping_negotiation, comparableRequiresApproval: !!lp?.comparable_requires_approval },
             }} />
             : l.status === "active" ? <div className="flex flex-wrap gap-2"><div className="min-w-[200px] flex-1"><SendAgent listingId={l.id} title={l.title} priceCents={l.price_cents} estimateCents={est.cents} shippingCents={ship?.cents ?? 0} /></div><SaveToWishlist listingId={l.id} saved={wish?.id ?? null} /></div>

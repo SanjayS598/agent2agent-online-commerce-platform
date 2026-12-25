@@ -2,13 +2,13 @@ import "server-only";
 import { db } from "@/lib/supabase/admin";
 import { CATEGORY_BY_SLUG } from "@/lib/catalog";
 import { estimateShipping } from "@/lib/shipping/provider";
-import { feeBpsFor } from "./plans";
-import { minPriceForNet, splitShipping, type ShippingPayer } from "./fees";
+import { feeFor } from "./plans";
+import { type Fee, minPriceForNet, splitShipping, type ShippingPayer } from "./fees";
 import type { Listing, ListingPrivate } from "./types";
 
 /** The seller's floor as an item price. Older listings stored a gross minimum, which still applies as entered. */
-export function floorPrice(lp: Pick<ListingPrivate, "min_net_cents" | "min_price_cents">, feeBps: number, sellerShippingCents: number) {
-  return lp.min_net_cents ? minPriceForNet(lp.min_net_cents, feeBps, sellerShippingCents) : lp.min_price_cents;
+export function floorPrice(lp: Pick<ListingPrivate, "min_net_cents" | "min_price_cents">, feeRate: Fee, sellerShippingCents: number) {
+  return lp.min_net_cents ? minPriceForNet(lp.min_net_cents, feeRate, sellerShippingCents) : lp.min_price_cents;
 }
 
 export const weightOf = (l: Pick<Listing, "weight_oz" | "category">) => l.weight_oz ?? CATEGORY_BY_SLUG[l.category]?.defaultWeightOz ?? 48;
@@ -25,7 +25,7 @@ export async function syncFloor(listingId: string) {
   const { data: l } = await db().from("listings").select("id, seller_user_id, ships, shipping_payer, postal_code, weight_oz, category, listing_private(min_net_cents, min_price_cents)").eq("id", listingId).single();
   const lp = (Array.isArray(l?.listing_private) ? l?.listing_private[0] : l?.listing_private) as ListingPrivate | undefined;
   if (!l || !lp?.min_net_cents) return;
-  const min = minPriceForNet(lp.min_net_cents, await feeBpsFor(l.seller_user_id), await typicalSellerShipping(l as never));
+  const min = minPriceForNet(lp.min_net_cents, await feeFor(l.seller_user_id, { pickup: !l.ships }), await typicalSellerShipping(l as never));
   if (min !== lp.min_price_cents) await db().from("listing_private").update({ min_price_cents: min }).eq("listing_id", listingId);
 }
 /** A plan change moves the fee, so the seller's price floors move with it. */

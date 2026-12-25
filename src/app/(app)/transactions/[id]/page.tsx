@@ -57,7 +57,7 @@ export default async function TxPage({ params }: { params: Promise<{ id: string 
   const buyerShip = t.total_cents - t.price_cents - t.tax_cents - t.buyer_fee_cents, sellerShip = t.price_cents - t.platform_fee_cents - t.seller_net_cents;
   const lines: [string, string, boolean?][] = role === "buyer"
     ? [["Item price", usd(t.price_cents)], ["Shipping", pickup ? "Local pickup" : buyerShip ? usd(buyerShip) : "Paid by seller"], ["Sales tax", usd(t.tax_cents)], ["Platform fee", usd(t.buyer_fee_cents)], ["Total", usd(t.total_cents), true]]
-    : [["Item price", usd(t.price_cents)], [`Platform fee${t.terms?.fee_bps ? ` (${t.terms.fee_bps / 100}%)` : ""}`, `−${usd(t.platform_fee_cents)}`], ["Shipping", pickup ? "Local pickup" : sellerShip ? `−${usd(sellerShip)}` : "Paid by buyer"], ["Your proceeds", usd(t.seller_net_cents), true]];
+    : [["Item price", usd(t.price_cents)], [`Platform fee${t.price_cents ? ` (${Math.round((t.platform_fee_cents / t.price_cents) * 1000) / 10}%)` : ""}`, `−${usd(t.platform_fee_cents)}`], ["Shipping", pickup ? "Local pickup" : sellerShip ? `−${usd(sellerShip)}` : "Paid by buyer"], ["Your proceeds", usd(t.seller_net_cents), true]];
   const proposal = sh?.pickup_proposal ?? null;
   const pickupOpen = sh?.method === "pickup" && t.status === "AWAITING_FULFILLMENT";
 

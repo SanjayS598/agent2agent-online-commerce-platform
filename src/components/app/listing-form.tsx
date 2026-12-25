@@ -6,7 +6,7 @@ import { ImagePlus, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError, usd } from "@/lib/client/api";
 import { uploadMedia } from "@/lib/client/upload";
-import { minPriceForNet, sellerNet, type ShippingPayer } from "@/lib/domain/fees";
+import { describeFee, type FeeRate, minPriceForNet, platformFee, sellerNet, type ShippingPayer } from "@/lib/domain/fees";
 import type { SpecQuestion } from "@/lib/catalog";
 import { Button, Dialog, Field, Input, MoneyInput, Select, Switch, Textarea } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -18,7 +18,7 @@ export type ListingPrefill = { itemId?: string; title?: string; category?: strin
 const CONDITIONS = [["new", "New", "Never used"], ["like_new", "Like new", "No visible wear"], ["good", "Good", "Light wear, works perfectly"], ["fair", "Fair", "Clear wear, works"], ["poor", "Poor", "Heavy wear or faults"]] as const;
 const lines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
 
-export function ListingForm({ prefill, categories, feeBps, shipping }: { prefill: ListingPrefill; categories: Cat[]; feeBps: number; shipping: Record<string, number> }) {
+export function ListingForm({ prefill, categories, feeRate: shipRate, pickupRate, shipping }: { prefill: ListingPrefill; categories: Cat[]; feeRate: FeeRate; pickupRate: FeeRate; shipping: Record<string, number> }) {
   const router = useRouter();
   const [f, setF] = useState({ title: prefill.title ?? "", description: "", category: prefill.category ?? "", subcategory: prefill.subcategory ?? "", brand: prefill.brand ?? "", model: "", condition: prefill.condition ?? "", conditionNotes: "", defects: "", accessories: "", serial: "" });
   const set = (k: keyof typeof f, v: string) => setF((s) => ({ ...s, [k]: v }));
@@ -41,8 +41,9 @@ export function ListingForm({ prefill, categories, feeBps, shipping }: { prefill
   const fields = (cat?.questions ?? []).filter((q) => !["issues", "accessories"].includes(q.key));
   const fullShip = ships && cat ? shipping[cat.slug] ?? 0 : 0;
   const sellerShip = payer === "seller" ? fullShip : payer === "split" ? Math.floor(fullShip / 2) : 0;
-  const net = price ? sellerNet(price, feeBps, sellerShip) : null;
-  const floor = min ? minPriceForNet(min, feeBps, sellerShip) : null;
+  const feeRate = ships ? shipRate : pickupRate;
+  const net = price ? sellerNet(price, feeRate, sellerShip) : null;
+  const floor = min ? minPriceForNet(min, feeRate, sellerShip) : null;
   const over = !!(floor && price && floor > price);
 
   async function add(files: FileList | null) {
@@ -156,7 +157,7 @@ export function ListingForm({ prefill, categories, feeBps, shipping }: { prefill
           <motion.p key={net ?? 0} initial={{ scaleY: 0.6, opacity: 0.4 }} animate={{ scaleY: 1, opacity: 1 }} transition={{ type: "spring", bounce: 0.5, duration: 0.45 }} className="display num mt-2 origin-bottom text-[48px]">{net ? usd(Math.round(net / 100) * 100) : "$0"}</motion.p>
           <dl className="num mt-5 space-y-2 border-t-2 border-white/15 pt-4 text-[14px]">
             <div className="flex justify-between"><dt className="text-white/75">Asking price</dt><dd className="font-semibold">{usd(price ?? 0)}</dd></div>
-            <div className="flex justify-between"><dt className="text-white/75">Fee, {feeBps / 100}%</dt><dd className="font-semibold">−{usd(price ? Math.round((price * feeBps) / 10000) : 0)}</dd></div>
+            <div className="flex justify-between"><dt className="text-white/75">Fee, {describeFee(feeRate)}</dt><dd className="font-semibold">−{usd(price ? platformFee(price, feeRate) : 0)}</dd></div>
             {sellerShip > 0 && <div className="flex justify-between"><dt className="text-white/75">Your shipping share</dt><dd className="font-semibold">−{usd(sellerShip)}</dd></div>}
             {floor && !over && <div className="flex justify-between border-t-2 border-white/15 pt-2.5"><dt className="text-white/75">Lowest price it can take</dt><dd className="font-semibold">{usd(floor)}</dd></div>}
           </dl>
