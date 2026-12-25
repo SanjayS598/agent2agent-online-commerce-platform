@@ -3,7 +3,7 @@ import { db } from "@/lib/supabase/admin";
 import { usd } from "@/lib/money";
 import { CATALOG_BY_KEY, type Condition } from "@/lib/catalog";
 import { fits, landed, plausibleFrom } from "@/lib/marketplaces/fit";
-import { searchableMarkets, searchOutside, SOURCE_NAME, type OutsideResult } from "@/lib/marketplaces/search";
+import { marketsFor, searchableMarkets, searchOutside, SOURCE_NAME, type OutsideResult } from "@/lib/marketplaces/search";
 import { searchListings } from "@/lib/server/queries";
 import { LIVE_MISSION } from "./states";
 import { PLAN_LIMITS, planFor } from "./plans";
@@ -26,7 +26,7 @@ export async function onAmidly(userId: string, w: Want) {
 }
 export async function lookElsewhere(userId: string, w: Want): Promise<(OutsideResult & { here: number }) | null> {
   const here = (await onAmidly(userId, w)).length;
-  if (here || !searchableMarkets().length) return here ? { key: "", offers: [], sources: [], fetchedAt: "", here } : null;
+  if (here || !marketsFor(w.text).length) return here ? { key: "", offers: [], sources: [], fetchedAt: "", here } : null;
   return { ...(await searchOutside({ text: w.text, maxCents: w.maxCents ?? null, minCents: plausibleFrom({ usualCents: w.productKey ? CATALOG_BY_KEY[w.productKey]?.refCents : null, budgetCents: w.budgeted ? w.maxCents : null }), minCondition: w.minCondition ?? "fair" })), here };
 }
 export const nameList = (ids: string[]) => { const n = ids.map((s) => SOURCE_NAME[s] ?? s); return n.length < 2 ? n.join("") : `${n.slice(0, -1).join(", ")} and ${n.at(-1)}`; };
@@ -39,6 +39,9 @@ export async function scanExternal(missionId: string) {
   const { data: intent } = await db().from("buying_intents").select("query, title, product_key, min_condition, is_public_demand").eq("mission_id", m.id).maybeSingle();
   if (!intent?.is_public_demand) return; // aimed at one Amidly listing
   const text = intent.product_key ? CATALOG_BY_KEY[intent.product_key]?.title ?? intent.title : intent.title;
+  // Offers from a site that doesn't sell this kind of thing were never real matches.
+  const right = marketsFor(text).map((x) => x.id);
+  await (right.length ? db().from("external_offers").delete().eq("mission_id", m.id).not("source", "in", `(${right.join(",")})`) : db().from("external_offers").delete().eq("mission_id", m.id));
   const r = await lookElsewhere(m.user_id, { text, productKey: intent.product_key, maxCents: m.budget_cents, minCondition: intent.min_condition, budgeted: true });
   if (!r || r.here || !r.sources.length) return;
   const { count: before } = await db().from("external_offers").select("id", { count: "exact", head: true }).eq("mission_id", m.id);

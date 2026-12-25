@@ -15,7 +15,7 @@ import { ApprovalCard, type Approval } from "@/components/app/approval-card";
 import { Race } from "@/components/app/race";
 import { Swell } from "@/components/swell";
 import { StepUpProvider } from "@/components/settings/step-up";
-import { searchableMarkets, SOURCE_NAME } from "@/lib/marketplaces/search";
+import { marketsFor, SOURCE_NAME } from "@/lib/marketplaces/search";
 import { nameList } from "@/lib/domain/external";
 import { SearchYourself } from "@/components/app/elsewhere-results";
 import { OutsideGrid } from "@/components/app/outside-card";
@@ -45,7 +45,7 @@ export default async function MissionPage({ params }: { params: Promise<{ id: st
   const status = approvals?.length ? "AWAITING_APPROVAL" : negs.some((n) => ["INITIATED", "ACTIVE", "OFFER_PENDING"].includes(n.status)) && ["ACTIVE", "SEARCHING"].includes(m.status) ? "NEGOTIATING" : m.status;
   const s = MISSION_STATUS[status] ?? { label: status, tone: "neutral" as const };
   const mp = (m.params ?? {}) as Record<string, unknown>;
-  const [{ data: externals }, markets] = [m.kind === "buy" ? await db().from("external_offers").select("*").eq("mission_id", m.id).order("price_cents").limit(8) : { data: [] }, searchableMarkets()];
+  const [{ data: externals }, markets] = [m.kind === "buy" ? await db().from("external_offers").select("*").eq("mission_id", m.id).order("price_cents").limit(8) : { data: [] }, marketsFor(m.title)];
   const talks = await talksFor(user.id, { missionId: m.id }), talking = new Set(talks.map((t) => `${t.marketplace}:${t.external_ref}`));
   const outside = (externals ?? []).filter((o) => !talking.has(`${o.source}:${o.external_id}`)), names = nameList(markets.map((x) => x.id)), seeking = ["ACTIVE", "SEARCHING", "NEGOTIATING", "PAUSED"].includes(m.status);
   const facts: [string, string][] = [];

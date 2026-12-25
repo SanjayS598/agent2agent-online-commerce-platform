@@ -33,7 +33,7 @@ export async function outsideFor(userId: string, limit = 8): Promise<OutsidePick
   const found = await Promise.all(wants.map(async (w) => {
     try { return { w, r: await lookElsewhere(userId, w) }; } catch (e) { log.warn("outside picks failed", { error: (e as Error).message }); return { w, r: null }; }
   }));
-  const picks: OutsidePick[] = [], seen = new Set<string>(), open = found.filter((f) => f.r && !f.r.here);
+  const picks: OutsidePick[] = [], seen = new Set<string>(), open = found.filter((f) => f.r && !f.r.here && f.r.sources.length);
   // One from each want in turn, so the first want doesn't take every place, and never more than four of the same thing.
   for (let i = 0; picks.length < limit && i < 4; i++) for (const { w, r } of open) {
     const o = r!.offers[i];

@@ -106,7 +106,7 @@ async function SearchedElsewhere({ userId, q, maxCents, none, mission }: { userI
   if (r?.here) return null;
   const names = r ? nameList(r.sources) : "";
   if (!r?.offers.length) return (
-    <div className="space-y-10">{none || names ? <EmptyState title={`No “${q}” ${names ? `here or on ${names}` : "here yet"}`} body="Your agent can keep watch. Your agent checks here and elsewhere around the clock, and starts haggling when one turns up." action={mission} /> : null}<SearchYourself title={q} budgetCents={maxCents} /></div>);
+    <div className="space-y-10">{none || names ? <EmptyState title={`No “${q}” ${names ? `here or on ${names}` : "here yet"}`} body={names ? "Your agent can keep watch here and there around the clock, and starts haggling when one turns up." : "Your agent can keep watch here around the clock, and starts haggling when one is listed. For now, these sites are your best bet."} action={mission} /> : null}<SearchYourself title={q} budgetCents={maxCents} /></div>);
   return (
     <section>
       <div className="mb-5 flex flex-wrap items-end justify-between gap-4"><div><h2 className="wide text-[22px] font-bold leading-tight">Found on {nameList([...new Set(r.offers.map((o) => o.source))])}</h2><p className="mt-1.5 max-w-[62ch] text-[15px] text-ink-2">Nobody on Amidly is selling this right now, so your agent searched further, and can haggle for the ones that take offers.</p></div>{mission}</div>

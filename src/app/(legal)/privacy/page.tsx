@@ -54,9 +54,9 @@ export default function Privacy() {
       </Section>
       <Section title="Your choices">
         <ul>
-          <li><b>Download or delete:</b> <Link href="/settings?tab=account">Settings, Account</Link>.</li>
+          <li><b>Download or delete:</b> <Link href="/settings?tab=data">Settings, Account</Link>.</li>
           <li><b>See or clear what your agent remembers:</b> <Link href="/settings?tab=memory">Settings, Memory</Link>.</li>
-          <li><b>Correct your details:</b> <Link href="/settings">Settings, Profile</Link>.</li>
+          <li><b>Correct your details:</b> <Link href="/settings?tab=profile">Settings, Profile</Link>.</li>
           <li><b>Email and push:</b> <Link href="/settings?tab=notifications">Settings, Notifications</Link>.</li>
         </ul>
         <p>Depending on where you live, you may have more rights, such as objecting to how your data is used or complaining to a regulator.</p>

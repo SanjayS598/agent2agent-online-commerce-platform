@@ -185,7 +185,7 @@ A buying mission, a marketplace search or a recommendation with no real match on
 
 | Source | Needs | Covers |
 |---|---|---|
-| Reverb | Nothing. Its listing search is open. | Music gear and audio |
+| Reverb | Nothing. Its listing search is open. | Music gear and audio. Only asked for music and audio gear; `musicGear` in `src/lib/marketplaces/fit.ts` decides. |
 | eBay | `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET`, free from developer.ebay.com | Everything |
 
 Other sites have no search API open to apps, so missions link to them with the search filled in.
