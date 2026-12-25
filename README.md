@@ -74,8 +74,8 @@ Fees are set to cover costs, not to profit. They work like tax brackets, so a hi
 |---|---|---|
 | Free | 7% | 3.5% |
 | Free, own AI provider | 6% | 3.5% |
-| Pro ($36 a year or $3.30 a month) | 5% | 3.5% |
-| Pro, own AI provider | 4.5% | 3.5% |
+| Pro ($5 a month or $54 a year) | 5% | 3.5% |
+| Pro, own AI provider ($4 a month or $43.20 a year) | 4.5% | 3.5% |
 | Local pickup, any plan | 4.5% at most | 3.5% |
 
 Buyers pay no platform fee, and `/pricing` has a calculator. The rates are `PLATFORM_FEE_BPS`, `OWN_AI_FEE_BPS`, `PRO_FEE_BPS`, `PRO_OWN_AI_FEE_BPS`, `PICKUP_FEE_BPS`, `FEE_OVER_BPS` and `FEE_TIER_CENTS`. Stripe takes 2.9% + 30¢ of the whole charge, 0.25% + 25¢ per payout and $2 a month per seller paid that month, so `FEE_OVER_BPS` below about 330 loses money on every sale.
@@ -163,7 +163,7 @@ One action pauses the agent and all its missions and negotiations, and cancels p
 | Real AI | `ANTHROPIC_API_KEY` (every step runs on `claude-haiku-5-5`, the cheapest current model, at low effort; override with `PLATFORM_MODEL_COMPLEX` / `PLATFORM_MODEL_ROUTINE`), or let users connect their own provider in Settings. |
 | Stripe test mode | `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`. Point the webhook at `/api/webhooks/stripe`. |
 | EasyPost test mode | `EASYPOST_API_KEY` and `EASYPOST_WEBHOOK_SECRET`. The webhook is `/api/webhooks/easypost`. |
-| Pro plan billing | `STRIPE_PRO_PRICE_ID`, a $3.30 monthly price, and `STRIPE_PRO_YEAR_PRICE_ID`, a $36 yearly price. An option without its price isn't offered. Without a Stripe key, Pro turns on in the sandbox and charges nothing. |
+| Pro plan billing | `STRIPE_PRO_PRICE_ID` ($5 a month), `STRIPE_PRO_YEAR_PRICE_ID` ($54 a year), `STRIPE_PRO_OWN_AI_PRICE_ID` ($4 a month) and `STRIPE_PRO_OWN_AI_YEAR_PRICE_ID` ($43.20 a year). A subscription moves between the two by itself when the member changes whose AI they use, from the next renewal. An option without its price isn't offered. Without a Stripe key, Pro turns on in the sandbox and charges nothing. |
 | Selling on eBay | `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, `EBAY_RUNAME` and `EBAY_VERIFICATION_TOKEN`. See [Other marketplaces](#other-marketplaces). |
 | eBay results in missions | `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, and `EBAY_CAMPAIGN_ID` for affiliate links. Search and links only; the agent never buys there. |
 | Contact address | `CONTACT_EMAIL`. Shown on the contact and policy pages. Without it, they only point to the in-app routes. |

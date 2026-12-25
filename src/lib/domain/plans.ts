@@ -9,13 +9,13 @@ import { logActivity } from "./activity";
 export type Plan = "free" | "pro";
 export type Interval = "month" | "year";
 /**
- * The yearly price is the one that just covers a member who sells every month: Stripe's $2 a month for a seller who's
- * paid out, up to about 50¢ of AI, and Stripe's cut of the subscription (2.9% + 30¢, plus 0.7% for billing). Monthly is
- * 10% more, because the 30¢ is charged twelve times. The prices set up in Stripe have to match these.
+ * What Pro costs. A member who sells every month costs about $2.50: Stripe's $2 a month for a seller who's paid out and
+ * up to 50¢ of AI, plus Stripe's cut of the subscription (2.9% + 30¢, and 0.7% for billing). That leaves $1.40 to $2 a
+ * month for hosting and the database. Bringing your own AI takes $1 off, and paying by the year takes 10% off.
+ * The prices set up in Stripe have to match these.
  */
-export const PRO_YEAR_CENTS = 3600;
-export const PRO_PRICE_CENTS = 330;
-export const proPrice = (i: Interval) => (i === "year" ? PRO_YEAR_CENTS : PRO_PRICE_CENTS);
+export const PRO_PRICES = { ours: { month: 500, year: 5400 }, own: { month: 400, year: 4320 } } as const;
+export const proPrice = (i: Interval, ownAi = false): number => PRO_PRICES[ownAi ? "own" : "ours"][i];
 /** The sandbox has no billing provider to remember this, so its reference does. */
 export const sandboxRef = (userId: string, i: Interval) => (i === "year" ? `sbx_year_${userId}` : null);
 const sandboxDays = (ref: string | null) => (ref?.startsWith("sbx_year_") ? 365 : 30);
@@ -75,7 +75,7 @@ export async function feeFor(userId: string, o: { pickup?: boolean } = {}): Prom
 }
 
 /** Sales a month, at the tier price or above, before Pro costs less than Free. */
-export const proPaysOffAt = () => Math.ceil(PRO_PRICE_CENTS / Math.max(1, platformFee(serverEnv.feeTierCents, feeForPlan("free")) - platformFee(serverEnv.feeTierCents, feeForPlan("pro"))));
+export const proPaysOffAt = (ownAi = false) => Math.ceil(proPrice("month", ownAi) / Math.max(1, platformFee(serverEnv.feeTierCents, feeForPlan("free", ownAi)) - platformFee(serverEnv.feeTierCents, feeForPlan("pro", ownAi))));
 
 export async function requirePro(userId: string, feature: "bulkSelling" | "recurringUpgrades" | "marketAnalysis", label: string) {
   if (!PLAN_LIMITS[await planFor(userId)][feature]) throw new HttpError(402, "pro_required", `${label} is part of Amidly Pro.`);

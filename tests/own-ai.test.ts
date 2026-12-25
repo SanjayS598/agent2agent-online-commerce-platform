@@ -5,7 +5,7 @@ import { httpError } from "@/lib/ai/json";
 import { testConnection } from "@/lib/ai/gateway";
 import { openRouterVerifier, redeemOpenRouter, startOpenRouter } from "@/lib/ai/openrouter";
 import { describeFee, platformFee } from "@/lib/domain/fees";
-import { feeForPlan, isOwnAi, PRO_PRICE_CENTS, PRO_YEAR_CENTS, proPaysOffAt, trialEnd, trialSignupsEnding } from "@/lib/domain/plans";
+import { feeForPlan, isOwnAi, proPaysOffAt, proPrice, trialEnd, trialSignupsEnding } from "@/lib/domain/plans";
 
 beforeAll(() => { process.env.APP_ENCRYPTION_KEY = "ab".repeat(32); for (const k of ["PLATFORM_FEE_BPS", "PRO_FEE_BPS", "PICKUP_FEE_BPS", "FEE_OVER_BPS", "FEE_TIER_CENTS", "OWN_AI_FEE_BPS", "PRO_OWN_AI_FEE_BPS", "OPENROUTER_TEST_HOST"]) delete process.env[k]; });
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); delete process.env.OWN_AI_FEE_BPS; });
@@ -29,12 +29,16 @@ describe("seller fee with your own AI", () => {
     expect(describeFee(feeForPlan("free"))).toBe("7% of the first $50, then 3.5%");
     expect(feeForPlan("free", false, true).bps).toBe(450);
     expect(feeForPlan("pro", true, true).bps).toBe(450);
-    expect(proPaysOffAt()).toBe(4);
+    expect(proPaysOffAt()).toBe(5);
+    expect(proPaysOffAt(true)).toBe(6);
   });
-  it("prices Pro to just cover a member who sells every month", () => {
-    const kept = (cents: number) => cents * (1 - 0.029 - 0.007) - 30, cost = 250; // $2 Connect + up to 50¢ of AI
-    expect(PRO_PRICE_CENTS * 12 * 10).toBe(PRO_YEAR_CENTS * 11);
-    for (const monthly of [kept(PRO_YEAR_CENTS) / 12, kept(PRO_PRICE_CENTS)]) { expect(monthly).toBeGreaterThan(cost); expect(monthly).toBeLessThan(cost + 50); }
+  it("prices Pro with a real margin on every option, and 10% off by the year", () => {
+    const kept = (cents: number) => cents * (1 - 0.029 - 0.007) - 30; // Stripe's cut
+    for (const own of [false, true]) {
+      const cost = own ? 200 : 250; // $2 for Connect, and up to 50¢ of AI when it's ours
+      expect(proPrice("year", own) * 10).toBe(proPrice("month", own) * 12 * 9);
+      for (const monthly of [kept(proPrice("month", own)), kept(proPrice("year", own)) / 12]) expect(monthly - cost).toBeGreaterThan(125);
+    }
   });
   it("covers a sale's own payment costs from $50 up, on every plan", () => {
     // Stripe: 2.9% + 30¢ on the charge, 0.25% + 25¢ on the payout. 6% tax, plus $10 shipping unless it's picked up.

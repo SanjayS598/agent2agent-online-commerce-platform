@@ -2,7 +2,7 @@ import "server-only";
 import Stripe from "stripe";
 import { serverEnv, publicEnv } from "@/lib/env";
 import { db } from "@/lib/supabase/admin";
-import type { Interval } from "@/lib/domain/plans";
+import { type Interval, proPrice } from "@/lib/domain/plans";
 
 /** Live-provider onboarding (Stripe test mode when STRIPE_SECRET_KEY is a test key). Card data never touches our servers. */
 const stripe = () => new Stripe(serverEnv.stripeSecretKey!);
@@ -40,9 +40,22 @@ export async function detachPaymentMethod(ref: string) {
   await stripe().paymentMethods.detach(ref).catch((e: Stripe.errors.StripeError) => { if (e.code !== "resource_missing") throw e; });
 }
 
-/** What Pro can be bought by right now, best value first. The sandbox sells both; Stripe needs a price for each. */
-export const proIntervals = (): Interval[] => (["year", "month"] as const).filter((i) => !stripeEnabled() || !!proPriceId(i));
-export const proPriceId = (i: Interval) => (i === "year" ? serverEnv.stripeProYearPriceId : serverEnv.stripeProPriceId);
+export const proPriceId = (i: Interval, ownAi: boolean) => ownAi
+  ? (i === "year" ? serverEnv.stripeProOwnAiYearPriceId : serverEnv.stripeProOwnAiPriceId)
+  : (i === "year" ? serverEnv.stripeProYearPriceId : serverEnv.stripeProPriceId);
+/** What can be bought right now. The sandbox sells everything; Stripe needs a price set up for each. */
+export const proOffers = () => [false, true].flatMap((own) => (["month", "year"] as const).filter((i) => !stripeEnabled() || !!proPriceId(i, own)).map((interval) => ({ interval, own, cents: proPrice(interval, own) })));
+/** Moves a subscription to the price for whose AI it runs on, from its next renewal. Returns the interval if it changed. */
+export async function setProPrice(ref: string, ownAi: boolean): Promise<Interval | null> {
+  const item = (await stripe().subscriptions.retrieve(ref)).items.data[0], every = item?.price.recurring?.interval;
+  const interval: Interval | null = every === "month" ? "month" : every === "year" ? "year" : null;
+  if (!interval) return null;
+  const want = proPriceId(interval, ownAi);
+  // Only ever swaps one of our own prices for its counterpart. Anything set by hand in Stripe is left alone.
+  if (!want || item.price.id !== proPriceId(interval, !ownAi) || want === item.price.id) return null;
+  await stripe().subscriptions.update(ref, { items: [{ id: item.id, price: want }], proration_behavior: "none" });
+  return interval;
+}
 
 /** Amidly Pro through Stripe Checkout. The plan changes only when Stripe's signed webhook confirms it. */
 export async function proCheckout(userId: string, email: string | null, priceId: string, trialEnds: Date | null = null) {

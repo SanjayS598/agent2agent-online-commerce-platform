@@ -7,7 +7,7 @@ import { Odometer } from "@/components/motion";
 import { MoneyInput, Segmented, Switch } from "@/components/ui";
 
 /** Drag a price and watch it split between you and the fee. */
-export function FeeCalculator({ rates, pickupBps, proCents, yearCents, paysOffAt }: { rates: Record<"free" | "pro" | "ownFree" | "ownPro", FeeRate>; pickupBps: number; proCents: number; yearCents: number; paysOffAt: number }) {
+export function FeeCalculator({ rates, pickupBps, prices, paysOffAt }: { rates: Record<"free" | "pro" | "ownFree" | "ownPro", FeeRate>; pickupBps: number; prices: Record<"ours" | "own", { month: number; year: number }>; paysOffAt: Record<"ours" | "own", number> }) {
   const reduce = useReducedMotion();
   const [price, setPrice] = useState<number | null>(60000);
   const [ship, setShip] = useState<number | null>(0);
@@ -38,7 +38,7 @@ export function FeeCalculator({ rates, pickupBps, proCents, yearCents, paysOffAt
         <Segmented value={plan} onChange={setPlan} options={[{ value: "free", label: "Free" }, { value: "pro", label: "Pro" }]} />
       </div>
       <div className="mt-4 max-w-[62ch]"><Switch checked={pickup} onCheckedChange={setPickup} label="Local pickup" description="The buyer collects it, so there's nothing to ship." /><Switch checked={ownAi} onCheckedChange={setOwnAi} label="I bring my own AI" description="Your agent runs on your provider account, which you pay directly." /></div>
-      <p className="num mt-6 max-w-[62ch] text-[15px] leading-relaxed text-ink-2">You pay {describeFee(rate)}. Pro costs {usd(proCents)} a month or {usd(yearCents)} a year, and pays for itself after {paysOffAt} shipped sales a month of {usd(rate.tierCents)} or more. Buyers pay no platform fee.</p>
+      <p className="num mt-6 max-w-[62ch] text-[15px] leading-relaxed text-ink-2">You pay {describeFee(rate)}. Pro costs {usd(prices[ownAi ? "own" : "ours"].month)} a month or {usd(prices[ownAi ? "own" : "ours"].year)} a year, and pays for itself after {paysOffAt[ownAi ? "own" : "ours"]} shipped sales a month of {usd(rate.tierCents)} or more. Buyers pay no platform fee.</p>
     </div>
   );
 }

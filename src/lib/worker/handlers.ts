@@ -16,6 +16,7 @@ import { deliverNotifications } from "@/lib/domain/delivery";
 import { renewSandboxPlans } from "@/lib/domain/plans";
 import { syncFloorsFor } from "@/lib/domain/selling";
 import { onTrialNotice, sweepTrials } from "@/lib/domain/trial";
+import { repricePro } from "@/lib/domain/pro-price";
 import { emit } from "@/lib/domain/events";
 import { discoverTradeCycles } from "@/lib/domain/trading";
 import { scanOpportunities } from "@/lib/domain/opportunities";
@@ -101,6 +102,7 @@ export const HANDLERS: Record<string, Handler> = {
   "postings.sync": (p) => syncPostings(p.listing_id ? s(p.listing_id) : undefined),
   "notifications.deliver": () => deliverNotifications(),
   "plans.tick": async () => { for (const id of await renewSandboxPlans()) await syncFloorsFor(id); await sweepTrials(); await runUpgradePlans(); await adviseSellers(); await forgetOldSearches(); },
+  "plan.reprice": (p) => repricePro(s(p.user_id)),
   "trial.notice": (p) => onTrialNotice(s(p.user_id), p.kind as "ending" | "ended"),
   "fulfillment.start": (p) => startFulfillment(s(p.transaction_id)),
   "shipment.advance": (p) => applyTracking(s(p.transaction_id), s(p.to)),
