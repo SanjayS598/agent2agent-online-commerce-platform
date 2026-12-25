@@ -47,7 +47,7 @@ export async function scanExternal(missionId: string) {
   const names = nameList(r.sources), checked = !!m.params.checked_elsewhere;
   // Said once per mission, and again the first time something turns up.
   if (!checked) await db().from("missions").update({ params: { ...m.params, checked_elsewhere: true } }).eq("id", m.id);
-  if (!checked || (r.offers.length && !before)) await logActivity({ userId: m.user_id, agentId: m.agent_id, type: "outside.searched", title: `Nothing on Amidly fits yet, so your agent checked ${names}`, detail: r.offers.length ? `${r.offers.length} fit ${m.title}, from ${usd(landed(r.offers[0]))}.` : `Nothing there fits ${m.title} either. It keeps checking.`, refs: { mission_id: m.id } });
+  if (!checked || (r.offers.length && !before)) await logActivity({ userId: m.user_id, agentId: m.agent_id, type: "outside.searched", title: `Nothing on Amidly fits yet, so your agent checked ${names}`, detail: r.offers.length ? `${r.offers.length} fit ${m.title}, from ${usd(landed(r.offers[0]))}.` : `Nothing there fits ${m.title} either. Your agent keeps checking.`, refs: { mission_id: m.id } });
   if (!r.offers.length) return;
   const talk = await negotiateElsewhere(m, r.offers);
   if (!talk && !before) await notify({ userId: m.user_id, priority: "info", category: "opportunity", title: `Found on ${nameList([...new Set(r.offers.map((o) => o.source))])}: ${m.title}`, body: `From ${usd(Math.min(...r.offers.map(landed)))}. Nothing on Amidly fits yet.`, link: `/missions/${m.id}`, groupKey: `external:${m.id}` });

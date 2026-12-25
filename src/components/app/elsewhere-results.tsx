@@ -16,7 +16,7 @@ export function FoundElsewhere({ p, cols }: { p: OutsidePicks; cols?: string }) 
   return (
     <section>
       <h2 className="wide text-[22px] font-bold leading-tight">{found ? `Your agent looked on ${names}` : `Nothing yet, here or on ${names}`}</h2>
-      <p className="mb-5 mt-1.5 max-w-[68ch] text-[15px] text-ink-2">{found ? `Nobody on Amidly is selling ${list(p.missing.slice(0, 3))} right now, so it searched further. It can haggle for the ones that take offers.` : `Your agent checked for ${list(p.missing.slice(0, 3))} and keeps checking. Start a mission and it tells you the moment one turns up.`}</p>
+      <p className="mb-5 mt-1.5 max-w-[68ch] text-[15px] text-ink-2">{found ? `Nobody on Amidly is selling ${list(p.missing.slice(0, 3))} right now, so your agent searched further, and can haggle for the ones that take offers.` : `Your agent checked for ${list(p.missing.slice(0, 3))} and keeps checking. Start a mission and your agent tells you the moment one turns up.`}</p>
       {found && <OutsideGrid items={picksView(p)} cols={cols} />}
     </section>
   );

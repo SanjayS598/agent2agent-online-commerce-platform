@@ -148,7 +148,7 @@ function EbayForm({ item, busy, onPost }: { item: ElsewhereItem; busy: boolean; 
             : <Select required value={vals[a.name] ?? ""} onChange={(e) => setVals({ ...vals, [a.name]: e.target.value })}><option value="" disabled>Choose</option>{a.values.map((v) => <option key={v}>{v}</option>)}</Select>}
         </Field>))}
       {prep.aspects.filter((a) => a.free || a.many).map((a) => <datalist key={a.name} id={`asp-${a.name}`}>{a.values.map((v) => <option key={v} value={v} />)}</datalist>)}
-      <Switch checked={offers} onCheckedChange={setOffers} label="Take offers" description="Your agent answers them inside your minimum, after about what eBay keeps. It asks you first, unless you let it sell without asking. Some categories don't allow offers." />
+      <Switch checked={offers} onCheckedChange={setOffers} label="Take offers" description="Your agent answers them inside your minimum, after about what eBay keeps. You're asked first, unless you've allowed selling without asking. Some categories don't allow offers." />
       <p className="text-[13.5px] leading-relaxed text-ink-2">It goes up at {usd(item.priceCents)} with your photos and description, using your shipping, payment and return settings on eBay. eBay&apos;s fees apply if it sells there.</p>
       <Button type="submit" className="w-full" loading={busy}>Post on eBay</Button>
     </form>

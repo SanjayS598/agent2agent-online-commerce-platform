@@ -31,7 +31,7 @@ export function InventoryGrid({ items, categories, focus }: { items: Item[]; cat
         <Segmented<Filter> value={filter} onChange={setFilter} options={[{ value: "all", label: `Everything ${items.length}` }, { value: "private", label: "Private" }, { value: "discoverable", label: "Open to offers" }, { value: "listed", label: "Listed" }]} />
         <Button onClick={() => setAdding(true)}><Plus className="size-4" strokeWidth={3} />Add something you own</Button>
       </div>
-      {!shown.length ? <EmptyState title={items.length ? "Nothing in this group" : "What do you own?"} body="Add things you own and your agent tracks what they're worth. It tells you when buyers want one, even if you never planned to sell." action={!items.length && <Button onClick={() => setAdding(true)}>Add something</Button>} /> : (
+      {!shown.length ? <EmptyState title={items.length ? "Nothing in this group" : "What do you own?"} body="Add things you own and your agent tracks what they're worth. Your agent tells you when buyers want one, even if you never planned to sell." action={!items.length && <Button onClick={() => setAdding(true)}>Add something</Button>} /> : (
         <motion.div layout className="grid gap-x-5 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
           <AnimatePresence mode="popLayout">
           {shown.map((i) => (

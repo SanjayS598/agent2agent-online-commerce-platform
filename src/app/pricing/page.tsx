@@ -30,7 +30,7 @@ export default async function Pricing() {
     ["Nothing until it sells", "The fee comes out of a sale that happened. A listing that never sells costs you nothing."],
     ["Buyers see the real price", "There's no buyer fee added at the end, so your price isn't quietly higher than you set it."],
     ["Nobody can buy the top spot", "Results and recommendations are never for sale, so you don't need an ad budget to be found."],
-    ["Your agent knows about the fee", "You set the least you want to keep, after fees. It works out the price it needs and won't go under."],
+    ["Your agent knows about the fee", "You set the least you want to keep, after fees. Your agent works out the price that takes and won't go under."],
     ["Selling elsewhere adds nothing", "Posting to other marketplaces from Amidly is free. If it sells there, you pay that site's fees and none here."],
   ];
   const faq: [string, React.ReactNode][] = [

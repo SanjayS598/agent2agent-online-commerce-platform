@@ -188,7 +188,7 @@ export function AiSettings({ conns, usage, platformAi, localAllowed, fees, conne
         <div key={x.id} className="flex flex-wrap items-center gap-4 rounded-[20px] bg-surface p-5">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2"><p className="text-[15px] font-semibold">Amidly built-in</p>{(x.is_default || !conns.some((c) => c.is_default)) && <Chip tone="ink" className="h-5 text-[11px]">In use</Chip>}</div>
-            <p className="text-[13px] text-muted">{platformAi ? "Included. No key needed." : "AI is off on this server, so your agent follows its built-in rules."}</p>
+            <p className="text-[13px] text-muted">{platformAi ? "Included. No key needed." : "AI is off on this server, so your agent follows built-in rules."}</p>
           </div>
           {!x.is_default && conns.some((c) => c.is_default) && <Button size="sm" variant="secondary" onClick={() => patch(x.id, { makeDefault: true })}>Use this</Button>}
         </div>
@@ -285,7 +285,7 @@ export function DeveloperSettings({ keys }: { keys: Key[] }) {
       <Dialog open={open} onOpenChange={setOpen} title="Create an API key">
         <form onSubmit={create} className="space-y-4">
           <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="My home server agent" required /></Field>
-          <Field label="What it can do">
+          <Field label="What this key can do">
             <div className="space-y-1.5">{SCOPES.map((s) => (
               <label key={s.v} className="flex cursor-pointer gap-3 rounded-[10px] border border-line px-3.5 py-2.5 has-[:checked]:border-ink">
                 <input type="checkbox" className="mt-1 size-4 accent-ink" checked={scopes.includes(s.v)} onChange={(e) => setScopes((x) => e.target.checked ? [...x, s.v] : x.filter((y) => y !== s.v))} />
@@ -308,7 +308,7 @@ export function DataSettings({ agentStopped }: { agentStopped: boolean }) {
     <div className="space-y-8">
       <div><h3 className="wide text-[22px] font-bold">Download your data</h3><p className="mt-1 max-w-[62ch] text-[14px] text-muted">Everything you and your agent created: listings, missions, negotiation transcripts, transactions and memory. Secrets aren&apos;t included.</p>
         <a href="/api/account/export" download className="mt-3 inline-flex h-10 items-center rounded-[10px] border border-line-2 px-4 text-[14px] font-medium hover:border-ink">Download JSON</a></div>
-      <div><h3 className="wide text-[22px] font-bold">Emergency stop</h3><p className="mt-1 max-w-[62ch] text-[14px] text-muted">{agentStopped ? "Your agent is stopped. Resume it from the top bar." : "Stops your agent, pauses every mission and negotiation, and cancels pending purchases. Paid deliveries keep moving."}</p></div>
+      <div><h3 className="wide text-[22px] font-bold">Emergency stop</h3><p className="mt-1 max-w-[62ch] text-[14px] text-muted">{agentStopped ? "Your agent is stopped. Resume your agent from the top bar." : "Stops your agent, pauses every mission and negotiation, and cancels pending purchases. Paid deliveries keep moving."}</p></div>
       <div className="rounded-[16px] border border-bad/30 p-5"><h3 className="wide text-[22px] font-bold text-bad">Delete account</h3><p className="mt-1 max-w-[62ch] text-[14px] text-muted">Removes your profile, agent, listings and memory. Records of completed transactions are kept, anonymized, as the law requires. You can&apos;t delete while a transaction is in progress.</p>
         <Button variant="danger" className="mt-3" onClick={() => setOpen(true)}>Delete my account</Button></div>
       <Dialog open={open} onOpenChange={setOpen} title="Delete your account?" description="This can't be undone.">

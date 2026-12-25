@@ -81,7 +81,7 @@ async function agentOf(userId: string) { return must(await db().from("agents").s
 
 export async function startBuying(userId: string, o: OutsideOffer, p: { maxTotalCents: number; targetCents?: number | null; mission?: Mission | null }) {
   const agent = await agentOf(userId);
-  if (agent.status !== "active") throw conflict("Your agent is paused. Resume it first.", "agent_paused");
+  if (agent.status !== "active") throw conflict("Your agent is paused. Resume your agent first.", "agent_paused");
   if (!o.takesOffers) throw conflict(`This seller doesn't take offers on ${siteName(o.source)}. You can buy it there at the listed price.`, "no_offers");
   const { data: had } = await db().from("external_talks").select("id").eq("user_id", userId).eq("marketplace", o.source).eq("side", "buyer").eq("external_ref", o.externalId).maybeSingle();
   if (had) return { id: had.id as string, isNew: false };
@@ -132,7 +132,7 @@ async function sellerLimits(l: Listing, site: string) {
 /** A buyer wrote to the seller somewhere Amidly can't see. The seller pastes the message and the agent answers. */
 export async function startSelling(l: Listing, marketplace: MarketplaceId, text: string) {
   if (l.status !== "active") throw conflict("This item isn't for sale right now.", "not_live");
-  if ((await agentOf(l.seller_user_id)).status !== "active") throw conflict("Your agent is paused. Resume it first.", "agent_paused");
+  if ((await agentOf(l.seller_user_id)).status !== "active") throw conflict("Your agent is paused. Resume your agent first.", "agent_paused");
   const { limit, target } = await sellerLimits(l, marketplace);
   const { data: post } = await db().from("external_postings").select("url, price_cents").eq("listing_id", l.id).eq("marketplace", marketplace).maybeSingle();
   const row = { user_id: l.seller_user_id, side: "seller", marketplace, listing_id: l.id, external_ref: crypto.randomUUID(), title: l.title, url: post?.url ?? null, ask_cents: post?.price_cents ?? l.price_cents, limit_cents: Math.min(limit, post?.price_cents ?? limit), target_cents: target, strategy: sellerStrategyFor(l), status: "waiting" };

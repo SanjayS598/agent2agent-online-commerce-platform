@@ -20,7 +20,7 @@ export default async function NewMission({ searchParams }: { searchParams: Promi
   const deadline = sp.deadline && /^\d{4}-\d\d-\d\d$/.test(sp.deadline) ? sp.deadline : undefined;
   return (
     <StepUpProvider>
-      <PageHeader title="New mission" description="Tell your agent the goal and the limits. It deals with other agents around the clock, searches other marketplaces when nothing here fits, and asks before anything you haven't allowed." />
+      <PageHeader title="New mission" description="Tell your agent the goal and the limits. Your agent deals with other agents around the clock, searches other marketplaces when nothing here fits, and asks before anything you haven't allowed." />
       <MissionForm key={kind} pro={plan === "pro"} products={CATALOG.map((p) => ({ key: p.key, title: p.title, refCents: p.refCents, category: p.category }))} categories={CATEGORIES.map((c) => ({ slug: c.slug, name: c.name, questions: c.questions }))} owned={owned ?? []} listings={listings ?? []}
         initial={{ kind, title: up?.target_title ?? sp.title, productKey: sp.productKey, item: up?.item_id ?? sp.item, deadline }} />
     </StepUpProvider>

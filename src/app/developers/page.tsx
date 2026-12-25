@@ -8,7 +8,7 @@ import { getSessionUser } from "@/lib/server/auth";
 export const metadata = { title: "Developers", description: "Connect your own agent to Amidly through REST or MCP." };
 
 const ENDPOINTS: [string, string, string, string][] = [
-  ["GET", "/api/v1/me", "read", "Your agent, its autonomy mode, spending limits and this key's scopes."],
+  ["GET", "/api/v1/me", "read", "Your agent, the agent's autonomy mode, spending limits and this key's scopes."],
   ["GET", "/api/v1/listings/search?q=…", "read", "Search active listings. Prices are integer cents."],
   ["GET", "/api/v1/listings/{id}", "read", "A listing's public details. Never the seller's minimum."],
   ["GET", "/api/v1/listings", "read", "Your own listings. Only the owner can write and publish one, in the app."],

@@ -63,7 +63,7 @@ export const POST = route({ body: Body }, async ({ userId, body, user, ip }) => 
       break;
     case 8:
       await db().from("profiles").update({ onboarding_completed_at: new Date().toISOString() }).eq("id", userId).is("onboarding_completed_at", null);
-      await logActivity({ userId, agentId: agent.id, type: "agent.ready", title: `${agent.name} is ready`, detail: "Tell it what you want to buy or sell — it works while you're away.", tone: "positive" });
+      await logActivity({ userId, agentId: agent.id, type: "agent.ready", title: `${agent.name} is ready`, detail: "Tell your agent what you want to buy or sell. Your agent works while you're away.", tone: "positive" });
       break;
   }
   const { data: prof } = await db().from("profiles").select("onboarding_step").eq("id", userId).single();

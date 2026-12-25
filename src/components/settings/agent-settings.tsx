@@ -13,7 +13,7 @@ import { useStepUp } from "./step-up";
 const MODES = [
   { v: "scout", icon: Eye, title: "Scout", body: "Finds deals and reports back. Never negotiates or commits." },
   { v: "negotiate", icon: Handshake, title: "Negotiate", body: "Bargains for you, then asks before any deal." },
-  { v: "autonomous", icon: Zap, title: "Autonomous", body: "Closes deals on its own inside your spending limits." },
+  { v: "autonomous", icon: Zap, title: "Autonomous", body: "Closes deals without asking, inside your spending limits." },
 ] as const;
 
 export function AgentSettings({ agent }: { agent: { name: string; handle: string; autonomy_mode: string; status: string; reputation_score: number; completed_transactions: number } }) {
@@ -38,7 +38,7 @@ export function AgentSettings({ agent }: { agent: { name: string; handle: string
       </div>
       <p className="num -mt-6 text-[13px] text-muted">@{agent.handle}, rated {Number(agent.reputation_score).toFixed(1)} across {agent.completed_transactions} deals</p>
       <div>
-        <h3 className="wide mb-1 text-[20px] font-bold">How much it does on its own</h3>
+        <h3 className="wide mb-1 text-[20px] font-bold">How much your agent does without asking</h3>
         <p className="mb-4 text-[13.5px] text-muted">You can change this per mission too. Spending limits always apply.</p>
         <div className="grid gap-2 sm:grid-cols-3" role="radiogroup">
           {MODES.map((m) => (
@@ -94,11 +94,11 @@ export function PermissionSettings({ perms, categories, changes }: { perms: Perm
       </div>
       <Field label="Seller rating, at least" hint="Your agent skips sellers rated below this. New sellers start at 5.0."><Segmented value={String(p.min_seller_reputation)} onChange={(v) => set("min_seller_reputation", Number(v))} options={[{ value: "0", label: "Anyone" }, { value: "3", label: "3.0" }, { value: "4", label: "4.0" }, { value: "4.5", label: "4.5" }]} /></Field>
       <div>
-        <h3 className="wide text-[22px] font-bold">What it may buy</h3>
-        <p className="mb-4 mt-1 max-w-[62ch] text-[14.5px] text-ink-2">{p.auto_purchase_enabled ? "Choose where it can buy alone, where it asks you first, and what it never touches." : "It asks before every purchase. Pick anything it should never touch."}</p>
+        <h3 className="wide text-[22px] font-bold">What your agent may buy</h3>
+        <p className="mb-4 mt-1 max-w-[62ch] text-[14.5px] text-ink-2">{p.auto_purchase_enabled ? "Choose where your agent can buy without asking, where you're asked first, and what your agent never buys." : "Your agent asks before every purchase. Pick anything your agent should never buy."}</p>
         <ul className="space-y-1.5">{categories.map((c) => { const never = p.restricted_categories.includes(c.slug), v = never ? "never" : p.auto_purchase_enabled && autos(p).includes(c.slug) ? "auto" : "ask"; return (
           <li key={c.slug} className="flex flex-wrap items-center justify-between gap-3"><span className="text-[15px] font-semibold">{c.name}</span>
-            <Segmented value={v} onChange={(n) => setP((s) => pickCategory(s, c.slug, n))} options={[{ value: "never", label: "Never" }, { value: "ask", label: "Ask me" }, ...(p.auto_purchase_enabled ? [{ value: "auto", label: "On its own" }] : [])]} /></li>); })}</ul>
+            <Segmented value={v} onChange={(n) => setP((s) => pickCategory(s, c.slug, n))} options={[{ value: "never", label: "Never" }, { value: "ask", label: "Ask me" }, ...(p.auto_purchase_enabled ? [{ value: "auto", label: "Don't ask" }] : [])]} /></li>); })}</ul>
       </div>
       {err && <p className="text-[13.5px] text-bad">{err}</p>}
       <div className="flex items-center gap-3">
@@ -120,7 +120,7 @@ export function MemorySettings({ prefs }: { prefs: Pref[] }) {
   const groups = prefs.reduce<Record<string, Pref[]>>((g, p) => ((g[p.kind] ??= []).push(p), g), {});
   return (
     <div className="space-y-6">
-      <p className="max-w-[62ch] text-[14px] text-muted">What your agent remembers about your taste. It learns from what you buy, sell and reject. Remove anything you don&apos;t want it to use.</p>
+      <p className="max-w-[62ch] text-[14px] text-muted">What your agent remembers about your taste. Your agent learns from what you buy, sell and reject. Remove anything you don&apos;t want used.</p>
       {Object.keys(groups).length === 0 && <p className="text-[14px] text-muted">Nothing yet.</p>}
       {Object.entries(groups).map(([k, list]) => (
         <div key={k}><p className="mb-2 text-[13px] font-medium capitalize text-muted">{k.replace("_", " ")}</p>

@@ -116,7 +116,7 @@ export function ListingForm({ prefill, categories, feeRate: shipRate, pickupRate
               ))}
             </div>
           </Reveal>
-          <Field label="Description" hint="Your agent answers buyers from what you write here. It never adds facts of its own."><Textarea value={f.description} onChange={(e) => set("description", e.target.value)} maxLength={4000} className="min-h-32" /></Field>
+          <Field label="Description" hint="Your agent answers buyers from what you write here. Your agent never adds facts you didn't write."><Textarea value={f.description} onChange={(e) => set("description", e.target.value)} maxLength={4000} className="min-h-32" /></Field>
         </Block>
 
         <Block title="Condition">
@@ -159,7 +159,7 @@ export function ListingForm({ prefill, categories, feeRate: shipRate, pickupRate
             <div className="flex justify-between"><dt className="text-white/75">Asking price</dt><dd className="font-semibold">{usd(price ?? 0)}</dd></div>
             <div className="flex justify-between"><dt className="text-white/75">Fee, {describeFee(feeRate)}</dt><dd className="font-semibold">−{usd(price ? platformFee(price, feeRate) : 0)}</dd></div>
             {sellerShip > 0 && <div className="flex justify-between"><dt className="text-white/75">Your shipping share</dt><dd className="font-semibold">−{usd(sellerShip)}</dd></div>}
-            {floor && !over && <div className="flex justify-between border-t-2 border-white/15 pt-2.5"><dt className="text-white/75">Lowest price it can take</dt><dd className="font-semibold">{usd(floor)}</dd></div>}
+            {floor && !over && <div className="flex justify-between border-t-2 border-white/15 pt-2.5"><dt className="text-white/75">Lowest price your agent can take</dt><dd className="font-semibold">{usd(floor)}</dd></div>}
           </dl>
           <Button type="submit" size="lg" loading={busy === "publish"} disabled={!!busy || uploading > 0} className="mt-6 w-full bg-white text-ink hover:text-white">Publish listing</Button>
           <button type="button" onClick={() => submit(false)} disabled={!!busy || !f.title || !f.category || !f.condition || !price || !min || over} className="mt-3 w-full py-1.5 text-[14px] font-semibold text-white/85 hover:text-white disabled:opacity-40">Save as draft</button>

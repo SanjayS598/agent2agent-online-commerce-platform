@@ -32,7 +32,7 @@ export function WishlistGrid({ items }: { items: Wish[] }) {
             </motion.li>); })}
         </AnimatePresence></ul>
       )}
-      <Dialog open={add} onOpenChange={setAdd} title="Watch for something" description="Your agent tells you about new matches and price drops. It won't negotiate until you ask it to.">
+      <Dialog open={add} onOpenChange={setAdd} title="Watch for something" description="Your agent tells you about new matches and price drops. Your agent won't negotiate until you ask for that.">
         <form className="space-y-4" onSubmit={async (e) => { e.preventDefault(); setBusy(true); try { await api("/api/wishlist", { body: { title, targetCents: target, minCondition: cond } }); toast.success("Watching for it"); setAdd(false); setTitle(""); setTarget(null); router.refresh(); } catch { /* the toast says why */ } finally { setBusy(false); } }}>
           <Field label="What is it?"><Input value={title} onChange={(e) => setTitle(e.target.value)} required minLength={2} maxLength={120} placeholder="Sony WH-1000XM5" /></Field>
           <div className="grid grid-cols-2 gap-3"><Field label="Tell me when it's under"><MoneyInput cents={target} onCents={setTarget} /></Field><Field label="Condition, at least"><Select value={cond} onChange={(e) => setCond(e.target.value)}><option value="new">New</option><option value="like_new">Like new</option><option value="good">Good</option><option value="fair">Fair</option></Select></Field></div>

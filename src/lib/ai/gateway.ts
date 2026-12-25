@@ -151,7 +151,7 @@ export async function structured<T>(req: StructuredRequest<T>, ctx: CallContext 
         if (ctx.userId) {
           await notify({
             userId: ctx.userId, priority: "action", title: "Your AI provider is unavailable",
-            body: `${err.kind === "credit" ? "Your provider account is out of credit." : err.kind === "auth" ? "Your provider rejected its key." : "Your provider didn't answer."} Your agent keeps going on its built-in rules, inside your limits. Check the connection in Settings.`,
+            body: `${err.kind === "credit" ? "Your provider account is out of credit." : err.kind === "auth" ? "Your provider rejected its key." : "Your provider didn't answer."} Your agent keeps going on built-in rules, inside your limits. Check the connection in Settings.`,
             link: "/settings?tab=ai", groupKey: "ai-provider-down",
           });
         }

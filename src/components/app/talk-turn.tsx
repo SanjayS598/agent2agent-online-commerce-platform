@@ -45,7 +45,7 @@ export function TalkTurn({ t }: { t: TurnView }) {
           {d.text && <p className="mt-4 rounded-[14px] bg-surface px-4 py-3 text-[15.5px] font-medium">{d.text}</p>}
           <div className="mt-5 flex flex-wrap items-center gap-2"><Button loading={busy === "send_ebay"} onClick={() => act({ action: "send_ebay" }, "Sent to eBay")}>{d.action === "accept" ? `Accept ${usd(d.priceCents)}` : d.action === "end" ? "Decline the offer" : `Counter with ${usd(d.priceCents)}`}</Button>{stop}</div>
         </> : <>
-          <p className="mt-2 text-[15px] text-ink-2">{d.action === "answer" && !d.text ? "Your listing doesn't say, and your agent won't guess. Write the answer and it carries on from there." : d.action === "end" ? "They've stopped moving and it's outside your limit. Send this if you'd like to be polite." : `Copy this, send it on ${t.site}, then come back.`}</p>
+          <p className="mt-2 text-[15px] text-ink-2">{d.action === "answer" && !d.text ? "Your listing doesn't say, and your agent won't guess. Write the answer and your agent carries on from there." : d.action === "end" ? "They've stopped moving and it's outside your limit. Send this if you'd like to be polite." : `Copy this, send it on ${t.site}, then come back.`}</p>
           <Field label="Message" className="mt-4"><Textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} className="min-h-20 text-[16px]" /></Field>
           {t.binding && t.side === "buyer" && d.action !== "end" && d.action !== "answer" && <p className="mt-2 text-[13.5px] font-medium text-ink-2">On {t.site}, an offer is a promise to buy if the seller says yes. Use their offer button and enter {usd(d.priceCents)}.</p>}
           <div className="mt-5 flex flex-wrap items-center gap-2">

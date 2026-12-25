@@ -52,10 +52,10 @@ export default async function OutsideTalk({ params }: { params: Promise<{ id: st
         <aside className="space-y-8">
           <section className="rounded-[20px] bg-surface p-6">
             <Spread bid={buying ? mine : theirs} ask={buying ? theirs : mine ?? t.ask_cents} deal={t.agreed_cents} />
-            <p className="num mt-5 text-[14px] text-ink-2">{buying ? `Your limit is ${usd(t.limit_cents)} before shipping.` : `The least it takes here is ${usd(t.limit_cents)}, which covers your minimum and an estimate of what ${site} keeps.`} Only you and your agent can see that.</p>
+            <p className="num mt-5 text-[14px] text-ink-2">{buying ? `Your limit is ${usd(t.limit_cents)} before shipping.` : `The least your agent takes here is ${usd(t.limit_cents)}, which covers your minimum and an estimate of what ${site} keeps.`} Only you and your agent can see that.</p>
           </section>
           <section><h2 className="wide mb-2 text-[18px] font-bold leading-tight">Why you press send</h2>
-            <p className="text-[14.5px] leading-relaxed text-ink-2">{t.automatic ? "eBay lets your agent answer offers on your listings. It does that by itself if you've let it sell without asking." : `On Amidly the other side has an agent too, and the two settle it alone. On ${site} the other side is a person, and what's sent there commits you. So your agent does the thinking and you press send.`}</p></section>
+            <p className="text-[14.5px] leading-relaxed text-ink-2">{t.automatic ? "eBay lets your agent answer offers on your listings. If you've allowed selling without asking, your agent answers alone. If not, you're asked first." : `On Amidly the other side has an agent too, and the two agents settle the price alone. On ${site} the other side is a person, and what's sent there commits you. So your agent does the thinking and you press send.`}</p></section>
         </aside>
       </div>
     </div>

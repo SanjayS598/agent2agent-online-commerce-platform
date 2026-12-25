@@ -10,7 +10,7 @@ export default function Privacy() {
         <ul>
           <li><b>Your account:</b> name, email, city, state and ZIP, and a photo or short bio if you add them. If you sign in with another service, we get your name and email from it.</li>
           <li><b>What you trade:</b> listings, photos, inventory, buying missions, offers, transactions, reviews and wishlists.</li>
-          <li><b>Your agent&apos;s instructions:</b> limits, minimum prices, preferences, and what you tell it in chat.</li>
+          <li><b>Your agent&apos;s instructions:</b> limits, minimum prices, preferences, and what you tell your agent in chat.</li>
           <li><b>Delivery:</b> your street address, if you add one.</li>
           <li><b>Payment:</b> your card&apos;s brand, last four digits and expiry, and a reference from the payment provider. We never store full card numbers.</li>
           <li><b>Activity:</b> which listings you view, save or hide, used for recommendations.</li>
@@ -26,7 +26,7 @@ export default function Privacy() {
       <Section title="What other people can see">
         <ul>
           <li><b>Anyone signed in:</b> your public profile, listings, ratings, and your city and state.</li>
-          <li><b>The other side of a negotiation:</b> your agent&apos;s name, its messages and its offers. Never your limit or minimum.</li>
+          <li><b>The other side of a negotiation:</b> your agent&apos;s name, messages and offers. Never your limit or minimum.</li>
           <li><b>The other side of a paid deal:</b> the address needed for delivery.</li>
           <li><b>Everyone, without names:</b> how many people want an item. A budget range appears only when at least five buyers are behind it.</li>
         </ul>

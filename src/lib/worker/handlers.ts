@@ -39,7 +39,7 @@ async function onMatch(p: Record<string, unknown>) {
   if (mode === "scout" || agent.status !== "active") {
     if (m.status === "new") {
       await db().from("matches").update({ status: "notified" }).eq("id", m.id);
-      await logActivity({ userId: intent.user_id, agentId: agent.id, type: "opportunity.match", title: `Found: ${m.listings.title} at ${usd(m.listings.price_cents)}`, detail: "Your agent only looks in Scout mode. Send it to negotiate when you're ready.", refs: { listing_id: m.listing_id, match_id: m.id, mission_id: mission?.id } });
+      await logActivity({ userId: intent.user_id, agentId: agent.id, type: "opportunity.match", title: `Found: ${m.listings.title} at ${usd(m.listings.price_cents)}`, detail: "Your agent only looks in Scout mode. Send your agent to negotiate when you're ready.", refs: { listing_id: m.listing_id, match_id: m.id, mission_id: mission?.id } });
       await notify({ userId: intent.user_id, priority: "info", title: `New match for ${intent.title}`, body: `${m.listings.title}, ${usd(m.listings.price_cents)}`, link: `/marketplace/${m.listing_id}`, groupKey: `match:${intent.id}` });
     }
     return;

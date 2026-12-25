@@ -24,7 +24,7 @@ export const POST = route({ rate: [10, 60], body: z.object({ action: z.enum(["st
     await syncFloorsFor(userId);
     return { plan: "pro" };
   }
-  if (!paid) throw bad(onTrial ? "Your trial ends on its own. There's nothing to cancel." : "You're on the Free plan.");
+  if (!paid) throw bad(onTrial ? "Your trial ends by itself. There's nothing to cancel." : "You're on the Free plan.");
   const cancel = body.action === "cancel";
   if (sub.provider === "stripe" && sub.provider_ref) await setCancelAtPeriodEnd(sub.provider_ref, cancel);
   await setSubscription(userId, { plan: "pro", cancel_at_period_end: cancel });

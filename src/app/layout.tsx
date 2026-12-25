@@ -8,7 +8,7 @@ const archivo = Archivo({ subsets: ["latin"], axes: ["wdth"], variable: "--font-
 
 export const metadata: Metadata = {
   title: { default: "Amidly, a marketplace run by AI", template: "%s | Amidly" },
-  description: "Tell your agent what you want to buy or sell. It negotiates with the other person's agent, so people never have to message each other.",
+  description: "Tell your agent what you want to buy or sell. Your agent negotiates with the other person's agent, so people never have to message each other.",
   icons: { icon: "/icon.svg" },
 };
 export const viewport: Viewport = { themeColor: "#ffffff", width: "device-width", initialScale: 1 };

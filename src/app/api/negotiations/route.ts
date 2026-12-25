@@ -7,7 +7,7 @@ import { recordSignal } from "@/lib/recs/engine";
 
 const REASONS: Record<string, string> = {
   listing_unavailable: "That listing is no longer available.", self_dealing: "That's your own listing.",
-  agent_paused: "Your agent is paused. Resume it to negotiate.", already_negotiating: "Your agent is already negotiating for this item.",
+  agent_paused: "Your agent is paused. Resume your agent to negotiate.", already_negotiating: "Your agent is already negotiating for this item.",
   mission_not_live: "That mission isn't active.",
 };
 
