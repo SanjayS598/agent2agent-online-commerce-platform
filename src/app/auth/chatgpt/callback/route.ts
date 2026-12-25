@@ -4,6 +4,7 @@ import { publicOrigin } from "@/lib/server/origin";
 import { db } from "@/lib/supabase/admin";
 import { supabaseServer } from "@/lib/supabase/server";
 import { log } from "@/lib/log";
+import { afterSignup } from "@/lib/routes";
 
 /**
  * Finishes Sign in with ChatGPT: verifies state/PKCE/nonce, finds or creates the Amidly account,
@@ -42,7 +43,7 @@ export async function GET(req: NextRequest) {
     const { error } = await (await supabaseServer()).auth.verifyOtp({ type: "magiclink", token_hash: link.data.properties.hashed_token });
     if (error) throw error;
     const { data: p } = await db().from("profiles").select("onboarding_completed_at").eq("id", userId).maybeSingle();
-    const res = NextResponse.redirect(new URL(p?.onboarding_completed_at ? flow.next : "/onboarding", origin));
+    const res = NextResponse.redirect(new URL(p?.onboarding_completed_at ? flow.next : afterSignup(flow.next), origin));
     res.cookies.delete({ name: FLOW_COOKIE, path: "/auth/chatgpt" });
     return res;
   } catch (e) {

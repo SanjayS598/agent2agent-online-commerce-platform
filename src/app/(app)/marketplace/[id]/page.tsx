@@ -25,6 +25,8 @@ import { repriceFor } from "@/lib/domain/recommend";
 import { reputationFor } from "@/lib/domain/trust";
 import type { Listing, ListingPrivate } from "@/lib/domain/types";
 import { ReportListing, SaveToWishlist } from "@/components/app/listing-extras";
+import { ShareOffer } from "@/components/app/share-offer";
+import { publicEnv } from "@/lib/env";
 import { Elsewhere, type PostingView } from "@/components/app/elsewhere";
 import { TalkRow, talksFor } from "@/components/app/talk-row";
 import type { MarketplaceId } from "@/lib/marketplaces/catalog";
@@ -147,6 +149,7 @@ export default async function ListingPage({ params, searchParams }: { params: Pr
         )}
       </div>
 
+      {mine && l.status === "active" && !l.flagged && <div className="mt-12"><ShareOffer url={`${publicEnv.appUrl.replace(/\/$/, "")}/offer/${l.id}`} title={l.title} /></div>}
       {mine && l.status !== "draft" && (
         <div className="mt-12"><Elsewhere postings={(postings ?? []) as PostingView[]} sites={(conns ?? []).map((c) => c.marketplace as MarketplaceId)} ebayConnected={!!conns?.some((c) => c.marketplace === "ebay" && c.status === "active")}
           item={{ id: l.id, title: l.title, description: l.description ?? "", accessories: l.accessories ?? [], defects: l.disclosures ?? [], priceCents: l.price_cents, status: l.status, photos: (media ?? []).filter((x) => x.storage_path).map(mediaUrl).filter(Boolean) as string[], brand: l.brand, model: l.model, specs: l.specs ?? {} }} /></div>

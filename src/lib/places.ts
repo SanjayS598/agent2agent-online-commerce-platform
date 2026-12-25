@@ -88,3 +88,11 @@ export function milesApart(a: Located, b: Located): number | null {
   const r = (d: number) => (d * Math.PI) / 180, h = Math.sin(r(q[0] - p[0]) / 2) ** 2 + Math.cos(r(p[0])) * Math.cos(r(q[0])) * Math.sin(r(q[1] - p[1]) / 2) ** 2;
   return 2 * 3958.8 * Math.asin(Math.sqrt(h));
 }
+/** Which state each block of three-digit ZIP prefixes belongs to, as the Postal Service assigns them. */
+const ZIP_STATES = "005 NY,010-027 MA,028-029 RI,030-038 NH,039-049 ME,050-054 VT,055 MA,056-059 VT,060-069 CT,070-089 NJ,100-149 NY,150-196 PA,197-199 DE,200 DC,201 VA,202-205 DC,206-219 MD,220-246 VA,247-268 WV,270-289 NC,290-299 SC,300-319 GA,320-349 FL,350-369 AL,370-385 TN,386-397 MS,398-399 GA,400-427 KY,430-459 OH,460-479 IN,480-499 MI,500-528 IA,530-549 WI,550-567 MN,570-577 SD,580-588 ND,590-599 MT,600-629 IL,630-658 MO,660-679 KS,680-693 NE,700-714 LA,716-729 AR,730-732 OK,733 TX,734-749 OK,750-799 TX,800-816 CO,820-831 WY,832-838 ID,840-847 UT,850-865 AZ,870-884 NM,885 TX,889-898 NV,900-961 CA,967-968 HI,970-979 OR,980-994 WA,995-999 AK"
+  .split(",").map((r) => { const [span, state] = r.split(" "), [from, to = from] = span.split("-"); return { from: +from, to: +to, state }; });
+/** The state a ZIP is in, so nobody has to pick it. */
+export function stateOf(zip: string): string | null {
+  const n = /^\d{5}$/.test(zip) && zip !== "96799" /* American Samoa */ ? +zip.slice(0, 3) : -1;
+  return ZIP_STATES.find((r) => n >= r.from && n <= r.to)?.state ?? null;
+}

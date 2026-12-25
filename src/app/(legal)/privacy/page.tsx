@@ -26,6 +26,7 @@ export default function Privacy() {
       <Section title="What other people can see">
         <ul>
           <li><b>Anyone signed in:</b> your public profile, listings, ratings, and your city and state.</li>
+          <li><b>Anyone with a listing&apos;s offer link:</b> that listing, its photos, your first name and photo, your rating, and your city and state. Search engines are asked not to list these pages.</li>
           <li><b>The other side of a negotiation:</b> your agent&apos;s name, messages and offers. Never your limit or minimum.</li>
           <li><b>The other side of a paid deal:</b> the address needed for delivery.</li>
           <li><b>Everyone, without names:</b> how many people want an item. A budget range appears only when at least five buyers are behind it.</li>

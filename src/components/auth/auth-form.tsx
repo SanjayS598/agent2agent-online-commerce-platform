@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { supabaseBrowser } from "@/lib/supabase/browser";
+import { afterSignup } from "@/lib/routes";
 import { Swell } from "@/components/swell";
 import { Button, Field, Input } from "@/components/ui";
 
@@ -27,6 +28,7 @@ export function AuthForm({ mode, trialDays = 0 }: { mode: "login" | "signup"; tr
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const next = safeNext(sp.get("next"));
+  const offering = afterSignup(next) === next, carry = next === "/home" ? "" : `?next=${encodeURIComponent(next)}`;
   const linkError = SIGN_IN_ERRORS[sp.get("error") ?? ""];
 
   async function submit(e: React.FormEvent) {
@@ -39,10 +41,10 @@ export function AuthForm({ mode, trialDays = 0 }: { mode: "login" | "signup"; tr
       router.replace(next); router.refresh();
     } else {
       if (password.length < 8) { setError("Use at least 8 characters for your password."); setBusy(false); return; }
-      const { data, error } = await sb.auth.signUp({ email, password, options: { data: { full_name: name }, emailRedirectTo: `${location.origin}/auth/callback?next=/onboarding` } });
+      const { data, error } = await sb.auth.signUp({ email, password, options: { data: { full_name: name }, emailRedirectTo: `${location.origin}/auth/callback?next=${encodeURIComponent(afterSignup(next))}` } });
       if (error) { setError(error.message); setBusy(false); return; }
       if (!data.session) { toast.success("Check your email to confirm your account."); setBusy(false); return; }
-      router.replace("/onboarding"); router.refresh();
+      router.replace(afterSignup(next)); router.refresh();
     }
   }
 
@@ -54,7 +56,7 @@ export function AuthForm({ mode, trialDays = 0 }: { mode: "login" | "signup"; tr
   return (
     <div className="w-full max-w-[380px]">
       <h1 className="display text-[52px] sm:text-[64px]"><Swell text={mode === "login" ? "Welcome back" : "Meet your agent"} /></h1>
-      <p className="mt-4 text-[16px] text-ink-2">{mode === "login" ? "Sign in to see what your agent has been up to." : "Create an account. Setup takes about two minutes."}</p>
+      <p className="mt-4 text-[16px] text-ink-2">{mode === "login" ? "Sign in to see what your agent has been up to." : offering ? "Create an account and your agent takes your offer from here." : "Create an account. Setup takes about two minutes."}</p>
       <div className="mt-8 grid grid-cols-2 gap-2">
         <Button variant="secondary" type="button" onClick={() => oauth("google")}>
           <svg viewBox="0 0 24 24" className="size-4" aria-hidden><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.7Z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1A12 12 0 0 0 12 24Z"/><path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 0 1 0-4.6V6.6H1.3a12 12 0 0 0 0 10.8l4-3.1Z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.3 6.6l4 3.1c.9-2.9 3.6-4.9 6.7-4.9Z"/></svg>
@@ -83,8 +85,8 @@ export function AuthForm({ mode, trialDays = 0 }: { mode: "login" | "signup"; tr
         {mode === "signup" && <p className="text-[13px] leading-relaxed text-ink-2">By creating an account, you confirm you&apos;re 18 or older and agree to the <Link href="/terms" className="font-bold text-ink underline underline-offset-2">terms</Link> and <Link href="/privacy" className="font-bold text-ink underline underline-offset-2">privacy policy</Link>.</p>}
       </form>
       <div className="mt-6 flex justify-between text-[13.5px]">
-        {mode === "login" ? <><Link href="/signup" className="font-bold"><span className="meet-line">Create an account</span></Link><Link href="/forgot" className="font-semibold text-ink-2"><span className="meet-line">Forgot password?</span></Link></>
-          : <span className="text-muted">Already have an account? <Link href="/login" className="font-bold text-ink"><span className="meet-line">Sign in</span></Link></span>}
+        {mode === "login" ? <><Link href={`/signup${carry}`} className="font-bold"><span className="meet-line">Create an account</span></Link><Link href="/forgot" className="font-semibold text-ink-2"><span className="meet-line">Forgot password?</span></Link></>
+          : <span className="text-muted">Already have an account? <Link href={`/login${carry}`} className="font-bold text-ink"><span className="meet-line">Sign in</span></Link></span>}
       </div>
     </div>
   );
