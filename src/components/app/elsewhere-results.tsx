@@ -5,6 +5,7 @@ import { MARKETPLACES } from "@/lib/marketplaces/catalog";
 import { searchableMarkets, SOURCE_NAME, type OutsideOffer } from "@/lib/marketplaces/search";
 import type { OutsidePicks } from "@/lib/recs/outside";
 import { MarketplaceTile } from "./marketplace-tile";
+import { PasteListing } from "./paste-listing";
 import { OutsideGrid, type OutsideView } from "./outside-card";
 
 export const outsideView = (o: OutsideOffer, ref: OutsideView["ref"], extra: Partial<OutsideView> = {}): OutsideView => ({ ref, id: o.externalId, market: o.source, site: SOURCE_NAME[o.source] ?? o.source, title: o.title, priceCents: o.priceCents, shippingCents: o.shippingCents, condition: o.condition, takesOffers: o.takesOffers, image: o.image, url: o.url, ...extra });
@@ -32,6 +33,7 @@ export function SearchYourself({ title, budgetCents }: { title: string; budgetCe
       <h2 className="wide text-[20px] font-bold leading-tight">More places to look</h2>
       <p className="mb-4 mt-1 text-[14.5px] text-ink-2">Your agent can&apos;t search these itself. Each one opens with your search filled in.</p>
       <ul className="flex flex-wrap gap-2">{MARKETPLACES.flatMap((x) => x.search && !searched.has(x.id) ? [<li key={x.id}><a href={x.search(title, budgetCents ? budgetCents / 100 : null)} target="_blank" rel="noopener noreferrer" className="inline-flex h-11 items-center gap-2.5 rounded-[12px] border-2 border-line-2 pl-2 pr-4 text-[14px] font-bold hover:border-ink"><MarketplaceTile id={x.id} className="size-7" />{x.name}</a></li>] : [])}</ul>
+      <Haggle title={title} maxCents={budgetCents} />
     </section>
   );
 }
@@ -51,7 +53,12 @@ export function LookFurther({ title, body, q, maxCents, near, searchHref, market
       </ul>
       <p className="mt-3.5 max-w-[68ch] text-[14px] text-ink-2">You can search eBay without an account. Facebook Marketplace and some others may ask you to sign in first.</p>
       {near && <p className="mt-1.5 text-[14px] text-ink-2">Local sites like Facebook Marketplace use the location you set there, so check that it says {near}.</p>}
+      <Haggle title={q} maxCents={maxCents} />
       <div className="mt-7">{action}</div>
     </section>
   );
+}
+
+function Haggle({ title, maxCents }: { title: string; maxCents: number | null }) {
+  return <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3 rounded-[16px] border-2 border-ink px-5 py-4"><p className="min-w-0 flex-1 basis-[240px] text-[15px] text-ink-2"><b className="block text-[16.5px] text-ink">Found one you like?</b>Paste the link. Your agent haggles, then tells you the best price they&apos;d take.</p><PasteListing title={title} maxCents={maxCents} variant="bid">Have my agent haggle</PasteListing></div>;
 }

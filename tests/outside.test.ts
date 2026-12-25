@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { musicGear, fits, isSpare, plausibleFrom, rankOutside, searchText, wanted } from "@/lib/marketplaces/fit";
 import { MAX_ROUNDS, nextMove, pricesIn, readReply, wording, wordingOk, type TalkState } from "@/lib/marketplaces/talk";
+import { listingLink } from "@/lib/marketplaces/catalog";
 import { wantsFrom } from "@/lib/recs/wants";
 import { leaksLimit } from "@/lib/domain/negotiation/strategy";
 import { evaluatePurchase } from "@/lib/domain/transactions";
@@ -110,4 +111,12 @@ describe("asking the right marketplace", () => {
     for (const t of ["Apple iPhone 15 128GB Unlocked", "iPhone 13 Pro Max with speaker dock", "Apple iPhone 15 Plus 128GB", "iPhone 14 and charger"]) expect(fits("iphone", t), t).toBe(true);
     expect(fits("iphone speaker dock", "Bowers and Wilkins iphone Speaker Dock")).toBe(true);
   });
+});
+
+describe("a pasted listing link", () => {
+  it.each([
+    ["https://www.facebook.com/marketplace/item/1234567890123/?ref=search&tracking=x", "facebook", "1234567890123"], ["https://m.facebook.com/marketplace/item/1234567890123", "facebook", "1234567890123"], ["https://www.ebay.com/itm/Some-Title/256123456789?hash=a", "ebay", "256123456789"], ["https://www.ebay.com/itm/256123456789", "ebay", "256123456789"],
+    ["https://austin.craigslist.org/fuo/d/austin-aeron-chair/7712345678.html", "craigslist", "austin.craigslist.org/fuo/d/austin-aeron-chair/7712345678.html"], ["https://reverb.com/item/94272846-1977-fender", "reverb", "94272846-1977-fender"],
+  ])("%s", (u, id, ref) => { const l = listingLink(u)!; expect(l).toMatchObject({ id, ref }); expect(l.url).not.toContain("?"); });
+  it.each(["", "facebook", "http://www.facebook.com/marketplace/item/1234567890", "https://www.facebook.com/marketplace/", "https://www.facebook.com/marketplace/austin", "https://www.facebook.com/marketplace/search/?query=x", "https://www.ebay.com/sch/i.html?_nkw=x", "https://www.ebay.com/", "https://evil.com/facebook.com/marketplace/item/123456789", "https://facebook.com.evil.com/marketplace/item/123456789", "https://notreverb.com/item/94272846", "javascript:alert(1)"])("refuses %s", (u) => expect(listingLink(u)).toBeNull());
 });

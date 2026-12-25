@@ -196,7 +196,7 @@ A buying mission, a marketplace search or a recommendation with no real match on
 
 Other sites have no search API open to apps, so missions link to them with the search filled in.
 
-The agent then haggles for the best listing that takes offers. It uses the same pricing rules and limits as on Amidly (`src/lib/marketplaces/talk.ts`), writes the message, reads the reply and decides the next move. **The person sends each message.** eBay's user agreement bans buying agents without its permission, Reverb offers can't be withdrawn, and we found no messaging API for the rest. Only one of these talks opens by itself per mission, because offers on eBay and Reverb commit the buyer.
+The agent then haggles for the best listing that takes offers. It uses the same pricing rules and limits as on Amidly (`src/lib/marketplaces/talk.ts`), writes the message, reads the reply and decides the next move. **The person sends each message**, then gets the result and decides: take it, leave it, or raise their limit. A listing from any site we know can be started by pasting its link. eBay's user agreement bans buying agents without its permission, and we found no messaging API for Facebook or the rest. Reverb does have one (`write_offers`, `POST /api/listings/{id}/offer`, `/api/my/negotiations/{id}/counter`), but offers there can't be withdrawn and its responses aren't documented, so it needs a trial on sandbox.reverb.com before an agent sends by itself. Only one of these talks opens by itself per mission, because offers on eBay and Reverb commit the buyer.
 
 ### Selling
 

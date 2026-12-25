@@ -35,9 +35,9 @@ export default async function OutsideTalk({ params }: { params: Promise<{ id: st
           <div className="mt-3 flex flex-wrap items-center gap-2"><Chip tone={s.tone}>{s.label}</Chip><span className="num text-[13px] text-muted">Asking {usd(t.ask_cents)}{t.shipping_cents ? `, ${usd(t.shipping_cents)} shipping` : ""}</span></div>
         </div>
       </div>
-      <div className="mt-10 grid gap-10 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+      <div className="mt-10 grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <div className="space-y-8">
-          <TalkTurn key={`${t.status}:${t.round}:${t.updated_at}`} t={{ id: t.id, side: t.side, site, url: t.url, status: t.status, automatic: t.automatic, binding: BINDING.has(t.marketplace), draft: t.draft, agreedCents: t.agreed_cents, myLastCents: t.my_last_cents, error: t.last_error }} />
+          <TalkTurn key={`${t.status}:${t.round}:${t.updated_at}`} t={{ id: t.id, side: t.side, site, url: t.url, status: t.status, automatic: t.automatic, binding: BINDING.has(t.marketplace), draft: t.draft, askCents: t.ask_cents, shippingCents: t.shipping_cents, limitCents: t.limit_cents, theirLastCents: t.their_last_cents, agreedCents: t.agreed_cents, myLastCents: t.my_last_cents, error: t.last_error }} />
           {messages.length > 0 && (
             <section><h2 className="wide mb-4 text-[20px] font-bold leading-tight">So far</h2>
               <ol className="space-y-3">{messages.map((m) => { const us = m.sender === "agent"; return (
@@ -55,7 +55,7 @@ export default async function OutsideTalk({ params }: { params: Promise<{ id: st
             <p className="num mt-5 text-[14px] text-ink-2">{buying ? `Your limit is ${usd(t.limit_cents)} before shipping.` : `The least your agent takes here is ${usd(t.limit_cents)}, which covers your minimum and an estimate of what ${site} keeps.`} Only you and your agent can see that.</p>
           </section>
           <section><h2 className="wide mb-2 text-[18px] font-bold leading-tight">Why you press send</h2>
-            <p className="text-[14.5px] leading-relaxed text-ink-2">{t.automatic ? "eBay lets your agent answer offers on your listings. If you've allowed selling without asking, your agent answers alone. If not, you're asked first." : `On Amidly the other side has an agent too, and the two agents settle the price alone. On ${site} the other side is a person, and what's sent there commits you. So your agent does the thinking and you press send.`}</p></section>
+            <p className="text-[14.5px] leading-relaxed text-ink-2">{t.automatic ? "eBay lets your agent answer offers on your listings. If you've allowed selling without asking, your agent answers alone. If not, you're asked first." : `On Amidly the other side has an agent too, and the two agents settle the price alone. On ${site} the other side is a person, and ${site} ${BINDING.has(t.marketplace) ? "treats an offer as a promise to buy" : "has no way for an app to message people for you"}. So your agent decides every price and writes every message, and you pass them on. ${BINDING.has(t.marketplace) ? "If a seller accepts one, you're expected to buy." : "At the end you get the result, and nothing is agreed until you say so."}`}</p></section>
         </aside>
       </div>
     </div>

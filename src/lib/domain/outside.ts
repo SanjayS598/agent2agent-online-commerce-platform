@@ -72,7 +72,7 @@ async function answer(t: Talk, question: string): Promise<string> {
 async function draftNext(t: Talk, reply: Reply | null, text: string | null): Promise<{ draft: Draft; theirLast: number | null }> {
   const m = nextMove(state(t), reply);
   if (!m) return { draft: { action: "answer", priceCents: null, text: await answer(t, text ?? "") }, theirLast: t.their_last_cents };
-  return { draft: { action: m.action, priceCents: m.priceCents, text: await words(t, m, text) }, theirLast: m.theirLast };
+  return { draft: { action: m.action, priceCents: m.priceCents, text: await words(t, m, text), tactic: m.tactic }, theirLast: m.theirLast };
 }
 
 // ── Buying ───────────────────────────────────────────────────────────────
@@ -181,6 +181,22 @@ export async function hear(talk: Talk, text: string, override?: Reply) {
   if (!next) throw moved();
   await say(t.id, "them", text, reply.kind === "price" ? reply.cents : null);
   return next;
+}
+
+/** The agent came back without a deal, and the owner would rather pay a little more than walk away. */
+export async function raiseLimit(t: Talk, totalCents: number) {
+  if (t.side !== "buyer" || t.status !== "your_turn" || t.draft?.action !== "end" || t.draft.tactic === "gone") throw moved();
+  const limit = totalCents - (t.shipping_cents ?? 0);
+  if (limit <= t.limit_cents) throw new HttpError(400, "not_higher", `Your limit is already ${usd(t.limit_cents + (t.shipping_cents ?? 0))}. Enter more than that.`);
+  if (t.mission_id) {
+    const { data: m } = await db().from("missions").select("budget_cents").eq("id", t.mission_id).maybeSingle();
+    if (m?.budget_cents && totalCents > m.budget_cents) throw conflict("That's over this mission's budget. Raise the budget first.", "past_limit");
+  }
+  const now = { ...t, limit_cents: limit, round: Math.min(t.round, MAX_ROUNDS - 3) };
+  // They'd already stopped moving, so once their price fits, haggling again would only annoy them.
+  const fits = t.their_last_cents && t.their_last_cents <= limit ? { action: "accept" as const, priceCents: t.their_last_cents, tactic: "raised", theirLast: t.their_last_cents } : null;
+  const { draft, theirLast } = fits ? { draft: { action: fits.action, priceCents: fits.priceCents, text: await words(now, fits, null), tactic: fits.tactic }, theirLast: fits.theirLast } : await draftNext(now, t.their_last_cents ? { kind: "price", cents: t.their_last_cents } : { kind: "no" }, null);
+  if (!(await move(t, ["your_turn"], { limit_cents: limit, round: now.round, draft, their_last_cents: theirLast }))) throw moved();
 }
 
 async function stillWanted(t: Talk) {

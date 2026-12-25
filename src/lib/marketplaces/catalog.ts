@@ -52,3 +52,16 @@ export function fitTitle(title: string, limit: number) {
 export function listingText(l: { description: string; accessories: string[]; defects: string[] }) {
   return [l.description.trim(), l.accessories.length ? `Included: ${l.accessories.join(", ")}` : "", l.defects.length ? `Known issues: ${l.defects.join("; ")}` : ""].filter(Boolean).join("\n\n");
 }
+
+/** The one listing a pasted link points at, or null. Tracking is dropped, so the same listing always gets the same `ref`. */
+export function listingLink(raw: string): { id: MarketplaceId | "reverb"; name: string; url: string; ref: string } | null {
+  const text = raw.trim();
+  let site: { id: MarketplaceId | "reverb"; name: string } | undefined = MARKETPLACES.find((m) => postingUrl(m.id, text)), u: URL;
+  try { u = new URL(text); } catch { return null; }
+  if (!site && u.protocol === "https:" && !u.username && !u.password && !u.port && /^(www\.)?reverb\.com$/i.test(u.hostname)) site = { id: "reverb", name: "Reverb" };
+  const path = u.pathname.replace(/\/+$/, "");
+  // A search page or the front page isn't something to make an offer on.
+  if (!site || path.length < 3 || /\/(search|sch|login|signin|create)(\/|$)/i.test(path) || /^\/marketplace(\/(?!item\/\d)[^/]*)?$/i.test(path)) return null;
+  const number = /\/(?:item|itm|detail|listing)\/(?:[^/]*\/)?([\w-]{6,})/i.exec(path)?.[1];
+  return { id: site.id, name: site.name, url: `https://${u.hostname.toLowerCase()}${path}`, ref: number ?? `${u.hostname.toLowerCase().replace(/^(www|m)\./, "")}${path}`.slice(0, 200) };
+}
