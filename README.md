@@ -80,6 +80,8 @@ Fees are set to cover costs, not to profit. They work like tax brackets, so a hi
 
 Buyers pay no platform fee, and `/pricing` has a calculator. The rates are `PLATFORM_FEE_BPS`, `OWN_AI_FEE_BPS`, `PRO_FEE_BPS`, `PRO_OWN_AI_FEE_BPS`, `PICKUP_FEE_BPS`, `FEE_OVER_BPS` and `FEE_TIER_CENTS`. Stripe takes 2.9% + 30¢ of the whole charge, 0.25% + 25¢ per payout and $2 a month per seller paid that month, so `FEE_OVER_BPS` below about 330 loses money on every sale.
 
+Every new account gets 14 days of Pro free, counted from signup, with no card (`PRO_TRIAL_DAYS`, 0 to switch it off). Accounts from before the trial existed got theirs from 2026-12-25. Afterwards they move to Free by themselves; the hourly `plans.tick` job recalculates their price floors and tells them. Someone who pays during the trial isn't billed until it ends, except in its last two days, because Stripe needs 48 hours' notice.
+
 The own-AI rate applies while the member's provider is the one in use and Amidly's AI isn't authorised as a stand-in. Each deal keeps the fee it was agreed with, and seller minimums are recalculated whenever the fee changes.
 
 They connect one in Settings, AI provider: **Sign in with OpenRouter** (OAuth with PKCE, nothing to register or configure) or an API key. Without a pinned model, `src/lib/ai/auto.ts` lists the recommended model for each provider and what to try next. ChatGPT, Claude and Gemini consumer subscriptions can't be connected.

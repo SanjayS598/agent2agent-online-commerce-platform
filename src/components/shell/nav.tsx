@@ -27,9 +27,9 @@ const MORE: Item[] = [
 const MODE = { scout: "Scout", negotiate: "Negotiate", autonomous: "Autonomous" } as Record<string, string>;
 const spring = { type: "spring" as const, stiffness: 380, damping: 28 };
 
-export function Sidebar({ counts, isStaff, agent, pro }: { counts: Counts; isStaff: boolean; pro: boolean; agent: { name: string; handle: string; status: string; mode: string } }) {
+export function Sidebar({ counts, isStaff, agent, pro, trialDays }: { trialDays: number; counts: Counts; isStaff: boolean; pro: boolean; agent: { name: string; handle: string; status: string; mode: string } }) {
   const path = usePathname();
-  const more = [...MORE, ...(pro ? [] : [{ href: "/pro", label: "Get Pro", icon: Zap }]), ...(isStaff ? [{ href: "/admin", label: "Admin", icon: ShieldHalf }] : [])];
+  const more = [...MORE, ...(pro ? [] : [{ href: "/pro", label: trialDays ? `Pro trial, ${trialDays} day${trialDays === 1 ? "" : "s"} left` : "Get Pro", icon: Zap }]), ...(isStaff ? [{ href: "/admin", label: "Admin", icon: ShieldHalf }] : [])];
   const row = (it: Item, big: boolean) => {
     const on = path === it.href || path.startsWith(it.href + "/");
     const c = it.count ? counts[it.count] : 0;

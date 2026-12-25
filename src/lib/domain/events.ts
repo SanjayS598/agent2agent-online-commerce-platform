@@ -8,7 +8,7 @@ export type MarketEvent =
   | "transaction.commit" | "payment.process" | "payment.succeeded" | "payment.failed" | "fulfillment.start"
   | "shipment.created" | "shipment.advance" | "shipment.delivered" | "transaction.complete" | "mission.created"
   | "mission.resume" | "mission.expired" | "agent.paused" | "trade.discover" | "system.tick" | "opportunities.scan"
-  | "upgrade.evaluate" | "mission.compare" | "inventory.match" | "payout.process" | "wishlist.scan" | "external.scan" | "postings.sync" | "notifications.deliver" | "plans.tick" | "liquidation.plan";
+  | "upgrade.evaluate" | "mission.compare" | "inventory.match" | "payout.process" | "wishlist.scan" | "external.scan" | "postings.sync" | "notifications.deliver" | "plans.tick" | "trial.notice" | "liquidation.plan";
 
 /**
  * Durable outbox enqueue. `dedupeKey` makes enqueue idempotent (a repeated

@@ -12,6 +12,7 @@ process.env.SANDBOX_SHIPPING_STEP_MS = "120";
 process.env.INSPECTION_WINDOW_MS = "120";
 process.env.COMPARE_WINDOW_MS = "4000";
 process.env.PLATFORM_FEE_BPS = "700";
+process.env.PRO_TRIAL_DAYS = "0"; // so sellers pay the Free fee
 process.env.LOG_LEVEL = "warn";
 
 const { db } = await import("../src/lib/supabase/admin");

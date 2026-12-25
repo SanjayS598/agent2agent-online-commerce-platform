@@ -5,6 +5,7 @@ import { Field } from "@/components/field";
 import { Swell } from "@/components/swell";
 import { FeeCalculator } from "@/components/fee-calculator";
 import { PlanTable } from "@/components/plan-table";
+import { serverEnv } from "@/lib/env";
 import { feeForPlan, PRO_PRICE_CENTS, proPaysOffAt } from "@/lib/domain/plans";
 import { usd } from "@/lib/money";
 
@@ -15,7 +16,7 @@ const cta = "meet inline-flex h-12 w-full items-center justify-center rounded-[1
 
 export default async function Pricing() {
   const go = await startLink(), freeRate = feeForPlan("free"), proRate = feeForPlan("pro"), free = freeRate.bps / 100, pro = proRate.bps / 100, over = freeRate.overBps / 100, tier = usd(freeRate.tierCents), pickup = feeForPlan("free", false, true).bps / 100, price = usd(PRO_PRICE_CENTS);
-  const evens = proPaysOffAt();
+  const evens = proPaysOffAt(), days = serverEnv.proTrialDays;
   const when: [string, string, string][] = [
     ["You list something", "Nobody", "Free, for as long as it's up"],
     ["Your agent searches and haggles", "Nobody", "Free on both plans"],
@@ -37,6 +38,7 @@ export default async function Pricing() {
     ["What about local pickup?", `The first ${tier} is ${pickup}% instead of ${free}%, since nothing needs shipping.`],
     ["Is the fee on shipping or tax too?", "No. It's a share of the item price only."],
     ["When is Pro worth it?", `Once you sell more than ${evens} things a month at ${tier} or more. Past that, the lower fee saves more than the ${price} it costs.`],
+    ...(days > 0 ? [["What happens when the free trial ends?", `Every new account starts with ${days} days of Pro. We don't ask for a card, so you move to Free and nothing is charged. Your listings stay up and your agent still gets you at least the minimum you set. Sales during the trial pay the Pro fee.`] as [string, string]] : []),
     ["Can I cancel Pro?", "Any time. You keep it until the end of the month you paid for, then go back to Free with everything you've listed."],
     ["Does changing plans affect deals in progress?", "No. A deal keeps the fee it was agreed with."],
     ["Do I have to pay for the AI?", <>No. Your agent is included. If you&apos;d rather use your own, sign in with OpenRouter or add an API key in settings. You pay that provider directly, and we lower your fee.</>],
@@ -49,7 +51,7 @@ export default async function Pricing() {
         <section className="relative border-b border-line">
           <Field strength={0.8} />
           <div className={`${wrap} relative py-14 sm:py-20`}>
-            <div data-quiet className="w-fit max-w-full"><h1 className="display max-w-[12ch] text-[46px] sm:text-[76px]"><Swell text="Pay when it sells" /></h1><p className="mt-6 max-w-[48ch] text-[18px] font-medium leading-relaxed sm:text-[19px]">Listing is free, and so is your agent. Sellers pay one fee on each sale. Buyers pay none.</p></div>
+            <div data-quiet className="w-fit max-w-full"><h1 className="display max-w-[12ch] text-[46px] sm:text-[76px]"><Swell text="Pay when it sells" /></h1><p className="mt-6 max-w-[48ch] text-[18px] font-medium leading-relaxed sm:text-[19px]">Listing is free, and so is your agent. Sellers pay one fee on each sale. Buyers pay none.{days > 0 && ` Your first ${days} days are on Pro, free, with no card.`}</p></div>
             <div className="mt-12 grid grid-cols-[minmax(0,1fr)] gap-1.5 md:grid-cols-2">
               <div className="flex flex-col rounded-[20px] border border-line bg-paper p-7 md:rounded-r-none sm:p-9">
                 <h2 className="wide text-[22px] font-bold">Free</h2>
@@ -60,8 +62,8 @@ export default async function Pricing() {
               <div className="flex flex-col rounded-[20px] bg-ink p-7 text-white md:rounded-l-none sm:p-9">
                 <h2 className="wide text-[22px] font-bold">Pro</h2>
                 <p className="num mt-5 flex items-end gap-3"><span className="display text-[64px] sm:text-[80px]">{pro}%</span><span className="pb-1 text-[15.5px] font-semibold leading-snug text-white/80">of the first {tier}, then {over}%,<br />plus {price} a month</span></p>
-                <p className="mb-8 mt-5 max-w-[44ch] flex-1 text-[16px] leading-relaxed text-white/85">For people who sell often. Pays for itself after {evens} sales a month of {tier} or more.</p>
-                <Link href={go.signedIn ? "/pro" : "/signup"} className={`${cta} bg-white text-ink hover:text-white`}>Get Pro</Link>
+                <p className="mb-8 mt-5 max-w-[44ch] flex-1 text-[16px] leading-relaxed text-white/85">For people who sell often.{days > 0 && ` Free for your first ${days} days.`} Pays for itself after {evens} sales a month of {tier} or more.</p>
+                <Link href={go.signedIn ? "/pro" : "/signup"} className={`${cta} bg-white text-ink hover:text-white`}>{days > 0 && !go.signedIn ? "Try Pro free" : "Get Pro"}</Link>
               </div>
             </div>
           </div>

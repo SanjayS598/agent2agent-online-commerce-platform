@@ -44,6 +44,8 @@ export const serverEnv = {
   /** Every plan pays this on the part of a price above the tier. */
   get feeOverBps() { return Number(opt("FEE_OVER_BPS") ?? 350); },
   get feeTierCents() { return Number(opt("FEE_TIER_CENTS") ?? 5000); },
+  /** Days of Pro every new account gets free. 0 switches the trial off. */
+  get proTrialDays() { return Number(opt("PRO_TRIAL_DAYS") ?? 14); },
   get stripeProPriceId() { return opt("STRIPE_PRO_PRICE_ID"); },
   /** How long a buying agent holds an acceptable offer while it compares the others. */
   get compareWindowMs() { return Number(opt("COMPARE_WINDOW_MS") ?? 45000); },

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ContactLine, Policy, Section } from "@/components/policy";
 import { feeForPlan, PRO_PRICE_CENTS } from "@/lib/domain/plans";
 import { describeFee } from "@/lib/domain/fees";
+import { serverEnv } from "@/lib/env";
 import { usd } from "@/lib/money";
 
 export const metadata = { title: "Terms and conditions", description: "The rules for using Amidly." };
@@ -33,7 +34,7 @@ export default function Terms() {
         <p>Amidly provides the marketplace and the agents. We don&apos;t own, inspect or sell the items listed by other people, and we aren&apos;t a party to the sale.</p>
       </Section>
       <Section title="Fees">
-        <p>Listing is free. When something sells, the seller pays a share of the item price: {free} of the rest. On Pro it&apos;s {pro}. If your agent runs on your own AI provider, the first rate is {feeForPlan("free", true).bps / 100}%, or {feeForPlan("pro", true).bps / 100}% on Pro, and you pay that provider yourself. It goes back up if you disconnect it. For local pickup, the first rate is {feeForPlan("free", false, true).bps / 100}% at most. Buyers pay no platform fee. Pro costs {usd(PRO_PRICE_CENTS)} a month and renews until you cancel; after canceling, you keep it to the end of the period you paid for. We&apos;ll tell you before we raise a fee, and the change won&apos;t affect deals already agreed. <Link href="/pricing">Work out what you&apos;d keep.</Link></p>
+        <p>Listing is free. When something sells, the seller pays a share of the item price: {free} of the rest. On Pro it&apos;s {pro}. If your agent runs on your own AI provider, the first rate is {feeForPlan("free", true).bps / 100}%, or {feeForPlan("pro", true).bps / 100}% on Pro, and you pay that provider yourself. It goes back up if you disconnect it. For local pickup, the first rate is {feeForPlan("free", false, true).bps / 100}% at most. Buyers pay no platform fee. {serverEnv.proTrialDays > 0 && <>New accounts get Pro free for {serverEnv.proTrialDays} days, once per person. Sales in that time pay the Pro fee. When it ends you move to Free, and you aren&apos;t charged unless you chose to keep Pro. </>}Pro costs {usd(PRO_PRICE_CENTS)} a month and renews until you cancel; after canceling, you keep it to the end of the period you paid for. We&apos;ll tell you before we raise a fee, and the change won&apos;t affect deals already agreed. <Link href="/pricing">Work out what you&apos;d keep.</Link></p>
       </Section>
       <Section title="Buying on other marketplaces">
         <p>When nothing on Amidly fits, your agent searches other sites and writes offers for you to send. An offer you send there is yours, under that site&apos;s rules. On some sites it commits you to buy if the seller accepts. You pay and get help there, not here, and people on those sites may not be using an agent.</p>

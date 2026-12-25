@@ -19,11 +19,28 @@ export async function subscriptionFor(userId: string): Promise<Subscription> {
   const { data } = await db().from("subscriptions").select("*").eq("user_id", userId).maybeSingle();
   return (data as Subscription | null) ?? { plan: "free", status: "active", provider: "sandbox", provider_ref: null, provider_customer_ref: null, current_period_end: null, cancel_at_period_end: false };
 }
-export async function planFor(userId: string): Promise<Plan> {
-  const s = await subscriptionFor(userId);
-  const current = !s.current_period_end || new Date(s.current_period_end) > new Date();
-  return s.plan === "pro" && s.status !== "canceled" && current ? "pro" : "free";
+/** Accounts older than the trial itself got theirs from this moment. */
+const TRIAL_LAUNCH = Date.parse("2026-12-25T00:00:00Z");
+/** When a person's free Pro trial ends. It starts at signup and is never stored, so it can't be restarted. */
+export function trialEnd(createdAt: string): Date | null {
+  const days = serverEnv.proTrialDays;
+  return days > 0 ? new Date(Math.max(Date.parse(createdAt), TRIAL_LAUNCH) + days * 864e5) : null;
 }
+/** The signup times whose trials end after `from` and by `to`. No `from` means everyone who was here at launch too. */
+export function trialSignupsEnding(from: number, to: number): { from: string | null; to: string } | null {
+  const ms = serverEnv.proTrialDays * 864e5;
+  if (ms <= 0 || to - ms < TRIAL_LAUNCH) return null;
+  return { from: from - ms < TRIAL_LAUNCH ? null : new Date(from - ms).toISOString(), to: new Date(to - ms).toISOString() };
+}
+export interface PlanInfo { plan: Plan; paid: boolean; onTrial: boolean; trialEnds: Date | null; sub: Subscription }
+export async function planInfo(userId: string): Promise<PlanInfo> {
+  const [s, { data: p }] = await Promise.all([subscriptionFor(userId), db().from("profiles").select("created_at").eq("id", userId).maybeSingle()]);
+  const current = !s.current_period_end || new Date(s.current_period_end) > new Date();
+  const paid = s.plan === "pro" && s.status !== "canceled" && current, trialEnds = p ? trialEnd(p.created_at) : null;
+  const onTrial = !paid && !!trialEnds && trialEnds > new Date();
+  return { plan: paid || onTrial ? "pro" : "free", paid, onTrial, trialEnds, sub: s };
+}
+export const planFor = async (userId: string): Promise<Plan> => (await planInfo(userId)).plan;
 /** The seller fee. Lower when the person's agent runs on their own AI provider, because we don't pay for it, and for pickups. */
 export function feeForPlan(plan: Plan, ownAi = false, pickup = false): FeeRate {
   const base = plan === "pro" ? serverEnv.proFeeBps : serverEnv.platformFeeBps;
@@ -66,11 +83,13 @@ export async function setSubscription(userId: string, s: Partial<Subscription> &
   if (before !== after) await logActivity({ userId, type: "plan.changed", title: after === "pro" ? "You're on Amidly Pro" : "You're back on the Free plan", detail: `Your seller fee is now ${describeFee(await feeFor(userId))}.`, tone: after === "pro" ? "positive" : "neutral" });
 }
 
-/** Sandbox renewals: extend, or end the plan when the person asked to cancel. Stripe subscriptions renew by webhook. */
+/** Sandbox renewals: extend, or end the plan when the person asked to cancel. Returns whose ended. Stripe subscriptions renew by webhook. */
 export async function renewSandboxPlans() {
   const { data } = await db().from("subscriptions").select("user_id, cancel_at_period_end").eq("provider", "sandbox").eq("plan", "pro").lt("current_period_end", new Date().toISOString()).limit(100);
+  const ended: string[] = [];
   for (const s of data ?? []) {
-    if (s.cancel_at_period_end) await setSubscription(s.user_id, { plan: "free", status: "active", current_period_end: null, cancel_at_period_end: false });
+    if (s.cancel_at_period_end) { await setSubscription(s.user_id, { plan: "free", status: "active", current_period_end: null, cancel_at_period_end: false }); ended.push(s.user_id); }
     else await db().from("subscriptions").update({ current_period_end: new Date(Date.now() + 30 * 864e5).toISOString() }).eq("user_id", s.user_id);
   }
+  return ended;
 }

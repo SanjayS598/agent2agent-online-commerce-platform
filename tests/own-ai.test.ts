@@ -5,7 +5,7 @@ import { httpError } from "@/lib/ai/json";
 import { testConnection } from "@/lib/ai/gateway";
 import { openRouterVerifier, redeemOpenRouter, startOpenRouter } from "@/lib/ai/openrouter";
 import { describeFee, platformFee } from "@/lib/domain/fees";
-import { feeForPlan, isOwnAi, proPaysOffAt } from "@/lib/domain/plans";
+import { feeForPlan, isOwnAi, proPaysOffAt, trialEnd, trialSignupsEnding } from "@/lib/domain/plans";
 
 beforeAll(() => { process.env.APP_ENCRYPTION_KEY = "ab".repeat(32); for (const k of ["PLATFORM_FEE_BPS", "PRO_FEE_BPS", "PICKUP_FEE_BPS", "FEE_OVER_BPS", "FEE_TIER_CENTS", "OWN_AI_FEE_BPS", "PRO_OWN_AI_FEE_BPS", "OPENROUTER_TEST_HOST"]) delete process.env[k]; });
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); delete process.env.OWN_AI_FEE_BPS; });
@@ -48,6 +48,28 @@ describe("seller fee with your own AI", () => {
     expect(isOwnAi({ ...c, fallback_authorized: true })).toBe(false);
     expect(isOwnAi({ ...c, provider: "platform" })).toBe(false);
     expect(isOwnAi(null)).toBe(false);
+  });
+});
+
+describe("the free Pro trial", () => {
+  afterEach(() => { delete process.env.PRO_TRIAL_DAYS; });
+  it("runs 14 days from signup, or from launch for older accounts", () => {
+    expect(trialEnd("2027-02-01T10:00:00Z")?.toISOString()).toBe("2027-02-15T10:00:00.000Z");
+    expect(trialEnd("2026-06-01T00:00:00Z")?.toISOString()).toBe("2027-01-08T00:00:00.000Z");
+    process.env.PRO_TRIAL_DAYS = "0";
+    expect(trialEnd("2027-02-01T10:00:00Z")).toBeNull();
+    expect(trialSignupsEnding(0, Date.now())).toBeNull();
+  });
+  it("finds exactly the signups whose trial ends in a window", () => {
+    const at = (s: string) => Date.parse(s), D = 864e5;
+    for (const now of [at("2026-12-26T00:00:00Z"), at("2027-01-07T12:00:00Z"), at("2027-01-08T00:00:00Z"), at("2027-01-12T00:00:00Z"), at("2027-03-01T00:00:00Z")]) {
+      const r = trialSignupsEnding(now - 3 * D, now);
+      for (let c = at("2026-12-01T00:00:00Z"); c < now; c += D / 2) {
+        const iso = new Date(c).toISOString(), end = trialEnd(iso)!.getTime();
+        const found = !!r && iso <= r.to && (!r.from || iso > r.from);
+        expect(found).toBe(end > now - 3 * D && end <= now);
+      }
+    }
   });
 });
 

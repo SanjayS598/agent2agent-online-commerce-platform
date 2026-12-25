@@ -5,7 +5,7 @@ import { usd } from "@/lib/money";
 import { emit } from "./events";
 import { logActivity, notify } from "./activity";
 import { estimateValue } from "./pricing";
-import { assertMissionCapacity, feeFor, requirePro } from "./plans";
+import { assertMissionCapacity, feeFor, PLAN_LIMITS, planFor, requirePro } from "./plans";
 import { type Fee, minPriceForNet, sellerNet } from "./fees";
 import { nextReduction } from "./pricing-model";
 import { typicalSellerShipping } from "./selling";
@@ -366,6 +366,7 @@ export async function runUpgradePlans() {
   const { data } = await db().from("upgrade_plans").select("*").eq("status", "active").limit(300);
   for (const p of data ?? []) {
     if (p.last_notified_at && Date.now() - new Date(p.last_notified_at).getTime() < 7 * 864e5) continue;
+    if (!PLAN_LIMITS[await planFor(p.user_id)].recurringUpgrades) continue; // kept, and picks up again if they return to Pro
     const [sell, buy, fee] = await Promise.all([estimateValue(p.current_product_key), estimateValue(p.target_product_key), feeFor(p.user_id)]);
     const net = sell.cents && buy.cents ? Math.round(buy.cents * 1.08) - sellerNet(sell.cents, fee) : null;
     const due = p.mode === "interval" && p.next_at && new Date(p.next_at) <= new Date();

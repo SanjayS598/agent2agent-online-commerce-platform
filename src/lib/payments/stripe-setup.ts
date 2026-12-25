@@ -40,10 +40,12 @@ export async function detachPaymentMethod(ref: string) {
 }
 
 /** Amidly Pro through Stripe Checkout. The plan changes only when Stripe's signed webhook confirms it. */
-export async function proCheckout(userId: string, email: string | null) {
+export async function proCheckout(userId: string, email: string | null, trialEnds: Date | null = null) {
+  // Someone who pays early keeps the rest of their trial. Stripe needs the end to be at least 48 hours away.
+  const later = trialEnds && trialEnds.getTime() > Date.now() + 49 * 3600e3 ? Math.floor(trialEnds.getTime() / 1000) : null;
   const s = await stripe().checkout.sessions.create({
     mode: "subscription", customer: await customerFor(userId, email), line_items: [{ price: serverEnv.stripeProPriceId!, quantity: 1 }], client_reference_id: userId,
-    subscription_data: { metadata: { user_id: userId } }, success_url: `${publicEnv.appUrl}/pro?done=1`, cancel_url: `${publicEnv.appUrl}/pro`,
+    subscription_data: { metadata: { user_id: userId }, ...(later ? { trial_end: later } : {}) }, success_url: `${publicEnv.appUrl}/pro?done=1`, cancel_url: `${publicEnv.appUrl}/pro`,
   });
   return s.url;
 }

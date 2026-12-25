@@ -3,7 +3,8 @@ import { requirePageUser } from "@/lib/server/auth";
 import { db } from "@/lib/supabase/admin";
 import { usd } from "@/lib/money";
 import { describeFee } from "@/lib/domain/fees";
-import { feeForPlan, planFor, usesOwnAi } from "@/lib/domain/plans";
+import { trialDate } from "@/lib/domain/trial";
+import { feeForPlan, planInfo, usesOwnAi } from "@/lib/domain/plans";
 import { Chip, H2, PageHeader } from "@/components/ui";
 import { Odometer } from "@/components/motion";
 import { LimitBar, PaymentMethods, PayoutSetup } from "@/components/app/wallet-client";
@@ -18,7 +19,7 @@ export default async function Wallet({ searchParams }: { searchParams: Promise<{
   const user = await requirePageUser();
   const all = (await searchParams).all === "1";
   const now = Date.now(), monthAgo = new Date(now - 31 * 864e5).toISOString();
-  const [{ data: perms }, { data: methods }, { data: accounts }, { data: holds }, { data: outstanding }, { data: payouts }, { data: payments }, plan, ownAi] = await Promise.all([
+  const [{ data: perms }, { data: methods }, { data: accounts }, { data: holds }, { data: outstanding }, { data: payouts }, { data: payments }, info, ownAi] = await Promise.all([
     db().from("agent_permissions").select("*").eq("user_id", user.id).single(),
     db().from("payment_methods").select("id, brand, last4, exp_month, exp_year, is_default, test_behavior, provider").eq("user_id", user.id).eq("status", "active").order("is_default", { ascending: false }),
     db().from("payout_accounts").select("id, bank_name, last4, status, is_default").eq("user_id", user.id).neq("status", "disabled").order("is_default", { ascending: false }),
@@ -26,11 +27,11 @@ export default async function Wallet({ searchParams }: { searchParams: Promise<{
     db().rpc("outstanding_commitments", { p_user: user.id }),
     db().from("payouts").select("id, amount_cents, status, available_at, created_at, transactions(item_title, id)").eq("user_id", user.id).order("created_at", { ascending: false }).limit(200),
     db().from("payments").select("id, amount_cents, refunded_cents, status, created_at, transactions(item_title, id)").eq("user_id", user.id).order("created_at", { ascending: false }).limit(200),
-    planFor(user.id), usesOwnAi(user.id),
+    planInfo(user.id), usesOwnAi(user.id),
   ]);
   const since = (ms: number) => (holds ?? []).filter((h) => new Date(h.created_at).getTime() >= now - ms).reduce((s, h) => s + h.amount_cents, 0);
-  const rate = feeForPlan(plan, ownAi);
-  const feeLine = `Your seller fee${plan === "pro" ? " on Pro" : ""}${ownAi ? " with your own AI" : ""}: ${describeFee(rate)}. Pickups start at ${feeForPlan(plan, ownAi, true).bps / 100}%.`;
+  const plan = info.plan, rate = feeForPlan(plan, ownAi);
+  const feeLine = `Your seller fee${info.onTrial ? ` on your Pro trial, until ${trialDate(info.trialEnds!)}` : plan === "pro" ? " on Pro" : ""}${ownAi ? " with your own AI" : ""}: ${describeFee(rate)}. Pickups start at ${feeForPlan(plan, ownAi, true).bps / 100}%.`;
   const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
   const sum = (f: (s: string) => boolean) => (payouts ?? []).filter((p) => f(p.status)).reduce((s, p) => s + p.amount_cents, 0);
   const pending = sum((s) => ["pending", "scheduled", "in_transit", "held"].includes(s)), paid = sum((s) => s === "paid");
@@ -66,7 +67,7 @@ export default async function Wallet({ searchParams }: { searchParams: Promise<{
         <p className="min-w-[220px] flex-1 text-[15px] leading-relaxed text-ink-2">{plan === "pro" ? `${feeLine} Buyers never pay a platform fee.` : `${feeLine} Buyers never pay one. Pro starts at ${feeForPlan("pro", ownAi).bps / 100}%.`}</p>
         {!ownAi && feeForPlan(plan, true).bps < rate.bps && <Link href="/settings?tab=ai" className="text-[15px] font-bold"><span className="meet-line">Lower it with your own AI</span></Link>}
         <Link href="/pricing" className="text-[15px] font-bold"><span className="meet-line">Work out a sale</span></Link>
-        {plan !== "pro" && <Link href="/pro" className="text-[15px] font-bold"><span className="meet-line">See Pro</span></Link>}
+        {!info.paid && <Link href="/pro" className="text-[15px] font-bold"><span className="meet-line">See Pro</span></Link>}
       </section>
 
       <section className="mt-12">

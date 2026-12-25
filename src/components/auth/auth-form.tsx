@@ -18,7 +18,7 @@ const SIGN_IN_ERRORS: Record<string, string> = {
 
 const safeNext = (n: string | null) => (n && n.startsWith("/") && !n.startsWith("//") ? n : "/home");
 
-export function AuthForm({ mode }: { mode: "login" | "signup" }) {
+export function AuthForm({ mode, trialDays = 0 }: { mode: "login" | "signup"; trialDays?: number }) {
   const router = useRouter();
   const sp = useSearchParams();
   const [email, setEmail] = useState("");
@@ -78,6 +78,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
           <Input type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} />
         </Field>
         {error && <p role="alert" className="rounded-[10px] bg-bad-soft px-3 py-2 text-[13.5px] text-bad">{error}</p>}
+        {mode === "signup" && trialDays > 0 && <p className="rounded-[14px] bg-bid-soft px-4 py-3 text-[14.5px] font-semibold leading-snug">Your first {trialDays} days are on Pro, free. No card needed.</p>}
         <Button type="submit" size="lg" className="w-full" loading={busy}>{mode === "login" ? "Sign in" : "Create account"}</Button>
         {mode === "signup" && <p className="text-[13px] leading-relaxed text-ink-2">By creating an account, you confirm you&apos;re 18 or older and agree to the <Link href="/terms" className="font-bold text-ink underline underline-offset-2">terms</Link> and <Link href="/privacy" className="font-bold text-ink underline underline-offset-2">privacy policy</Link>.</p>}
       </form>
