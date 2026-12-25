@@ -49,7 +49,8 @@ export function LookFurther({ title, body, q, maxCents, near, searchHref, market
         {MARKETPLACES.flatMap((x) => x.search && !here.has(x.id) ? [
           <li key={x.id}><a href={x.search(q, dollars)} target="_blank" rel="noopener noreferrer" className={`${row} bg-surface hover:rounded-[30px_10px_30px_10px] hover:bg-line`}><MarketplaceTile id={x.id} className="size-11" /><span className="min-w-0 flex-1"><span className="block text-[16px] font-bold">Search {x.name}</span><span className="block text-[13.5px] text-ink-2">Opens with your search filled in</span></span><ArrowUpRight aria-label="Opens in a new tab" className="size-5 shrink-0 text-ink-2 transition-transform duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-ink" strokeWidth={2.4} /></a></li>] : [])}
       </ul>
-      {near && <p className="mt-3.5 text-[14px] text-ink-2">Local sites like Facebook Marketplace use the location you set there, so check that it says {near}.</p>}
+      <p className="mt-3.5 max-w-[68ch] text-[14px] text-ink-2">You can search eBay without an account. Facebook Marketplace and some others may ask you to sign in first.</p>
+      {near && <p className="mt-1.5 text-[14px] text-ink-2">Local sites like Facebook Marketplace use the location you set there, so check that it says {near}.</p>}
       <div className="mt-7">{action}</div>
     </section>
   );

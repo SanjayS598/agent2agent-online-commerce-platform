@@ -2,13 +2,13 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getSessionUser } from "@/lib/server/auth";
 import { publicOrigin } from "@/lib/server/origin";
 import { log } from "@/lib/log";
-import { checkState, connectEbay, EBAY_COOKIE, ebaySellingEnabled } from "@/lib/marketplaces/ebay";
+import { checkState, connectEbay, EBAY_COOKIE, EBAY_FROM, ebaySellingEnabled } from "@/lib/marketplaces/ebay";
 import { resumeEbayPostings } from "@/lib/domain/postings";
 
 /** Where eBay sends the member back, with a one-time code or a refusal. */
 export async function GET(req: NextRequest) {
   const origin = publicOrigin(req), sp = req.nextUrl.searchParams, user = await getSessionUser();
-  const done = (r: string) => { const res = NextResponse.redirect(new URL(`/connections?ebay=${r}`, origin)); res.cookies.delete({ name: EBAY_COOKIE, path: "/auth/ebay" }); return res; };
+  const done = (r: string) => { const res = NextResponse.redirect(new URL(`/${req.cookies.get(EBAY_FROM)?.value === "marketplace" ? "marketplace" : "connections"}?ebay=${r}`, origin)); for (const name of [EBAY_COOKIE, EBAY_FROM]) res.cookies.delete({ name, path: "/auth/ebay" }); return res; };
   if (!user) return NextResponse.redirect(new URL("/login?next=/connections", origin));
   if (user.suspended || !ebaySellingEnabled()) return done("off");
   // eBay's "decline" link carries no state, and nothing changes on this path.

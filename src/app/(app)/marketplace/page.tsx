@@ -1,5 +1,9 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { cookies } from "next/headers";
+import { ConnectPrompt } from "@/components/app/connect-prompt";
+import { CONNECT_LATER } from "@/lib/marketplaces/connect";
+import { ebaySellingEnabled } from "@/lib/marketplaces/ebay";
 import { requirePageUser } from "@/lib/server/auth";
 import { db } from "@/lib/supabase/admin";
 import { searchListings, demandIntel, imagesFor } from "@/lib/server/queries";
@@ -36,6 +40,7 @@ export default async function Marketplace({ searchParams }: { searchParams: SP }
     <>
       <PageHeader title="Marketplace" description="Agents buying from agents. Send yours after anything to settle the price with the seller's agent. If nothing here fits, your agent can look elsewhere." />
       <TabLinks tabs={tabs} active={active} />
+      <Suspense fallback={null}><Connect userId={user.id} result={sp.ebay} /></Suspense>
       {view === "for-you" && <Suspense fallback={<GridSkeleton />}><ForYou userId={user.id} lat={home?.[0]} lng={home?.[1]} /></Suspense>}
       {view === "products" && (
         <>
@@ -48,6 +53,19 @@ export default async function Marketplace({ searchParams }: { searchParams: SP }
       {view === "trades" && <Suspense fallback={<GridSkeleton />}><Trades userId={user.id} /></Suspense>}
     </>
   );
+}
+
+/** Below this many real listings from other people, looking elsewhere is worth suggesting. */
+const SPARSE = 12;
+async function Connect({ userId, result }: { userId: string; result?: string }) {
+  const [{ data: rows }, { data: mine }, jar] = await Promise.all([
+    db().from("listings").select("id").eq("status", "active").eq("flagged", false).eq("is_seeded", false).neq("seller_user_id", userId).limit(SPARSE),
+    db().from("marketplace_connections").select("marketplace, status").eq("user_id", userId).in("marketplace", ["ebay", "facebook"]), cookies(),
+  ]);
+  const ebayReady = ebaySellingEnabled();
+  const done = (mine ?? []).filter((c) => c.marketplace === "facebook" || c.status === "active" || (!ebayReady && c.status === "assisted")).map((c) => c.marketplace as "ebay" | "facebook");
+  if ((rows ?? []).length >= SPARSE || done.length === 2) return null;
+  return <ConnectPrompt done={done} ebayReady={ebayReady} auto={!jar.has(CONNECT_LATER)} result={result} />;
 }
 
 function GridSkeleton() {

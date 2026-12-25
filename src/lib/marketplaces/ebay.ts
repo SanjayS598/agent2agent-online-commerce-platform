@@ -52,6 +52,8 @@ export async function ebayAppToken() {
 // ── Connecting ───────────────────────────────────────────────────────────
 
 export const EBAY_COOKIE = "ex_ebay_flow";
+/** Remembers that they set off from the marketplace, to bring them back there. */
+export const EBAY_FROM = "ex_ebay_from";
 const sign = (v: string) => createHmac("sha256", serverEnv.encryptionKey).update(`ebay-flow:${v}`).digest("base64url");
 /** Ties the trip to eBay to the member who started it, so nobody can attach their eBay account to someone else. */
 export function sealState(state: string, userId: string, now = Date.now()) { const v = Buffer.from(JSON.stringify({ state, userId, exp: now + 10 * 60_000 })).toString("base64url"); return `${v}.${sign(v)}`; }
