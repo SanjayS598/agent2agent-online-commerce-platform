@@ -10,9 +10,6 @@ import { Suspense } from "react";
 import { Field } from "@/components/field";
 import { RecGrid } from "@/components/app/rec-grid";
 import { recommendFor } from "@/lib/recs/engine";
-import { outsideFor } from "@/lib/recs/outside";
-import { FoundElsewhere } from "@/components/app/elsewhere-results";
-import { TalkRow, talksFor } from "@/components/app/talk-row";
 import { Tour } from "@/components/tour";
 
 export const metadata = { title: "Home" };
@@ -23,7 +20,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ t
   const user = await requirePageUser();
   const sp = await searchParams;
   const agent = await pageAgent(user.id);
-  const [{ data: approvals }, { data: events }, negs, { count: buying }, { count: running }, { count: listed }, { data: sold }, { data: bought }, { data: profile }, talks] = await Promise.all([
+  const [{ data: approvals }, { data: events }, negs, { count: buying }, { count: running }, { count: listed }, { data: sold }, { data: bought }, { data: profile }] = await Promise.all([
     db().from("approvals").select("id, kind, title, summary, payload, transaction_id, negotiation_id, expires_at, created_at").eq("user_id", user.id).eq("status", "pending").order("created_at", { ascending: false }),
     db().from("agent_events").select("id, type, title, detail, tone, refs, created_at").eq("user_id", user.id).order("created_at", { ascending: false }).limit(9),
     negotiationRows(user.id, { open: true, limit: 5 }),
@@ -33,12 +30,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ t
     db().from("transactions").select("price_cents").eq("seller_user_id", user.id).eq("status", "COMPLETED"),
     db().from("transactions").select("price_cents, listings(price_cents)").eq("buyer_user_id", user.id).in("status", ["PAID", "AWAITING_FULFILLMENT", "SHIPPED", "DELIVERED", "COMPLETED"]),
     db().from("profiles").select("tour_completed_at").eq("id", user.id).single(),
-    talksFor(user.id, { statuses: ["your_turn", "agreed"], limit: 5 }),
   ]);
   const sales = (sold ?? []).reduce((s, t) => s + t.price_cents, 0);
   const saved = (bought ?? []).reduce((s, t) => s + Math.max(0, ((t.listings as unknown as { price_cents: number } | null)?.price_cents ?? t.price_cents) - t.price_cents), 0);
   const first = user.displayName.split(" ")[0] || "there";
-  const pending = (approvals?.length ?? 0) + talks.length;
+  const pending = (approvals?.length ?? 0);
   const n = (c: number | null, one: string) => `${c || "no"} active ${one}${c === 1 ? "" : "s"}`;
   const status = agent.status !== "active" ? "Your agent is paused. Nothing moves until you resume it." : buying || listed ? `Your agent has ${n(buying, "buying mission")} and ${n(listed, "listing")}.` : "Tell your agent what to buy or sell. Your agent deals with other agents, so you never have to message anyone.";
   const showTour = sp.tour === "1" || !profile?.tour_completed_at;
@@ -57,7 +53,6 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ t
         <section id="approvals" className="scroll-mt-24">
           <H2>{pending === 1 ? "One thing needs you" : `${pending} things need you`}</H2>
           <div className="snap grid gap-3">{(approvals as Approval[]).map((a) => <ApprovalCard key={a.id} a={a} />)}</div>
-          {talks.length > 0 && <div className="snap -mx-3 mt-2">{talks.map((t) => <TalkRow key={t.id} t={t} />)}</div>}
         </section>
       )}
 
@@ -85,16 +80,14 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ t
 const TOUR = [
   { target: "chat", title: "Just tell your agent", body: "Say what you want to buy or sell, like \u201cfind me a desk under $200\u201d. Your agent talks to the other person's agent, so you never have to." },
   { target: "activity", title: "See what your agent did", body: "Every offer, deal and decision shows up here. When your agent needs your OK, you'll see it at the top of this page." },
-  { target: "recs", title: "Picked for you", body: "Chosen from your interests and what you look at. When nobody on Amidly has it, your agent searches other marketplaces too." },
+  { target: "recs", title: "Picked for you", body: "Chosen from your interests and what you look at." },
   { target: "nav-marketplace", title: "Browse yourself", body: "The marketplace has everything listed. Open any item and send your agent to negotiate it." },
   { target: "stop", title: "You're always in control", body: "Emergency stop pauses your agent instantly. Your agent never spends past the limits you set." },
 ];
 
 async function HomeRecs({ userId }: { userId: string }) {
-  const [all, out] = await Promise.all([recommendFor(userId, 12), outsideFor(userId, 4)]);
+  const all = await recommendFor(userId, 12);
   const real = all.filter((r) => !r.listing.is_seeded).slice(0, 4);
-  // What's here first, then what the agent found elsewhere.
-  if (!real.length && out.picks.length) return <div data-tour="recs"><FoundElsewhere p={out} cols="grid-cols-2 lg:grid-cols-4" /></div>;
   if (!real.length) return null;
   return (
     <section data-tour="recs">

@@ -4,7 +4,7 @@ import { db } from "@/lib/supabase/admin";
 import { emit } from "@/lib/domain/events";
 import { logActivity } from "@/lib/domain/activity";
 import { assertAllowed, publishListing } from "@/lib/domain/missions";
-import { withdrawListing } from "@/lib/domain/postings";
+import { withdrawListing } from "@/lib/domain/withdraw";
 import { feeFor } from "@/lib/domain/plans";
 import { floorPrice, typicalSellerShipping } from "@/lib/domain/selling";
 import { minPriceForNet, sellerNet } from "@/lib/domain/fees";

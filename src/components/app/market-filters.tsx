@@ -16,7 +16,7 @@ export function MarketFilters({ categories, home, near }: { categories: { slug: 
   const set = (changes: Record<string, string | null>) => {
     const n = new URLSearchParams(sp.toString());
     // Whatever is typed counts, and a new search starts on Amidly again.
-    for (const [k, v] of Object.entries({ q: q.trim() || null, outside: null, ...changes, view: "products" })) if (v) n.set(k, v); else n.delete(k);
+    for (const [k, v] of Object.entries({ q: q.trim() || null, ...changes, view: "products" })) if (v) n.set(k, v); else n.delete(k);
     router.push(`/marketplace?${n.toString()}`);
   };
   const cat = sp.get("category"), miles = sp.get("miles") ?? "";

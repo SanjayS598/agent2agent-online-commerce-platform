@@ -19,9 +19,9 @@ export const proPrice = (i: Interval, ownAi = false): number => PRO_PRICES[ownAi
 /** The sandbox has no billing provider to remember this, so its reference does. */
 export const sandboxRef = (userId: string, i: Interval) => (i === "year" ? `sbx_year_${userId}` : null);
 const sandboxDays = (ref: string | null) => (ref?.startsWith("sbx_year_") ? 365 : 30);
-export const PLAN_LIMITS: Record<Plan, { buyingMissions: number; bulkSelling: boolean; recurringUpgrades: boolean; marketAnalysis: boolean; crossMarketScanMinutes: number }> = {
-  free: { buyingMissions: 5, bulkSelling: false, recurringUpgrades: false, marketAnalysis: false, crossMarketScanMinutes: 360 },
-  pro: { buyingMissions: 50, bulkSelling: true, recurringUpgrades: true, marketAnalysis: true, crossMarketScanMinutes: 60 },
+export const PLAN_LIMITS: Record<Plan, { buyingMissions: number; bulkSelling: boolean; recurringUpgrades: boolean; marketAnalysis: boolean }> = {
+  free: { buyingMissions: 5, bulkSelling: false, recurringUpgrades: false, marketAnalysis: false },
+  pro: { buyingMissions: 50, bulkSelling: true, recurringUpgrades: true, marketAnalysis: true },
 };
 
 export interface Subscription { plan: Plan; status: string; provider: string; provider_ref: string | null; provider_customer_ref: string | null; current_period_end: string | null; cancel_at_period_end: boolean }

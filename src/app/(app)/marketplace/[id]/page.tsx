@@ -27,9 +27,6 @@ import type { Listing, ListingPrivate } from "@/lib/domain/types";
 import { ReportListing, SaveToWishlist } from "@/components/app/listing-extras";
 import { ShareOffer } from "@/components/app/share-offer";
 import { publicEnv } from "@/lib/env";
-import { Elsewhere, type PostingView } from "@/components/app/elsewhere";
-import { TalkRow, talksFor } from "@/components/app/talk-row";
-import type { MarketplaceId } from "@/lib/marketplaces/catalog";
 import { recordSignal } from "@/lib/recs/engine";
 
 const COND: Record<string, string> = { new: "New", like_new: "Like new", good: "Good", fair: "Fair", poor: "Poor" };
@@ -61,11 +58,6 @@ export default async function ListingPage({ params, searchParams }: { params: Pr
     db().from("wishlist_items").select("id").eq("user_id", user.id).eq("listing_id", l.id).eq("status", "watching").limit(1).maybeSingle(),
     mine ? feeFor(user.id, { pickup: !l.ships }) : 0, mine ? typicalSellerShipping(l) : 0, mine ? repriceFor(l as Listing, lp) : null,
   ]);
-  const [{ data: postings }, { data: conns }] = mine ? await Promise.all([
-    db().from("external_postings").select("marketplace, status, automatic, url, price_cents, last_error, offer_id").eq("listing_id", l.id),
-    db().from("marketplace_connections").select("marketplace, status").eq("user_id", user.id),
-  ]) : [{ data: [] }, { data: [] }];
-  const talks = mine ? await talksFor(user.id, { listingId: l.id, statuses: ["your_turn", "sending", "waiting", "agreed"] }) : [];
   const images = [...(media ?? []).map(mediaUrl).filter(Boolean) as string[]];
   if (!images.length && catalogImage(l.product_key)) images.push(catalogImage(l.product_key)!);
   const dist = near ? milesApart(near, l) : me ? milesApart(me, l) : null;
@@ -150,12 +142,6 @@ export default async function ListingPage({ params, searchParams }: { params: Pr
       </div>
 
       {mine && l.status === "active" && !l.flagged && <div className="mt-12"><ShareOffer id={l.id} base={publicEnv.appUrl} title={l.title} /></div>}
-      {mine && l.status !== "draft" && (
-        <div className="mt-12"><Elsewhere postings={(postings ?? []) as PostingView[]} sites={(conns ?? []).map((c) => c.marketplace as MarketplaceId)} ebayConnected={!!conns?.some((c) => c.marketplace === "ebay" && c.status === "active")}
-          item={{ id: l.id, title: l.title, description: l.description ?? "", accessories: l.accessories ?? [], defects: l.disclosures ?? [], priceCents: l.price_cents, status: l.status, photos: (media ?? []).filter((x) => x.storage_path).map(mediaUrl).filter(Boolean) as string[], brand: l.brand, model: l.model, specs: l.specs ?? {} }} /></div>
-      )}
-
-      {talks.length > 0 && <section className="mt-12"><h2 className="wide mb-2 text-[20px] font-bold leading-tight">Buyers on other marketplaces</h2><div className="snap -mx-3">{talks.map((t) => <TalkRow key={t.id} t={t} />)}</div></section>}
       {mine && negs.length > 0 && (
         <section className="mt-12"><h2 className="wide mb-3 text-[20px] font-bold leading-tight">Buyers' agents yours is talking to</h2><div className="-mx-3 divide-y divide-line">{negs.map((n) => <NegotiationRow key={n.id} n={n} />)}</div></section>
       )}

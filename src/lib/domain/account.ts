@@ -5,7 +5,6 @@ import { encryptSecret, hint, randomToken, sha256 } from "@/lib/security/crypto"
 import { logActivity, notify } from "./activity";
 import { agentFor, setMissionState } from "./missions";
 import { cancelTransaction } from "./transactions";
-import { closeMarketplaces } from "./postings";
 import { emit } from "./events";
 import { syncFloorsFor } from "./selling";
 import { LIVE_MISSION, OPEN_NEGOTIATION } from "./states";
@@ -203,7 +202,7 @@ export async function deleteAccount(userId: string) {
   await db().from("listings").update({ status: "withdrawn" }).eq("seller_user_id", userId).in("status", ["active", "draft"]);
   await db().from("external_agent_credentials").update({ revoked_at: new Date().toISOString(), revoked_reason: "Account deleted" }).eq("user_id", userId).is("revoked_at", null);
   await db().from("ai_provider_connections").delete().eq("user_id", userId);
-  await closeMarketplaces(userId);
+  await db().from("marketplace_connections").delete().eq("user_id", userId); // left from when accounts elsewhere could be connected
   const { error } = await db().auth.admin.deleteUser(userId);
   if (error) {
     // Fall back to anonymisation if hard delete is blocked by retained transaction records.

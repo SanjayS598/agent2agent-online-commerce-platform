@@ -1,4 +1,4 @@
-/** Decides whether a listing somewhere else is really the thing someone asked for. Pure, so it can be tested. */
+/** Decides whether a listing is really the thing someone searched for. Pure, so it can be tested. */
 
 import { guessCategory, identifyProduct } from "@/lib/catalog";
 
@@ -25,27 +25,8 @@ const ADDON = /\b(microphones?|mics?|lavalier|dock|docking|speakers?|holder|trip
 const DEVICES = ["phones", "tablets", "laptops"];
 const kindOf = (query: string) => identifyProduct(query)?.product.category ?? guessCategory(query) ?? guessCategory(words(query).join(" "));
 
-const MUSIC = /\b(guitar|bass|ukulele|banjo|mandolin|violin|cello|piano|synth|synthesizer|midi|drum|drums|cymbal|snare|amp|amplifier|pedal|pedalboard|microphone|mic|preamp|audio interface|studio monitor|turntable|record player|dj|saxophone|trumpet|trombone|clarinet|flute|harmonica|accordion|sampler|drum machine|les paul|stratocaster|telecaster|fender|gibson|epiphone|ibanez|gretsch|rickenbacker|moog|korg|zildjian|sabian|shure|focusrite|akai mpc)\b/;
-/**
- * Whether a music marketplace is worth asking. "yes" for music and audio, "no" for anything known to be something
- * else, and "maybe" when the words don't say, like a synth known only by its model name.
- */
-export function musicGear(query: string): "yes" | "no" | "maybe" {
-  if (MUSIC.test(plain(query)) || MUSIC.test(words(query).join(" "))) return "yes";
-  const kind = kindOf(query);
-  return kind === "audio" ? "yes" : kind ? "no" : "maybe";
-}
-/** The headings a music marketplace files real instruments and gear under. */
-export const isInstrument = (category: string) => /guitar|bass|amp|effects|pedal|drum|percussion|keyboard|synth|pro audio|dj|band|orchestra|folk|brass|woodwind|string/i.test(category) && !/^(parts|accessories)\b/i.test(category);
-
 /** Words that name different things, however much else matches. */
 const EITHER = [["headphone", "earbud"], ["guitar", "bass"], ["laptop", "tablet"], ["console", "controller"]];
-
-/** How much of what was asked for the title mentions, from 0 to 1. */
-export function closeness(query: string, title: string) {
-  const want = wanted(query), run = words(title).join("");
-  return want.length ? want.filter((w) => run.includes(w)).length / want.length : 0;
-}
 
 export function fits(query: string, title: string) {
   const want = wanted(query);
@@ -70,29 +51,4 @@ export function fits(query: string, title: string) {
   return !new RegExp(`\\bfor\\b.*\\b(${want.map((w) => w.replace(/\./g, "\\.")).join("|")})`).test(main);
 }
 
-/** What to type into another marketplace's search box: the thing itself, with the chatter, budget and nicknames taken out. */
-export function searchText(query: string) {
-  let t = query.toLowerCase().replace(PRICE, " ");
-  for (const [re, to] of SAME) t = t.replace(re, to);
-  return t.replace(/[^\p{L}\p{N}.\- ]+/gu, " ").split(/\s+/).filter((w) => w && !FILLER.has(w)).join(" ").slice(0, 100);
-}
 const PEDAL = /\b(pedal|guitar|shifter|synth|amp)\b/;
-
-/** Marketplaces file spares under their own headings, which says more than the title does. */
-export const isSpare = (category: string, query: string) => /^(parts|accessories)\b/i.test(category) && !category.toLowerCase().split(/[^a-z]+/).some((w) => w.length > 3 && !["parts", "accessories", "guitar", "guitars"].includes(w) && wanted(query).includes(stem(w)));
-
-/**
- * The least a real one plausibly costs. Someone with $900 for a guitar isn't after a $17 knob, and a price far under
- * what the thing usually sells for is a part, a mistake or a scam.
- */
-export function plausibleFrom(p: { usualCents?: number | null; budgetCents?: number | null }) {
-  return Math.round(p.usualCents ? p.usualCents * 0.25 : p.budgetCents ? p.budgetCents * 0.2 : 0);
-}
-
-export interface Rankable { priceCents: number; shippingCents: number | null; sellerRating: number | null; takesOffers: boolean; title?: string }
-export const landed = (o: { priceCents: number; shippingCents: number | null }) => o.priceCents + (o.shippingCents ?? 0);
-/** Cheapest delivered first, with an edge to closer matches, sellers with a good record, and ones who take offers. */
-export function rankOutside<T extends Rankable>(offers: T[], query = "") {
-  const cost = (o: T) => landed(o) * (query && o.title ? 1.6 - 0.6 * closeness(query, o.title) : 1) * (o.takesOffers ? 0.93 : 1) * (o.sellerRating !== null && o.sellerRating < 95 ? 1.12 : 1);
-  return [...offers].sort((a, b) => cost(a) - cost(b));
-}

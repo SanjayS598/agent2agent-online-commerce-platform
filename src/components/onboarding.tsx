@@ -43,7 +43,7 @@ export function Onboarding({ start, name, categories, products }: { start: numbe
   const tasteProducts = (() => { const pool = products.filter((p) => inCats(p) && p.image); const seen = new Map<string, number>(); return pool.filter((p) => { const n = seen.get(p.category) ?? 0; seen.set(p.category, n + 1); return n < Math.max(2, Math.ceil(12 / Math.max(1, cats.length))); }).slice(0, 12); })();
   // 8
   const [picks, setPicks] = useState<Pick[] | null>(null);
-  useEffect(() => { if (step === LAST && picks === null) api<{ items: Pick[]; elsewhere: Pick[] }>("/api/recs?limit=3&elsewhere=1").then((r) => setPicks([...r.items, ...r.elsewhere].slice(0, 3))).catch(() => setPicks([])); }, [step, picks]);
+  useEffect(() => { if (step === LAST && picks === null) api<{ items: Pick[] }>("/api/recs?limit=3").then((r) => setPicks(r.items)).catch(() => setPicks([])); }, [step, picks]);
   // 3
   const [autonomy, setAutonomy] = useState<"scout" | "negotiate" | "autonomous">("negotiate"); const [perTx, setPerTx] = useState<number | null>(50000); const [monthly, setMonthly] = useState<number | null>(100000);
   const [autoBuy, setAutoBuy] = useState(false); const [autoSell, setAutoSell] = useState(false); const [style, setStyle] = useState<"quick" | "balanced" | "patient">("balanced");
@@ -158,7 +158,7 @@ export function Onboarding({ start, name, categories, products }: { start: numbe
             {step === 8 && (
               <div className="space-y-6">
                 <motion.div initial={{ scale: 0, rotate: -120 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", bounce: 0.55, delay: 0.2 }} className="grid size-16 place-items-center rounded-[18px] bg-ink text-white"><Check className="size-7" /></motion.div>
-                <H title="Your agent is ready" body="Your agent has already started looking, here and on other marketplaces." />
+                <H title="Your agent is ready" body="Your agent has already started looking." />
                 {picks === null ? <div className="grid grid-cols-3 gap-2.5">{[0, 1, 2].map((i) => <div key={i} className="skeleton aspect-square rounded-[12px]" />)}</div>
                   : picks.length > 0 && <div className="grid grid-cols-3 gap-2.5">{picks.map((r, i) => (
                     <motion.div key={r.id} initial={{ opacity: 0, x: (i - 1) * 140 }} animate={{ opacity: 1, x: 0 }} transition={{ type: "spring", bounce: 0.3, delay: 0.25 + i * 0.07 }}>

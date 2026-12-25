@@ -26,7 +26,7 @@ export function ShareOffer({ id, base, title }: { id: string; base: string; titl
         {canShare && <Button className="bg-white/15" onClick={() => void navigator.share({ title, url }).catch(() => {})}><Share2 className="size-4" strokeWidth={2.4} />Share</Button>}
         <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex h-11 items-center gap-2 px-3 text-[14.5px] font-semibold underline underline-offset-4">See the page<ExternalLink className="size-4" strokeWidth={2.4} /></a>
       </div>
-      <p className="mt-4 text-[13.5px] text-white/85">Anyone with the link can see this listing. Keep the link out of eBay listings, because eBay doesn&apos;t allow links to other sites.</p>
+      <p className="mt-4 text-[13.5px] text-white/85">Anyone with the link can see this listing. Send it in a message: many marketplaces don&apos;t allow links inside listings.</p>
     </section>
   );
 }

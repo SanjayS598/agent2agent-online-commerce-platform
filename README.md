@@ -80,7 +80,7 @@ Fees are set to cover costs, not to profit. They work like tax brackets, so a hi
 
 Buyers pay no platform fee, and `/pricing` has a calculator. The rates are `PLATFORM_FEE_BPS`, `OWN_AI_FEE_BPS`, `PRO_FEE_BPS`, `PRO_OWN_AI_FEE_BPS`, `PICKUP_FEE_BPS`, `FEE_OVER_BPS` and `FEE_TIER_CENTS`. Stripe takes 2.9% + 30¢ of the whole charge, 0.25% + 25¢ per payout and $2 a month per seller paid that month, so `FEE_OVER_BPS` below about 330 loses money on every sale.
 
-**Searching by place** uses `src/lib/places.ts`, a table of US ZIPs and towns built from public-domain Census files by `scripts/build-places.py`. Nothing people type goes to a geocoder. When a marketplace search has no real match, the page asks before looking elsewhere: sites with an app search answer on the page, the others open with the search filled in.
+**Searching by place** uses `src/lib/places.ts`, a table of US ZIPs and towns built from public-domain Census files by `scripts/build-places.py`. Nothing people type goes to a geocoder.
 
 **Shipping is never paid by Amidly.** `src/lib/domain/shipping.ts` gets a carrier price for the real box and addresses, adds insurance from $200 and the card cost of collecting it, and that's what the buyer, seller or both pay. A label is bought only if its price fits what was collected; if the carrier's price rose, the seller agrees to the difference or the buyer is refunded. Returns charge the seller's card before the label is bought, or come out of the refund when the buyer changed their mind. Unused labels are voided. Carrier corrections, disputes and chargebacks are charged to the seller, from their payout, card or next payout. A seller with none of those can still leave a debt.
 
@@ -101,7 +101,6 @@ Migration `0008_product_spec.sql` adds the tables and columns for this, plus wis
 - **Taste profile:** built from what people tell it during setup (goals, usual spend, categories, brands, products they tapped) and from what they do: views, clicks, sending their agent, purchases, chat searches and "not interested". Actions fade with a 21-day half-life.
 - **Collaborative filtering:** item-to-item. People who wanted the same things you did also wanted these.
 - **Marketplace context:** deal quality against the price estimate, fit with your usual spend and per-purchase limit, distance within your pickup radius, freshness, seller reputation and live buyer demand.
-- **Elsewhere:** `wants.ts` turns missions, searches, the wishlist and stated tastes into a short list of things to look for. For each one, `outside.ts` checks for a real listing on Amidly (demo listings don't count) and, if there is none, searches the other marketplaces. `?elsewhere=1` on the API adds those.
 - **Re-ranking:** results are re-ranked for variety, using Maximal Marginal Relevance, and every sixth slot shows something from outside your usual interests.
 - **Reasons:** every pick shows its strongest reason, such as "12% under market" or "In Laptops, which you follow".
 
@@ -170,8 +169,6 @@ One action pauses the agent and all its missions and negotiations, and cancels p
 | Stripe test mode | `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`. Point the webhook at `/api/webhooks/stripe`. |
 | EasyPost test mode | `EASYPOST_API_KEY` and `EASYPOST_WEBHOOK_SECRET`. The webhook is `/api/webhooks/easypost`. |
 | Pro plan billing | `STRIPE_PRO_PRICE_ID` ($5 a month), `STRIPE_PRO_YEAR_PRICE_ID` ($54 a year), `STRIPE_PRO_OWN_AI_PRICE_ID` ($2.50 a month) and `STRIPE_PRO_OWN_AI_YEAR_PRICE_ID` ($27 a year). A subscription moves between the two by itself when the member changes whose AI they use, from the next renewal. An option without its price isn't offered. Without a Stripe key, Pro turns on in the sandbox and charges nothing. |
-| Selling on eBay | `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, `EBAY_RUNAME` and `EBAY_VERIFICATION_TOKEN`. See [Other marketplaces](#other-marketplaces). |
-| eBay results in missions | `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, and `EBAY_CAMPAIGN_ID` for affiliate links. Search and links only; the agent never buys there. |
 | Contact address | `CONTACT_EMAIL`. Shown on the contact and policy pages. Without it, they only point to the in-app routes. |
 | Email summaries | `RESEND_API_KEY` and `EMAIL_FROM`. |
 | Push notifications | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`. Generate keys with `npx web-push generate-vapid-keys`. |
@@ -183,39 +180,19 @@ Moving real money needs compliance review, and the `live_payments` flag stays of
 
 Product photos come from Unsplash under the Unsplash License. They're stored in the public `catalog` bucket.
 
-## Other marketplaces
+## Bringing listings in
 
-### Buying: when nothing here fits
+Amidly doesn't search, post to or negotiate on other marketplaces. Sellers can bring their items over at `/listings/import`:
 
-A buying mission, a marketplace search or a recommendation with no real match on Amidly searches the connected marketplaces by itself. Results are filtered by `src/lib/marketplaces/fit.ts`, which drops accessories, broken units and wrong models, and are cached for 20 minutes.
+- **From a file.** `src/lib/import.ts` reads a CSV in the browser, so the file itself is never uploaded. It matches columns by name, which covers eBay's "All active listings" report (Seller Hub, Reports, Downloads) and most other exports. Auctions, ended items and other currencies are skipped, with the reason shown.
+- **By hand.** For sites that give sellers no file, items can be typed into the same table, or into the template it offers.
 
-| Source | Needs | Covers |
-|---|---|---|
-| Reverb | Nothing. Its listing search is open. | Music gear and audio. Only asked for music and audio gear; `musicGear` in `src/lib/marketplaces/fit.ts` decides. |
-| eBay | `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET`, free from developer.ebay.com | Everything |
+Each item is published through the same route as a normal listing, so prohibited items, duplicates and minimums are checked the same way. Photos are added by the seller, because exports don't carry them. There is no account connection: eBay's API agreement doesn't allow its content to be mixed with other content in a public display, and we found no API for reading a seller's own listings on Facebook Marketplace.
 
-Other sites have no search API open to apps, so missions link to them with the search filled in.
+Nothing is taken down on the other site when an item sells here. The seller is told to do that.
 
-The agent then haggles for the best listing that takes offers. It uses the same pricing rules and limits as on Amidly (`src/lib/marketplaces/talk.ts`), writes the message, reads the reply and decides the next move. **Offer links.** Every live listing has a public page at `/offer/<id>` for sellers to send to whoever messages them on Facebook or elsewhere. A buyer names the most they'd pay, signs up, gives a city and ZIP, and their agent starts negotiating. The price waits in their browser, never in the address. The page shows named columns only and asks search engines not to index it. We don't import a seller's eBay listings: eBay's API agreement doesn't allow API content to be mixed with other content in a public display.
+The tables from migrations 0009 and 0010 (`marketplace_connections`, `external_*`) are no longer used, except that account export and deletion still cover them.
 
-**The person sends each message**, then gets the result and decides: take it, leave it, or raise their limit. A listing from any site we know can be started by pasting its link. eBay's user agreement bans buying agents without its permission, and we found no messaging API for Facebook or the rest. Reverb does have one (`write_offers`, `POST /api/listings/{id}/offer`, `/api/my/negotiations/{id}/counter`), but offers there can't be withdrawn and its responses aren't documented, so it needs a trial on sandbox.reverb.com before an agent sends by itself. Only one of these talks opens by itself per mission, because offers on eBay and Reverb commit the buyer.
+## Offer links
 
-### Selling
-
-People choose the sites they use under **Marketplaces**, then post a live listing from its own page.
-
-| Site | How it works |
-|---|---|
-| eBay | The member connects their account with eBay's sign-in. Posting, price changes and take-downs go through eBay's Inventory API. The worker checks for sales and new offers about every four minutes. The agent answers offers through the Trading API, inside the seller's minimum plus a rough 15% for eBay's fees. It sends the answer itself only if the seller lets it sell without asking. |
-| Facebook Marketplace, OfferUp, Craigslist, Mercari, Poshmark, Depop, Nextdoor | Assisted. We found no posting API open to individual sellers, so Amidly hands over the text and photos, opens the site, saves the link, and asks the seller to take it down when the item sells. If a buyer writes there, the seller pastes the message and the agent writes the reply. |
-
-An item that gets a deal on Amidly comes down from eBay straight away. One that sells on eBay comes off Amidly at the next check, so a double sale is still possible in that gap; if it happens, the seller is told to cancel one. Nothing is ever posted or put back up without the seller pressing the button.
-
-To switch eBay on:
-
-1. Create an app at developer.ebay.com and copy its production client ID and secret.
-2. Under User Tokens, add a redirect (RuName) whose accepted and declined URLs are both `https://your-host/auth/ebay/callback`. Put the RuName in `EBAY_RUNAME`.
-3. Under Alerts and Notifications, set the account deletion endpoint to `https://your-host/api/webhooks/ebay`. Use a random 32 to 80 character token and put it in `EBAY_VERIFICATION_TOKEN`. `NEXT_PUBLIC_APP_URL` must match that host exactly.
-4. Sellers need shipping, payment and return policies on their eBay account. Amidly uses their defaults.
-
-Set `EBAY_SANDBOX=1` with sandbox keys to try it without real listings. eBay's redirects and notices need a public https address, so neither works on localhost.
+Every live listing has a public page at `/offer/<id>` for sellers to send to whoever messages them. A buyer names the most they'd pay, signs up, gives a city and ZIP, and their agent starts negotiating. The price waits in their browser, never in the address. The page shows named columns only and asks search engines not to index it.

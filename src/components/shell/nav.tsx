@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { motion } from "motion/react";
-import { Bot, Boxes, Handshake, Heart, House, Menu, Share2, Receipt, Settings, ShieldHalf, Store, Tag, Target, Wallet, Zap } from "lucide-react";
+import { Bot, Boxes, Handshake, Heart, House, Menu, Receipt, Settings, ShieldHalf, Store, Tag, Target, Wallet, Zap } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { AgentMark } from "@/components/ui";
 import { Wordmark } from "@/components/wordmark";
@@ -22,7 +22,6 @@ const MORE: Item[] = [
   { href: "/negotiations", label: "Negotiations", icon: Handshake, count: "negotiations" },
   { href: "/transactions", label: "Transactions", icon: Receipt },
   { href: "/wishlist", label: "Wishlist", icon: Heart },
-  { href: "/connections", label: "Marketplaces", icon: Share2 },
   { href: "/settings?tab=profile", label: "Settings", icon: Settings },
 ];
 /** The settings tabs that are about the agent rather than the account. */
