@@ -2,6 +2,7 @@ import "server-only";
 import { db, must } from "@/lib/supabase/admin";
 import { conditionRank, type Condition } from "@/lib/catalog";
 import { usd } from "@/lib/money";
+import { milesApart } from "@/lib/places";
 import { emit } from "./events";
 import { logActivity, notify } from "./activity";
 import type { Intent, Listing } from "./types";
@@ -15,14 +16,6 @@ import type { Intent, Listing } from "./types";
 
 export interface PairEval { pass: boolean; score: number; reasons: Record<string, unknown>; distance: number | null; unknownSpecs: string[] }
 
-export function miles(aLat: number | null, aLng: number | null, bLat: number | null, bLng: number | null): number | null {
-  if (aLat == null || aLng == null || bLat == null || bLng == null) return null;
-  const R = 3958.8, toR = (d: number) => (d * Math.PI) / 180;
-  const dLat = toR(bLat - aLat), dLng = toR(bLng - aLng);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toR(aLat)) * Math.cos(toR(bLat)) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
-}
-
 const lc = (v: unknown) => String(v ?? "").toLowerCase().trim();
 
 /** Does a listing satisfy a required spec? `unknown` when the listing doesn't state it. */
@@ -35,7 +28,7 @@ export function specSatisfied(key: string, want: string | number, have: unknown)
   return lc(have).includes(lc(want)) || lc(want).includes(lc(have)) ? "yes" : "no";
 }
 
-export function evaluatePair(intent: Intent, l: Pick<Listing, "condition" | "specs" | "ships" | "local_pickup" | "lat" | "lng" | "price_cents" | "category" | "product_key" | "title"> & { brand?: string | null; accepts_returns?: boolean }, textRank: number, reputation = 5): PairEval {
+export function evaluatePair(intent: Intent, l: Pick<Listing, "condition" | "specs" | "ships" | "local_pickup" | "lat" | "lng" | "city" | "region" | "postal_code" | "price_cents" | "category" | "product_key" | "title"> & { brand?: string | null; accepts_returns?: boolean }, textRank: number, reputation = 5): PairEval {
   const reasons: Record<string, unknown> = {};
   if (conditionRank(l.condition as Condition) < conditionRank(intent.min_condition)) return { pass: false, score: 0, reasons: { condition: "below minimum" }, distance: null, unknownSpecs: [] };
   const fail = (why: Record<string, string>): PairEval => ({ pass: false, score: 0, reasons: why, distance: null, unknownSpecs: [] });
@@ -48,7 +41,7 @@ export function evaluatePair(intent: Intent, l: Pick<Listing, "condition" | "spe
     if (s === "no") return { pass: false, score: 0, reasons: { spec: `${k} mismatch` }, distance: null, unknownSpecs: [] };
     if (s === "unknown") unknownSpecs.push(k);
   }
-  const distance = miles(intent.lat, intent.lng, l.lat, l.lng);
+  const distance = milesApart(intent, l);
   const radius = intent.radius_miles ?? 25;
   const pickupOk = l.local_pickup && distance !== null && distance <= radius;
   const shipOk = l.ships;
@@ -145,7 +138,7 @@ export async function matchIntent(intentId: string) {
   }
   // Passive inventory: discoverable items never reveal owner identity or the buyer's budget.
   for (const it of items) {
-    const ev = evaluatePair(intent, { ...it, ships: true, local_pickup: true, lat: null, lng: null, price_cents: 0 } as never, cands.find((c) => c.item_id === it.id)?.text_rank ?? 0);
+    const ev = evaluatePair(intent, { ...it, ships: true, local_pickup: true, lat: null, lng: null, city: null, region: null, postal_code: null, price_cents: 0 } as never, cands.find((c) => c.item_id === it.id)?.text_rank ?? 0);
     if (!ev.pass) continue;
     const matchId = await recordMatch(intent, { item: { id: it.id, user_id: it.user_id, title: it.title, category: it.category } }, ev);
     if (!matchId) continue;
@@ -162,7 +155,7 @@ export async function matchItem(itemId: string) {
   const intents = must(await db().from("buying_intents").select("*").in("id", cands.map((c) => c.intent_id)), "intents") as Intent[];
   let n = 0;
   for (const intent of intents) {
-    const ev = evaluatePair(intent, { ...it, ships: true, local_pickup: true, lat: null, lng: null, price_cents: 0 } as never, cands.find((c) => c.intent_id === intent.id)?.text_rank ?? 0);
+    const ev = evaluatePair(intent, { ...it, ships: true, local_pickup: true, lat: null, lng: null, city: null, region: null, postal_code: null, price_cents: 0 } as never, cands.find((c) => c.intent_id === intent.id)?.text_rank ?? 0);
     if (!ev.pass) continue;
     const matchId = await recordMatch(intent, { item: { id: it.id, user_id: it.user_id, title: it.title, category: it.category } }, ev);
     if (!matchId) continue;

@@ -3,6 +3,7 @@ import { route, zMoneyCents, zText, notFound, bad, conflict, forbidden } from "@
 import { db } from "@/lib/supabase/admin";
 import { createBuyMission } from "@/lib/domain/missions";
 import { initiateNegotiation } from "@/lib/domain/negotiation/engine";
+import { zPlace } from "@/lib/server/place";
 import { recordSignal } from "@/lib/recs/engine";
 
 const REASONS: Record<string, string> = {
@@ -14,7 +15,7 @@ const REASONS: Record<string, string> = {
 /** "Send agent": creates a focused buying mission and opens a negotiation on one listing. */
 export const POST = route({
   auth: "user_or_key", scope: "negotiate", idempotent: true,
-  body: z.object({ listingId: z.string().uuid(), maxTotalCents: zMoneyCents, targetCents: zMoneyCents.nullish(), instruction: zText(600).optional(), autonomy: z.enum(["scout", "negotiate", "autonomous"]).nullish() }),
+  body: z.object({ listingId: z.string().uuid(), maxTotalCents: zMoneyCents, targetCents: zMoneyCents.nullish(), instruction: zText(600).optional(), near: zPlace.optional(), radiusMiles: z.number().int().min(1).max(500).optional(), autonomy: z.enum(["scout", "negotiate", "autonomous"]).nullish() }),
 }, async ({ userId, body, via }) => {
   if (via === "api_key" && body.autonomy && body.autonomy !== "negotiate") throw forbidden("External agents negotiate under your approval rules.");
   const { data: l } = await db().from("listings").select("id, title, product_key, category, status, seller_user_id, price_cents").eq("id", body.listingId).maybeSingle();
@@ -24,7 +25,7 @@ export const POST = route({
   void recordSignal(userId, "negotiate", { listingId: l.id, productKey: l.product_key, category: l.category, priceCents: l.price_cents });
   const { mission, intentId } = await createBuyMission(userId, {
     title: l.title, query: l.title, productKey: l.product_key, category: l.category, maxTotalCents: body.maxTotalCents, targetCents: body.targetCents ?? null,
-    instruction: body.instruction, autonomy: body.autonomy ?? null, maxParallel: 1, expiresAt: new Date(Date.now() + 7 * 864e5).toISOString(),
+    instruction: body.instruction, near: body.near, radiusMiles: body.radiusMiles, autonomy: body.autonomy ?? null, maxParallel: 1, expiresAt: new Date(Date.now() + 7 * 864e5).toISOString(),
   });
   await db().from("buying_intents").update({ is_public_demand: false }).eq("id", intentId);
   const r = await initiateNegotiation({ intentId, listingId: l.id, source: "send_agent" });

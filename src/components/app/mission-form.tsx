@@ -11,6 +11,7 @@ import type { SpecQuestion } from "@/lib/catalog";
 import { useStepUp } from "@/components/settings/step-up";
 import { Button, Field, Input, MoneyInput, Select, Segmented, Switch, Textarea } from "@/components/ui";
 import { Reveal } from "./selling-terms";
+import { PlaceInput } from "./place-input";
 
 type Kind = "buy" | "upgrade" | "trade" | "liquidate";
 type Product = { key: string; title: string; refCents: number; category: string };
@@ -30,14 +31,14 @@ const STYLE: { value: BuyStrategy; label: string; body: string }[] = [
 ];
 const names = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean).slice(0, 8);
 
-export function MissionForm({ products, categories, owned, listings, pro, initial }: { products: Product[]; categories: { slug: string; name: string; questions: SpecQuestion[] }[]; owned: Owned[]; listings: Mine[]; pro: boolean; initial: { kind?: Kind; title?: string; productKey?: string; item?: string; deadline?: string } }) {
+export function MissionForm({ products, categories, owned, listings, pro, home, initial }: { home: string | null; products: Product[]; categories: { slug: string; name: string; questions: SpecQuestion[] }[]; owned: Owned[]; listings: Mine[]; pro: boolean; initial: { near?: string; miles?: number; kind?: Kind; title?: string; productKey?: string; item?: string; deadline?: string } }) {
   const router = useRouter();
   const stepUp = useStepUp();
   const [kind, setKind] = useState<Kind>(initial.kind ?? "buy");
   const [busy, setBusy] = useState(false);
   const start = products.find((p) => p.key === initial.productKey);
   const [b, setB] = useState({
-    title: initial.title ?? start?.title ?? "", productKey: start?.key ?? null as string | null, category: start?.category ?? "", max: null as number | null, target: null as number | null, minCondition: "good", delivery: "either" as "either" | "ship" | "pickup", radius: 25, days: "14",
+    title: initial.title ?? start?.title ?? "", productKey: start?.key ?? null as string | null, category: start?.category ?? "", max: null as number | null, target: null as number | null, minCondition: "good", delivery: "either" as "either" | "ship" | "pickup", radius: initial.miles ?? 25, near: initial.near ?? null as string | null, days: "14",
     strategy: "balanced" as BuyStrategy, autonomy: "" as "" | "scout" | "negotiate" | "autonomous", brands: "", alternatives: "", rep: "0", returns: false, share: false, instruction: "",
   });
   const up = (p: Partial<typeof b>) => setB((s) => ({ ...s, ...p }));
@@ -61,7 +62,7 @@ export function MissionForm({ products, categories, owned, listings, pro, initia
       if (b.target && b.target > b.max) return "What you're hoping for can't be above your limit.";
       if (b.strategy === "deadline" && b.days === "0") return "A deadline strategy needs an end date.";
       const pick = (on: boolean) => Object.fromEntries(Object.entries(req).filter(([k, v]) => v.trim() && !!must[k] === on).map(([k, v]) => [k, specs.find((q) => q.key === k)?.kind === "number" && Number.isFinite(+v) ? +v : v.trim()]));
-      return { kind, title: b.title, productKey: b.productKey, category: b.category || null, maxTotalCents: b.max, targetCents: b.target, minCondition: b.minCondition, delivery: b.delivery, radiusMiles: b.delivery === "ship" ? null : b.radius, strategy: b.strategy, autonomy: b.autonomy || null,
+      return { kind, title: b.title, productKey: b.productKey, category: b.category || null, maxTotalCents: b.max, targetCents: b.target, minCondition: b.minCondition, delivery: b.delivery, radiusMiles: b.delivery === "ship" ? null : b.radius, near: b.delivery === "ship" ? null : b.near, strategy: b.strategy, autonomy: b.autonomy || null,
         requiredSpecs: pick(true), preferredSpecs: pick(false), brands: names(b.brands), alternatives: names(b.alternatives), minSellerReputation: +b.rep, returnsRequired: b.returns, shareIndicativeBudget: b.share, instruction: b.instruction || undefined, expiresAt: b.days === "0" ? null : new Date(Date.now() + +b.days * 864e5).toISOString() };
     }
     if (kind === "upgrade") {
@@ -114,7 +115,7 @@ export function MissionForm({ products, categories, owned, listings, pro, initia
               <Field label="Keep looking for"><Select value={b.days} onChange={(e) => up({ days: e.target.value })}><option value="3">3 days</option><option value="7">A week</option><option value="14">Two weeks</option><option value="30">A month</option><option value="90">Three months</option><option value="0">Until I stop it</option></Select></Field>
             </div>
             <Field label="How it reaches you"><Segmented value={b.delivery} onChange={(delivery) => up({ delivery })} options={[{ value: "either", label: "Either way" }, { value: "ship", label: "Shipped" }, { value: "pickup", label: "Pickup" }]} /></Field>
-            <Reveal show={b.delivery !== "ship"}><Field label={`Pickup within ${b.radius} miles`}><input type="range" min={2} max={100} value={b.radius} onChange={(e) => up({ radius: +e.target.value })} className="w-full accent-bid" /></Field></Reveal>
+            <Reveal show={b.delivery !== "ship"}><div className="mb-4 max-w-[340px]"><p className="mb-1.5 text-[14px] font-semibold">Pick up near</p><PlaceInput value={b.near} home={home} onPick={(near) => up({ near })} label="Pick up near" /></div><Field label={`Within ${b.radius} miles`}><input type="range" min={2} max={100} value={b.radius} onChange={(e) => up({ radius: +e.target.value })} className="w-full accent-bid" /></Field></Reveal>
             <div>
               <p className="mb-2 text-[13.5px] font-semibold">How your agent negotiates</p>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Negotiation style">{STYLE.map((s) => { const on = b.strategy === s.value; return <button key={s.value} type="button" role="radio" aria-checked={on} onClick={() => up({ strategy: s.value })} className={cn("rounded-[16px] p-4 flex flex-col justify-start text-left transition-[background,color,border-radius] duration-300", on ? "rounded-[30px_14px_30px_14px] bg-bid text-white" : "bg-surface hover:bg-line")}><span className="block text-[15px] font-bold">{s.label}</span><span className={cn("mt-1 block text-[12.5px] leading-snug", on ? "text-white/85" : "text-ink-2")}>{s.body}</span></button>; })}</div>

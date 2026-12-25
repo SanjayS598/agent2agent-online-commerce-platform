@@ -14,7 +14,8 @@ import { floorPrice } from "../selling";
 import { shippingAvailable } from "@/lib/shipping/provider";
 import { parcelFor, tooBig } from "@/lib/shipping/parcel";
 import { dealShipping } from "../shipping";
-import { miles, specSatisfied } from "../matching";
+import { milesApart } from "@/lib/places";
+import { specSatisfied } from "../matching";
 import { OPEN_NEGOTIATION } from "../states";
 import { hardRules, unsayable } from "./speech";
 import { buyerUtility, chooseOffer, crossesLimit, decide, enforceGuards, shippingConcession, type Move, type PrivateLimits, type PublicState, type Side, type Strategy } from "./strategy";
@@ -98,7 +99,7 @@ export async function initiateNegotiation(input: { intentId: string; listingId: 
     if ((count ?? 0) >= mission.max_parallel && input.source !== "send_agent") return { ok: false as const, code: "parallel_limit" };
   }
 
-  const distance = miles(intent.lat, intent.lng, listing.lat, listing.lng);
+  const distance = milesApart(intent, listing);
   const pickup = listing.local_pickup && intent.delivery !== "ship" && distance !== null && distance <= (intent.radius_miles ?? 25);
   const canShip = listing.ships && intent.delivery !== "pickup" && shippingAvailable() && !tooBig(parcelFor(listing));
   if (!pickup && !canShip) return { ok: false as const, code: "no_delivery" };
@@ -462,7 +463,9 @@ export async function compareOffers(missionId: string) {
   const all = (data ?? []) as Negotiation[];
   const held = all.filter((n) => n.status === "CONDITIONALLY_ACCEPTED" && !n.buyer_paused && n.last_seller_cents);
   const offers: { id: string; utility: number; heldAt: number; n: Negotiation; l: Listing; total: number }[] = [];
-  const { data: me } = await db().from("profiles").select("region, postal_code, lat, lng").eq("id", m.user_id).single();
+  const { data: me } = await db().from("profiles").select("region").eq("id", m.user_id).single();
+  // Pickup is measured from where they searched, which isn't always home.
+  const { data: spot } = await db().from("buying_intents").select("lat, lng, city, region").eq("mission_id", m.id).limit(1).maybeSingle();
   for (const n of held) {
     const l = (await db().from("listings").select("*").eq("id", n.listing_id).single()).data as Listing;
     if (l.status !== "active") { await finish(n, "CANCELED", "The item is no longer available.", "system"); continue; }
@@ -471,7 +474,7 @@ export async function compareOffers(missionId: string) {
     const total = Math.round(n.last_seller_cents! * (1 + taxBpsFor(me?.region) / 10000)) + ship;
     offers.push({ id: n.id, heldAt: new Date(n.held_at ?? n.updated_at).getTime(), n, l, total, utility: buyerUtility({
       totalCents: total, budgetCents: m.budget_cents ?? total, conditionRank: conditionRank(l.condition), reputation: Number(seller?.reputation_score ?? 5),
-      distanceMiles: n.delivery_method === "pickup" ? miles(me?.lat ?? null, me?.lng ?? null, l.lat, l.lng) : null, deliveryDays: n.delivery_method === "ship" ? l.handling_days + 4 : 1, acceptsReturns: l.accepts_returns }) });
+      distanceMiles: n.delivery_method === "pickup" ? spot ? milesApart(spot, l) : null : null, deliveryDays: n.delivery_method === "ship" ? l.handling_days + 4 : 1, acceptsReturns: l.accepts_returns }) });
   }
   const talking = all.filter((n) => n.status !== "CONDITIONALLY_ACCEPTED" && !n.buyer_paused && !n.seller_paused).length;
   const c = chooseOffer(offers, talking, Date.now(), serverEnv.compareWindowMs);

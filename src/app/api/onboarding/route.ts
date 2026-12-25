@@ -5,6 +5,7 @@ import { agentFor } from "@/lib/domain/missions";
 import { setAutonomy, updatePermissions } from "@/lib/domain/account";
 import { logActivity } from "@/lib/domain/activity";
 import { STATE_CENTROIDS } from "@/lib/geo";
+import { pointOf } from "@/lib/places";
 import { CATALOG_BY_KEY, CATEGORY_BY_SLUG } from "@/lib/catalog";
 
 const money = z.number().int().min(0).max(5_000_000);
@@ -25,7 +26,7 @@ export const POST = route({ body: Body }, async ({ userId, body, user, ip }) => 
   const agent = await agentFor(userId);
   switch (body.step) {
     case 1: {
-      const [lat, lng] = body.lat != null && body.lng != null ? [Math.round(body.lat * 100) / 100, Math.round(body.lng * 100) / 100] : STATE_CENTROIDS[body.region] ?? [null, null];
+      const [lat, lng] = body.lat != null && body.lng != null ? [Math.round(body.lat * 100) / 100, Math.round(body.lng * 100) / 100] : pointOf({ lat: null, lng: null, city: body.city, region: body.region, postal_code: body.postalCode }) ?? STATE_CENTROIDS[body.region] ?? [null, null];
       await db().from("profiles").update({ display_name: body.displayName, city: body.city, region: body.region, postal_code: body.postalCode, lat, lng }).eq("id", userId);
       await db().from("agents").update({ name: `${body.displayName.split(" ")[0]}'s agent` }).eq("id", agent.id);
       break;

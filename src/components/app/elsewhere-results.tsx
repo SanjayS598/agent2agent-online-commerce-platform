@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { ArrowUpRight, Search } from "lucide-react";
 import { nameList } from "@/lib/domain/external";
 import { MARKETPLACES } from "@/lib/marketplaces/catalog";
 import { searchableMarkets, SOURCE_NAME, type OutsideOffer } from "@/lib/marketplaces/search";
@@ -30,6 +32,25 @@ export function SearchYourself({ title, budgetCents }: { title: string; budgetCe
       <h2 className="wide text-[20px] font-bold leading-tight">More places to look</h2>
       <p className="mb-4 mt-1 text-[14.5px] text-ink-2">Your agent can&apos;t search these itself. Each one opens with your search filled in.</p>
       <ul className="flex flex-wrap gap-2">{MARKETPLACES.flatMap((x) => x.search && !searched.has(x.id) ? [<li key={x.id}><a href={x.search(title, budgetCents ? budgetCents / 100 : null)} target="_blank" rel="noopener noreferrer" className="inline-flex h-11 items-center gap-2.5 rounded-[12px] border-2 border-line-2 pl-2 pr-4 text-[14px] font-bold hover:border-ink"><MarketplaceTile id={x.id} className="size-7" />{x.name}</a></li>] : [])}</ul>
+    </section>
+  );
+}
+
+/** Nothing here fits, so ask where to look next. Sites with an app search answer on this page; the rest open filled in. */
+export function LookFurther({ title, body, q, maxCents, near, searchHref, markets, action }: { title: string; body: React.ReactNode; q: string; maxCents: number | null; near: string | null; /** Runs the search on this page. Null once it has run. */ searchHref: string | null; markets: string[]; action: React.ReactNode }) {
+  const here = new Set<string>(searchableMarkets().map((m) => m.id)), dollars = maxCents ? maxCents / 100 : null;
+  const row = "group flex h-full min-h-[76px] items-center gap-3.5 rounded-[16px] px-4 py-3 transition-[background,color,border-radius] duration-300";
+  return (
+    <section>
+      <h2 className="wide max-w-[24ch] text-[28px] font-bold leading-[1.08] sm:text-[34px]">{title}</h2>
+      <div className="mb-6 mt-2.5 max-w-[62ch] text-[16px] text-ink-2">{body}</div>
+      <ul className="snap grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+        {searchHref && markets.length > 0 && <li><Link href={searchHref} scroll={false} className={`${row} bg-ink text-white hover:rounded-[30px_10px_30px_10px]`}><span className="grid size-11 shrink-0 place-items-center rounded-[24%] bg-white text-ink"><Search className="lean size-5" strokeWidth={2.8} /></span><span><span className="block text-[16px] font-bold">Search {nameList(markets)}</span><span className="block text-[13.5px] text-white/75">Your agent looks and shows you here</span></span></Link></li>}
+        {MARKETPLACES.flatMap((x) => x.search && !here.has(x.id) ? [
+          <li key={x.id}><a href={x.search(q, dollars)} target="_blank" rel="noopener noreferrer" className={`${row} bg-surface hover:rounded-[30px_10px_30px_10px] hover:bg-line`}><MarketplaceTile id={x.id} className="size-11" /><span className="min-w-0 flex-1"><span className="block text-[16px] font-bold">Search {x.name}</span><span className="block text-[13.5px] text-ink-2">Opens with your search filled in</span></span><ArrowUpRight aria-label="Opens in a new tab" className="size-5 shrink-0 text-ink-2 transition-transform duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-ink" strokeWidth={2.4} /></a></li>] : [])}
+      </ul>
+      {near && <p className="mt-3.5 text-[14px] text-ink-2">Local sites like Facebook Marketplace use the location you set there, so check that it says {near}.</p>}
+      <div className="mt-7">{action}</div>
     </section>
   );
 }

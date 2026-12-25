@@ -36,7 +36,7 @@ export function Topbar({ unread, agentStatus, userName, avatarUrl }: { unread: n
     <header className="sticky top-0 z-20 border-b border-line bg-paper/92 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-[1200px] items-center gap-3 px-4 sm:px-8">
         <div className="lg:hidden"><Wordmark href="/home" small /></div>
-        <form className="relative hidden max-w-[420px] flex-1 sm:block" onSubmit={(e) => { e.preventDefault(); router.push(`/marketplace?view=products&q=${encodeURIComponent(q)}`); }}>
+        <form className="relative hidden max-w-[420px] flex-1 sm:block" onSubmit={(e) => { e.preventDefault(); const was = new URLSearchParams(location.pathname === "/marketplace" ? location.search : ""), to = new URLSearchParams({ view: "products", q }); for (const k of ["near", "miles"]) { const v = was.get(k); if (v) to.set(k, v); } router.push(`/marketplace?${to}`); }}>
           <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the marketplace" aria-label="Search the marketplace"
             className="h-11 w-full rounded-[12px] border-2 border-transparent bg-surface pl-10 pr-3 text-[14.5px] font-medium transition-[border,box-shadow] placeholder:text-faint focus:border-ink focus:bg-paper focus:shadow-[-4px_0_0_-1px_var(--color-bid),4px_0_0_-1px_var(--color-ask)] focus:outline-none" />

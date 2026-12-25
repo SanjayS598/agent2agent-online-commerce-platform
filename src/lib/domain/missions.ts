@@ -1,4 +1,5 @@
 import "server-only";
+import { type Place, pointOf } from "@/lib/places";
 import { type Box, BOX_KEY, boxText, parcelFor, tooBig } from "@/lib/shipping/parcel";
 import { db, must } from "@/lib/supabase/admin";
 import { CATALOG_BY_KEY, CATEGORY_BY_SLUG, identifyProduct, type Condition } from "@/lib/catalog";
@@ -32,6 +33,8 @@ export interface BuySpec {
   minCondition?: Condition;
   delivery?: "ship" | "pickup" | "either";
   radiusMiles?: number | null;
+  /** Where they'd pick it up, when that isn't home. */
+  near?: Place | null;
   expiresAt?: string | null;
   autonomy?: Autonomy | null;
   strategy?: "quick" | "balanced" | "patient" | "aggressive" | "deadline" | "fixed";
@@ -50,7 +53,8 @@ export interface BuySpec {
 export async function createBuyMission(userId: string, s: BuySpec) {
   if (!s.parentMissionId) await assertMissionCapacity(userId);
   const agent = await agentFor(userId);
-  const profile = must(await db().from("profiles").select("lat, lng, city, region").eq("id", userId).single(), "profile");
+  const profile = must(await db().from("profiles").select("lat, lng, city, region, postal_code").eq("id", userId).single(), "profile");
+  const spot = s.near ?? profile, at = pointOf(spot);
   const fprefs = (await db().from("fulfillment_preferences").select("*").eq("user_id", userId).maybeSingle()).data;
   const product = s.productKey ? CATALOG_BY_KEY[s.productKey] : undefined;
   const category = s.category ?? product?.category ?? null;
@@ -69,7 +73,7 @@ export async function createBuyMission(userId: string, s: BuySpec) {
     user_id: userId, agent_id: agent.id, mission_id: mission.id, title: s.title, query: s.query, category,
     product_key: s.productKey ?? null, brand: s.brand ?? product?.brand ?? null, required_specs: s.requiredSpecs ?? {}, preferred_specs: s.preferredSpecs ?? {},
     min_condition: s.minCondition ?? "fair", delivery: s.delivery ?? (fprefs?.local_preference === "local" ? "pickup" : fprefs?.local_preference === "shipped" ? "ship" : "either"),
-    radius_miles: s.radiusMiles ?? fprefs?.pickup_radius_miles ?? 25, lat: profile.lat, lng: profile.lng, city: profile.city, region: profile.region,
+    radius_miles: s.radiusMiles ?? fprefs?.pickup_radius_miles ?? 25, lat: at?.[0] ?? null, lng: at?.[1] ?? null, city: spot.city, region: spot.region,
     expires_at: mission.expires_at, brands: s.brands ?? [], alternatives, alternative_keys: alternativeKeys, min_seller_reputation: minReputation, returns_required: s.returnsRequired ?? false, share_indicative_budget: s.shareIndicativeBudget ?? false,
   }).select("id").single(), "intent");
   must(await db().from("intent_private").insert({ intent_id: intent.id, user_id: userId, max_total_cents: s.maxTotalCents, target_cents: s.targetCents ?? null }), "intent private");
@@ -131,6 +135,7 @@ export async function createListing(userId: string, d: ListingDraft) {
   const serial = await screenListing(userId, { title: d.title, condition: d.condition, itemId: d.itemId, serial: d.serial, confirmDuplicate: d.confirmDuplicate });
   const agent = await agentFor(userId);
   const profile = must(await db().from("profiles").select("lat, lng, city, region, postal_code").eq("id", userId).single(), "profile");
+  const at = pointOf(profile);
   const cat = CATEGORY_BY_SLUG[d.category] ?? CATEGORY_BY_SLUG.other;
   const publish = d.publish !== false;
   const weight = d.weightOz ?? cat.defaultWeightOz, ships = d.ships ?? true, payer = d.shippingPayer ?? "buyer";
@@ -168,7 +173,7 @@ export async function createListing(userId: string, d: ListingDraft) {
     accessories: d.accessories ?? [], accepts_returns: d.acceptsReturns ?? true, handling_days: d.handlingDays ?? 2,
     disclosures: d.disclosures ?? d.defects ?? [], faq: d.faq ?? [], price_cents: d.priceCents, ships, local_pickup: d.localPickup ?? true,
     shipping_payer: payer, weight_oz: weight, city: profile.city, region: profile.region, postal_code: profile.postal_code,
-    lat: profile.lat, lng: profile.lng, status: publish ? "active" : "draft", strategy: d.strategy ?? "balanced", deadline_at: d.deadlineAt ?? null,
+    lat: at?.[0] ?? null, lng: at?.[1] ?? null, status: publish ? "active" : "draft", strategy: d.strategy ?? "balanced", deadline_at: d.deadlineAt ?? null,
     auto_reduce: d.allowAutoReduce ? d.autoReduce ?? { every_hours: 168, step_pct: 5 } : null, published_at: publish ? new Date().toISOString() : null,
   }).select("*").single();
   if (inserted.error) {

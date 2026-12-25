@@ -27,8 +27,10 @@ export async function onAmidly(userId: string, w: Want) {
 export async function lookElsewhere(userId: string, w: Want): Promise<(OutsideResult & { here: number }) | null> {
   const here = (await onAmidly(userId, w)).length;
   if (here || !marketsFor(w.text).length) return here ? { key: "", offers: [], sources: [], fetchedAt: "", here } : null;
-  return { ...(await searchOutside({ text: w.text, maxCents: w.maxCents ?? null, minCents: plausibleFrom({ usualCents: w.productKey ? CATALOG_BY_KEY[w.productKey]?.refCents : null, budgetCents: w.budgeted ? w.maxCents : null }), minCondition: w.minCondition ?? "fair" })), here };
+  return { ...(await searchMarkets(w)), here };
 }
+/** Asks the other marketplaces, whatever Amidly has. */
+export const searchMarkets = (w: Want) => searchOutside({ text: w.text, maxCents: w.maxCents ?? null, minCents: plausibleFrom({ usualCents: w.productKey ? CATALOG_BY_KEY[w.productKey]?.refCents : null, budgetCents: w.budgeted ? w.maxCents : null }), minCondition: w.minCondition ?? "fair" });
 export const nameList = (ids: string[]) => { const n = ids.map((s) => SOURCE_NAME[s] ?? s); return n.length < 2 ? n.join("") : `${n.slice(0, -1).join(", ")} and ${n.at(-1)}`; };
 
 export async function scanExternal(missionId: string) {

@@ -1,6 +1,7 @@
 import "server-only";
 import { db } from "@/lib/supabase/admin";
 import { catalogImage } from "@/lib/catalog";
+import { milesApart, type Located } from "@/lib/places";
 
 /** Public card for a listing — never includes the seller's floor, notes or identity beyond agent handle. */
 export interface ListingCard {
@@ -22,26 +23,49 @@ export async function imagesFor(itemIds: string[]) {
 }
 
 type Row = Record<string, unknown> & { id: string; item_id: string; product_key: string | null; agents: unknown };
+type Placed = Row & Located & { ships: boolean };
 async function toCards(rows: Row[], miles?: Map<string, number | null>): Promise<(ListingCard & { seller_user_id: string })[]> {
   const imgs = await imagesFor(rows.map((r) => r.item_id));
   return rows.map((r) => {
-    const { item_id, agents, ...rest } = r;
+    // Coordinates and ZIP stay on the server. A card says the town and a distance.
+    const { item_id, agents, lat: _lat, lng: _lng, postal_code: _zip, ...rest } = r;
     return { ...(rest as unknown as ListingCard & { seller_user_id: string }), image: imgs.get(item_id) ?? catalogImage(r.product_key), miles: miles?.get(r.id) ?? null, seller_agent: (agents as ListingCard["seller_agent"]) ?? null };
   });
 }
 
+/** How many of the best matches are measured when there's a distance limit. */
+const MEASURED = 200;
+/** With `maxMiles`, keeps what's that close plus anything that ships. Distances come from `pointOf`, not the raw columns. */
 export async function searchListings(p: { q?: string | null; category?: string | null; lat?: number | null; lng?: number | null; maxMiles?: number | null; minCents?: number | null; maxCents?: number | null; conditions?: string[] | null; limit?: number; offset?: number }) {
-  const { data, error } = await db().rpc("search_listings", {
-    p_query: p.q ?? null, p_category: p.category ?? null, p_limit: p.limit ?? 40, p_offset: p.offset ?? 0, p_lat: p.lat ?? null, p_lng: p.lng ?? null,
-    p_max_miles: p.maxMiles ?? null, p_min_cents: p.minCents ?? null, p_max_cents: p.maxCents ?? null, p_condition: p.conditions?.length ? p.conditions : null,
-  });
+  const limit = p.limit ?? 40, offset = p.offset ?? 0, from: Located | null = p.lat != null && p.lng != null ? { lat: p.lat, lng: p.lng } : null, near = p.maxMiles && from ? p.maxMiles : null;
+  const [{ data, error }, close] = await Promise.all([
+    db().rpc("search_listings", {
+      p_query: p.q ?? null, p_category: p.category ?? null, p_limit: near ? MEASURED : limit, p_offset: near ? 0 : offset, p_lat: null, p_lng: null,
+      p_max_miles: null, p_min_cents: p.minCents ?? null, p_max_cents: p.maxCents ?? null, p_condition: p.conditions?.length ? p.conditions : null,
+    }),
+    near && !p.q ? around(p, near) : [],
+  ]);
   if (error) throw error;
-  const hits = (data ?? []) as { id: string; rank: number; miles: number | null }[];
-  if (!hits.length) return [];
-  const { data: rows } = await db().from("listings").select(CARD_COLS).in("id", hits.map((h) => h.id));
-  const byId = new Map((rows ?? []).map((r) => [r.id, r as unknown as Row]));
-  const ordered = hits.map((h) => byId.get(h.id)).filter(Boolean) as Row[];
-  return toCards(ordered, new Map(hits.map((h) => [h.id, h.miles])));
+  // Browsing by place: what's nearby comes first, even when the newest listings are all somewhere else.
+  const ids = [...new Set([...close, ...((data ?? []) as { id: string }[]).map((h) => h.id)])];
+  if (!ids.length) return [];
+  const { data: rows } = await db().from("listings").select(`${CARD_COLS}, lat, lng, postal_code`).in("id", ids.slice(0, Math.max(MEASURED, limit)));
+  const byId = new Map((rows ?? []).map((r) => [r.id, r as unknown as Placed]));
+  const miles = new Map([...byId].map(([id, r]) => [id, from ? milesApart(from, r) : null]));
+  let ordered = ids.map((id) => byId.get(id)).filter(Boolean) as Placed[];
+  if (near) ordered = ordered.filter((r) => r.ships || (miles.get(r.id) ?? Infinity) <= near).slice(offset, offset + limit);
+  return toCards(ordered, miles);
+}
+async function around(p: { lat?: number | null; lng?: number | null; category?: string | null; minCents?: number | null; maxCents?: number | null; conditions?: string[] | null }, miles: number) {
+  const dLat = miles / 69, dLng = miles / (69 * Math.max(0.2, Math.cos((p.lat! * Math.PI) / 180)));
+  let q = db().from("listings").select("id").eq("status", "active").eq("flagged", false).gte("lat", p.lat! - dLat).lte("lat", p.lat! + dLat).gte("lng", p.lng! - dLng).lte("lng", p.lng! + dLng);
+  if (p.category) q = q.eq("category", p.category);
+  if (p.minCents != null) q = q.gte("price_cents", p.minCents);
+  if (p.maxCents != null) q = q.lte("price_cents", p.maxCents);
+  if (p.conditions?.length) q = q.in("condition", p.conditions);
+  const { data, error } = await q.order("published_at", { ascending: false }).limit(100);
+  if (error) throw error;
+  return (data ?? []).map((l) => l.id as string);
 }
 
 export async function listingCardsByIds(ids: string[]) {

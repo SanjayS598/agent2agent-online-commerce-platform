@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { route, zText, bad, conflict } from "@/lib/server/http";
 import { STATE_CENTROIDS } from "@/lib/geo";
+import { pointOf } from "@/lib/places";
 import { db } from "@/lib/supabase/admin";
 
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
@@ -32,8 +33,13 @@ export const PATCH = route({
     oldAvatar = cur?.avatar_path ?? null;
     p.avatar_path = body.avatarPath ?? null;
   }
-  // A new state without coordinates: place the person at the state's centre until they share a location.
-  if (body.region && body.lat === undefined) { const c = STATE_CENTROIDS[body.region]; if (c) { p.lat = c[0]; p.lng = c[1]; } }
+  // Moved without sharing a precise location: use the middle of the ZIP or town, or failing that the state.
+  if (body.lat === undefined && (body.region || body.city || body.postalCode)) {
+    const { data: was } = await db().from("profiles").select("city, region, postal_code").eq("id", userId).single();
+    const now = { city: body.city ?? was?.city, region: body.region ?? was?.region, postal_code: body.postalCode ?? was?.postal_code };
+    const c = now.city !== was?.city || now.region !== was?.region || now.postal_code !== was?.postal_code ? pointOf({ lat: null, lng: null, ...now }) ?? STATE_CENTROIDS[now.region ?? ""] : null;
+    if (c) { p.lat = c[0]; p.lng = c[1]; }
+  }
   for (const [k, col] of [["city", "city"], ["region", "region"], ["postalCode", "postal_code"], ["lat", "lat"], ["lng", "lng"], ["theme", "theme"]] as const) if (body[k] !== undefined) p[col] = body[k];
   if (body.autoAddPurchases !== undefined) p.auto_add_purchases = body.autoAddPurchases;
   if (body.notifications) p.notification_prefs = body.notifications;
