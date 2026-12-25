@@ -52,20 +52,6 @@ export const serverEnv = {
   get stripeProYearPriceId() { return opt("STRIPE_PRO_YEAR_PRICE_ID"); },
   /** How long a buying agent holds an acceptable offer while it compares the others. */
   get compareWindowMs() { return Number(opt("COMPARE_WINDOW_MS") ?? 45000); },
-  get ebayClientId() { return opt("EBAY_CLIENT_ID"); },
-  get ebayClientSecret() { return opt("EBAY_CLIENT_SECRET"); },
-  get ebayCampaignId() { return opt("EBAY_CAMPAIGN_ID"); },
-  /** The redirect name eBay issues for the app. With it, people can connect their own eBay account to sell. */
-  get ebayRuName() { return opt("EBAY_RUNAME"); },
-  /** Answers eBay's account-deletion notices, which it requires of every live app. */
-  get ebayVerificationToken() { return opt("EBAY_VERIFICATION_TOKEN"); },
-  get ebaySandbox() { return opt("EBAY_SANDBOX") === "1"; },
-  /** Sends every eBay call to one other host. For automated tests only. */
-  get ebayTestHost() { return process.env.NODE_ENV === "production" ? undefined : opt("EBAY_TEST_HOST"); },
-  /** Reverb's public listing search. On unless switched off. */
-  get reverbSearch() { return opt("REVERB_SEARCH") !== "0"; },
-  /** Another host answers for Reverb in automated tests only. */
-  get reverbHost() { return (process.env.NODE_ENV === "production" ? undefined : opt("REVERB_TEST_HOST")) ?? "https://api.reverb.com"; },
   /** Another host answers for OpenRouter in automated tests only. */
   get openrouterHost() { return (process.env.NODE_ENV === "production" ? undefined : opt("OPENROUTER_TEST_HOST")) ?? "https://openrouter.ai"; },
   get resendApiKey() { return opt("RESEND_API_KEY"); },

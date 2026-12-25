@@ -8,10 +8,6 @@ import { applyTracking, commitDeal, completeTransaction, processPayment, process
 import { evaluateUpgrade, resumeMission, runAutoReductions, runUpgradePlans } from "@/lib/domain/missions";
 import { adviseSellers } from "@/lib/domain/recommend";
 import { scanWishlists } from "@/lib/domain/wishlist";
-import { dueExternalScans, scanExternal } from "@/lib/domain/external";
-import { syncPostings } from "@/lib/domain/postings";
-import { closeStaleTalks } from "@/lib/domain/outside";
-import { forgetOldSearches } from "@/lib/marketplaces/search";
 import { deliverNotifications } from "@/lib/domain/delivery";
 import { renewSandboxPlans } from "@/lib/domain/plans";
 import { syncFloorsFor } from "@/lib/domain/selling";
@@ -76,14 +72,11 @@ async function tick() {
   const { data: held } = await db().from("negotiations").select("buyer_mission_id").eq("status", "CONDITIONALLY_ACCEPTED").lt("held_at", new Date(Date.now() - 60_000).toISOString()).not("buyer_mission_id", "is", null).limit(100);
   for (const id of new Set((held ?? []).map((n) => n.buyer_mission_id as string))) await compareOffers(id);
   await remindPickups();
-  await closeStaleTalks();
   const every = (min: number) => Math.floor(Date.now() / (min * 60e3));
   await emit("notifications.deliver", {}, { dedupeKey: `deliver:${every(1)}` });
-  await emit("postings.sync", {}, { dedupeKey: `postings:${every(1)}` });
   await emit("wishlist.scan", {}, { dedupeKey: `wish:${every(10)}` });
   await emit("shipping.sweep", {}, { dedupeKey: `ship:sweep:${every(60)}` });
   await emit("plans.tick", {}, { dedupeKey: `plans:${every(60)}` });
-  for (const m of await dueExternalScans()) await emit("external.scan", { mission_id: m.id }, { dedupeKey: `ext:${m.id}:${m.bucket}` });
 }
 
 export const HANDLERS: Record<string, Handler> = {
@@ -100,10 +93,8 @@ export const HANDLERS: Record<string, Handler> = {
   "payment.process": (p) => processPayment(s(p.transaction_id)),
   "payout.process": (p) => processPayout(s(p.transaction_id)),
   "wishlist.scan": (p) => scanWishlists(p.id ? s(p.id) : undefined),
-  "external.scan": (p) => scanExternal(s(p.mission_id)),
-  "postings.sync": (p) => syncPostings(p.listing_id ? s(p.listing_id) : undefined),
   "notifications.deliver": () => deliverNotifications(),
-  "plans.tick": async () => { for (const id of await renewSandboxPlans()) await syncFloorsFor(id); await sweepTrials(); await runUpgradePlans(); await adviseSellers(); await forgetOldSearches(); },
+  "plans.tick": async () => { for (const id of await renewSandboxPlans()) await syncFloorsFor(id); await sweepTrials(); await runUpgradePlans(); await adviseSellers(); },
   "shipping.sweep": () => sweepShipping(),
   "plan.reprice": (p) => repricePro(s(p.user_id)),
   "trial.notice": (p) => onTrialNotice(s(p.user_id), p.kind as "ending" | "ended"),

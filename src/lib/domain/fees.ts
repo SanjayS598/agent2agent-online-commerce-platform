@@ -11,7 +11,7 @@ export function taxBpsFor(region?: string | null) {
 
 /**
  * What a sale costs the seller. One rate up to `tierCents`, a lower one on the part above it, like tax brackets,
- * so a higher price never leaves the seller with less. A plain number is a flat rate, used for other marketplaces.
+ * so a higher price never leaves the seller with less. A plain number is a flat rate.
  */
 export interface FeeRate { bps: number; overBps: number; tierCents: number }
 export type Fee = number | FeeRate;

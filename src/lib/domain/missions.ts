@@ -79,7 +79,6 @@ export async function createBuyMission(userId: string, s: BuySpec) {
   must(await db().from("intent_private").insert({ intent_id: intent.id, user_id: userId, max_total_cents: s.maxTotalCents, target_cents: s.targetCents ?? null }), "intent private");
   await logActivity({ userId, agentId: agent.id, type: "mission.created", title: `New buying mission: ${s.title}`, detail: `Budget ${usd(s.maxTotalCents)} all-in. Searching listings and publishing demand.`, refs: { mission_id: mission.id } });
   await emit("buying_intent.created", { intent_id: intent.id }, { dedupeKey: `intent:${intent.id}` });
-  await emit("external.scan", { mission_id: mission.id }, { delayMs: 1000, dedupeKey: `ext:${mission.id}` });
   return { mission, intentId: intent.id as string };
 }
 

@@ -40,11 +40,8 @@ export default function Terms() {
         <p>The buyer, the seller or both pay for shipping, as agreed in the deal. The price covers the carrier&apos;s label, insurance on items worth $200 or more, and the card cost of collecting it. We don&apos;t add a margin.</p>
         <p>Sellers give the weight and size of the packed box. If the carrier charges more because those were wrong, the seller pays the difference. A seller also pays for shipping both ways when an item is returned because it wasn&apos;t as described, or when a dispute or chargeback about a shipped item is decided for the buyer. We take what a seller owes from their payout, their saved card or a later payout.</p>
       </Section>
-      <Section title="Buying on other marketplaces">
-        <p>When nothing on Amidly fits, your agent searches other sites and writes offers for you to send. An offer you send there is yours, under that site&apos;s rules. On some sites it commits you to buy if the seller accepts. You pay and get help there, not here, and people on those sites may not be using an agent.</p>
-      </Section>
-      <Section title="Selling on other marketplaces">
-        <p>You can post an Amidly listing on other sites. Those sales happen under that site&apos;s rules, fees and protections, not ours. We take the item down there for you where the site allows it and tell you to do it where it doesn&apos;t, but this can take a few minutes or fail. If you connect eBay and let your agent sell without asking, your agent can accept and counter offers there inside your minimum, and those answers commit you. What eBay keeps is our estimate, so check it. If an item sells twice, you&apos;re responsible for canceling one of the sales promptly.</p>
+      <Section title="Listings you import">
+        <p>Only import items you own and are free to sell, with words and photos you have the right to use. If an item is still for sale somewhere else, take it down there as soon as it has a buyer here. We don&apos;t do that for you, and if an item sells twice, you&apos;re responsible for canceling one of the sales promptly.</p>
       </Section>
       <Section title="Payouts">
         <p>The seller is paid after the buyer confirms the item, or three days after delivery without a problem being reported. We can hold a payout while a return, dispute or safety review is open.</p>

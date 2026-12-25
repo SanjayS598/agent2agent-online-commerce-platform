@@ -10,7 +10,6 @@ import { log } from "@/lib/log";
 import { usd } from "@/lib/money";
 import { emit } from "./events";
 import { logActivity, notify } from "./activity";
-import { bindingOfferOut } from "./outside";
 import { insuranceCost, quoteDeal, returnFault, returnRefund, shippingCharge, splitShipping } from "./fees";
 import { recordObservation } from "./pricing";
 import { effectiveAutonomy, limitCrossed, resumeBuyerMission } from "./negotiation/engine";
@@ -30,15 +29,12 @@ export type PurchaseDecision = { mode: "autonomous" } | { mode: "approval"; reas
 
 export function evaluatePurchase(input: {
   autonomy: "scout" | "negotiate" | "autonomous"; perms: Permissions; category: string; totalCents: number; shippingCents: number; sellerReputation?: number;
-  /** Another marketplace where this mission already has an offer that binds if the seller accepts. */
-  offerOutOn?: string | null;
 }): PurchaseDecision {
   const { perms } = input;
   if (perms.purchasing_paused_until && new Date(perms.purchasing_paused_until) > new Date()) return { mode: "blocked", reason: "Purchasing is paused" };
   if (perms.restricted_categories.includes(input.category)) return { mode: "blocked", reason: `${input.category} is a restricted category` };
   if (input.autonomy !== "autonomous") return { mode: "approval", reason: "Your agent is set to negotiate and ask before buying" };
   if (!perms.auto_purchase_enabled) return { mode: "approval", reason: "Automatic purchases are turned off" };
-  if (input.offerOutOn) return { mode: "approval", reason: `You also have an offer out on ${input.offerOutOn}, so this could be a second one` };
   if (perms.auto_purchase_categories.length && !perms.auto_purchase_categories.includes(input.category)) return { mode: "approval", reason: `Automatic purchases aren't enabled for ${input.category}` };
   if (perms.min_seller_reputation > 0 && input.sellerReputation !== undefined && input.sellerReputation < Number(perms.min_seller_reputation)) return { mode: "approval", reason: `This seller is rated ${input.sellerReputation.toFixed(1)}, below your ${Number(perms.min_seller_reputation).toFixed(1)} minimum` };
   if (input.totalCents > perms.max_per_transaction_cents) return { mode: "approval", reason: `Total ${usd(input.totalCents)} is above your ${usd(perms.max_per_transaction_cents)} per-purchase limit` };
@@ -122,9 +118,6 @@ export async function commitDeal(negotiationId: string) {
   const res = must(await db().rpc("reserve_listing", { p_listing: l.id, p_negotiation: n.id, p_buyer: n.buyer_user_id, p_ttl_minutes: 90 }), "reserve") as { ok: boolean; code?: string; reservation_id?: string };
   if (!res.ok) return abort(res.code === "already_reserved" || res.code === "listing_unavailable" ? "The item was just reserved by another buyer." : `Reservation failed (${res.code}).`);
 
-  // It's spoken for, so it comes down from other marketplaces right away.
-  await emit("postings.sync", { listing_id: l.id }, { dedupeKey: `postings:${l.id}:${res.reservation_id}` });
-
   // Buyers offering within 3% of this deal, counted before their negotiations close.
   const { data: near } = await db().from("negotiations").select("id").eq("listing_id", l.id).neq("id", n.id).in("status", OPEN_NEGOTIATION).gte("last_buyer_cents", Math.floor(n.agreed_cents * 0.97));
 
@@ -137,7 +130,7 @@ export async function commitDeal(negotiationId: string) {
   }
 
   // 4. Authorization (both sides), then spending reservation.
-  const buyerDecision = evaluatePurchase({ autonomy: effectiveAutonomy(buyerAgent, buyerMission), perms: buyerPerms, category: l.category, totalCents: quote.totalCents, shippingCents: splitShipping(shipping, payer).buyer, sellerReputation: Number(sellerAgent.reputation_score), offerOutOn: await bindingOfferOut(n.buyer_mission_id) });
+  const buyerDecision = evaluatePurchase({ autonomy: effectiveAutonomy(buyerAgent, buyerMission), perms: buyerPerms, category: l.category, totalCents: quote.totalCents, shippingCents: splitShipping(shipping, payer).buyer, sellerReputation: Number(sellerAgent.reputation_score) });
   if (buyerDecision.mode === "blocked") {
     await db().rpc("release_listing", { p_reservation: res.reservation_id, p_reason: "released" });
     return abort(`Purchase blocked: ${buyerDecision.reason}.`);

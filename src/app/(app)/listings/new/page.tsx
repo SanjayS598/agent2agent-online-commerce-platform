@@ -5,7 +5,7 @@ import { feeFor } from "@/lib/domain/plans";
 import { typicalShipping } from "@/lib/domain/shipping";
 import { defaultBox, defaultWeight, parcelFor } from "@/lib/shipping/parcel";
 import { mediaUrl } from "@/lib/server/queries";
-import { PageHeader } from "@/components/ui";
+import { Button, PageHeader } from "@/components/ui";
 import { ListingForm, type ListingPrefill } from "@/components/app/listing-form";
 
 export const metadata = { title: "New listing" };
@@ -30,7 +30,7 @@ export default async function NewListing({ searchParams }: { searchParams: Promi
   };
   return (
     <>
-      <PageHeader title="Sell something" description="You write the listing. Once it's published, your agent deals with buyers' agents: questions, offers, payment and shipping." />
+      <PageHeader title="Sell something" description="You write the listing. Once it's published, your agent deals with buyers' agents: questions, offers, payment and shipping." actions={sp.item || sp.mission ? undefined : <Button variant="secondary" href="/listings/import">Import from another site</Button>} />
       <ListingForm prefill={prefill} feeRate={feeRate} pickupRate={pickupRate} shipping={Object.fromEntries(ship)} categories={CATEGORIES.map((c) => ({ slug: c.slug, name: c.name, questions: c.questions, subs: SUBCATEGORIES[c.slug] ?? [], box: defaultBox(c.slug), pounds: Math.round(defaultWeight(c.slug) / 1.6) / 10 }))} />
     </>
   );

@@ -34,9 +34,9 @@ export default async function MyListings({ searchParams }: { searchParams: Promi
   const count = (k: string) => (all ?? []).filter((l) => IN[k].includes(l.status)).length;
   return (
     <>
-      <PageHeader title="My listings" description="What you're selling, and who your agent is talking to about it." actions={<><Button variant="secondary" href="/missions/new?kind=liquidate">Sell several at once</Button><Button href="/listings/new"><Plus className="size-4" strokeWidth={3} />New listing</Button></>} />
+      <PageHeader title="My listings" description="What you're selling, and who your agent is talking to about it." actions={<><Button variant="secondary" href="/listings/import">Import listings</Button><Button variant="secondary" href="/missions/new?kind=liquidate">Sell several at once</Button><Button href="/listings/new"><Plus className="size-4" strokeWidth={3} />New listing</Button></>} />
       <TabLinks tabs={TABS.map(([k, label]) => ({ href: k === "live" ? "/listings" : `/listings?show=${k}`, label, count: count(k) }))} active={show === "live" ? "/listings" : `/listings?show=${show}`} />
-      {!rows.length ? <EmptyState title={show === "live" ? "Nothing for sale" : "Nothing here"} body="Write one listing and your agent takes it from there: questions, offers, payment and the shipping label." action={<Button href="/listings/new">Sell something</Button>} /> : (
+      {!rows.length ? <EmptyState title={show === "live" ? "Nothing for sale" : "Nothing here"} body="Write one listing and your agent takes it from there: questions, offers, payment and the shipping label." action={<div className="flex flex-wrap gap-2"><Button href="/listings/new">Sell something</Button><Button variant="secondary" href="/listings/import">Import from another site</Button></div>} /> : (
         <ul className="snap space-y-1">
           {rows.map((l) => {
             const lp = (Array.isArray(l.listing_private) ? l.listing_private[0] : l.listing_private) as { min_net_cents: number | null; auto_sell: boolean; publish_after_mission: string | null } | null;

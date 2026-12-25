@@ -19,10 +19,13 @@ export async function cleanPhoto(f: File): Promise<File> {
 }
 
 /** Uploads to the caller's private media folder through a one-time signed URL. Returns the storage path. */
-export async function uploadMedia(original: File): Promise<string> {
+export const uploadMedia = (original: File) => send(original, false);
+/** The same, for callers that show or retry errors themselves. */
+export const uploadQuietly = (original: File) => send(original, true);
+async function send(original: File, quiet: boolean): Promise<string> {
   const f = await cleanPhoto(original);
   if (f.size > 15 * 1024 * 1024) throw new Error(`${f.name} is over 15 MB`);
-  const { path, token } = await api<{ path: string; token: string }>("/api/uploads", { body: { contentType: f.type, size: f.size } });
+  const { path, token } = await api<{ path: string; token: string }>("/api/uploads", { quiet, body: { contentType: f.type, size: f.size } });
   const { error } = await supabaseBrowser().storage.from("media").uploadToSignedUrl(path, token, f, { contentType: f.type });
   if (error) throw error;
   return path;

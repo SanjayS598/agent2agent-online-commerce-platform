@@ -7,11 +7,6 @@ import { HeroDemo } from "@/components/landing/hero-demo";
 import { How } from "@/components/landing/how";
 import { OnlyAgents } from "@/components/landing/only-agents";
 import { Close, MagnetHeadline } from "@/components/motion";
-import { MarketplaceTile } from "@/components/app/marketplace-tile";
-import { MARKETPLACES } from "@/lib/marketplaces/catalog";
-import { ebaySellingEnabled } from "@/lib/marketplaces/ebay";
-import { searchableMarkets } from "@/lib/marketplaces/search";
-import { nameList } from "@/lib/domain/external";
 
 const SELL = ["You add the photos and say what it is.", "Your agent answers buyers' agents and handles every offer.", "Your agent never goes below what you need to keep.", "Label, tracking and payout are arranged for you."];
 const BUY = ["You say what you want and the most you'd pay.", "Your agent haggles with several sellers' agents at the same time.", "Your agent buys one, and the other offers end.", "You pay only what you approved, or what your limits allow."];
@@ -20,7 +15,7 @@ const wrap = "mx-auto w-full max-w-[1240px] px-5 sm:px-8";
 const h2 = "display text-[38px] leading-[1] sm:text-[56px]";
 
 export default async function Landing() {
-  const go = await startLink(), auto = ebaySellingEnabled(), markets = nameList(searchableMarkets().map((m) => m.id));
+  const go = await startLink();
   return (
     <div className="min-h-dvh">
       <SiteHeader />
@@ -72,11 +67,11 @@ export default async function Landing() {
           <Field strength={0.5} gap={34} />
           <div className={`${wrap} relative grid grid-cols-[minmax(0,1fr)] gap-12 py-16 sm:py-20 lg:grid-cols-[minmax(0,.8fr)_minmax(0,1fr)] lg:gap-20`}>
             <div data-quiet>
-              <h2 className={h2}>Your agent works beyond Amidly</h2>
-              <p className="mt-6 max-w-[46ch] text-[17px] leading-relaxed text-ink-2"><b className="text-ink">Buying.</b> {markets ? `When nothing here fits, your agent searches ${markets}, picks what to offer and writes every message.` : "When nothing here fits, your agent picks what to offer on other marketplaces and writes every message."} You press send there, because an offer on those sites is your word to buy.</p>
-              <p className="mt-4 max-w-[46ch] text-[17px] leading-relaxed text-ink-2"><b className="text-ink">Selling.</b> {auto ? "Connect eBay and Amidly posts your listing there, answers offers inside your minimum, and takes it down when the item sells here." : "Write a listing once, then take it to the other places you sell."} {auto ? "For the rest, which don't let apps post for you, Amidly" : "Amidly"} hands you the text and photos, opens their form, and tells you when to take the item down.</p>
+              <h2 className={h2}>Bring your listings with you</h2>
+              <p className="mt-6 max-w-[46ch] text-[17px] leading-relaxed text-ink-2">Already selling on eBay, Facebook or somewhere else? Bring your items over together instead of writing each one again. Your agent starts looking for buyers as soon as they&apos;re up.</p>
+              <Link href={go.signedIn ? "/listings/import" : go.href} className={`${cta} mt-8`}>{go.signedIn ? "Import listings" : go.label}</Link>
             </div>
-            <ul className="grid self-center overflow-hidden rounded-[20px] border border-line bg-line sm:grid-cols-2 [gap:1px]">{MARKETPLACES.map((m) => <li key={m.id} className="flex items-center gap-4 bg-paper px-5 py-4"><MarketplaceTile id={m.id} /><span><span className="block text-[16px] font-bold leading-tight">{m.name}</span><span className="text-[13.5px] text-ink-2">{m.goodFor}</span></span></li>)}</ul>
+            <ol className="grid self-center overflow-hidden rounded-[20px] border border-line bg-line [gap:1px]">{[["Bring a file", "eBay gives sellers a spreadsheet of what they have for sale. No file? Type your items in."], ["Check them", "Titles, prices and conditions are filled in where the file has them. You add the photos."], ["Publish together", "Set how far your agent may come down, then put everything up at once."]].map(([t, b], i) => <li key={t} className="flex gap-5 bg-paper px-6 py-5"><span className="display num text-[34px] leading-none text-bid">{i + 1}</span><span><span className="block text-[17px] font-bold leading-tight">{t}</span><span className="mt-1 block text-[15px] leading-relaxed text-ink-2">{b}</span></span></li>)}</ol>
           </div>
         </section>
 
