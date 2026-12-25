@@ -3,6 +3,7 @@ import { route, zText, bad, forbidden } from "@/lib/server/http";
 import { db } from "@/lib/supabase/admin";
 import { saveAiConnection } from "@/lib/domain/account";
 import { testConnection } from "@/lib/ai/gateway";
+import { autoModels } from "@/lib/ai/auto";
 import { checkBaseUrl } from "@/lib/ai/endpoints";
 
 export const GET = route({}, async ({ userId }) => {
@@ -23,7 +24,7 @@ export const POST = route({
   if (via !== "session") throw forbidden();
   if (body.provider === "openai_compatible") {
     if (!body.baseUrl) throw bad("A base URL is required for OpenAI-compatible endpoints.");
-    if (!body.model) throw bad("Pick a model.");
+    if (!body.model && !autoModels(body.provider, body.baseUrl).length) throw bad("Pick a model.");
   } else if (body.apiKey.length < 8) throw bad("Paste your API key.");
   if (body.baseUrl) { const err = checkBaseUrl(body.baseUrl); if (err) throw bad(err, "bad_endpoint"); }
   const t = await testConnection(body.provider, body.apiKey, body.model, body.baseUrl);

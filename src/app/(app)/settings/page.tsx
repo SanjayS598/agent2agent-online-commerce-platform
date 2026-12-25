@@ -2,6 +2,7 @@ import { requirePageUser , pageAgent } from "@/lib/server/auth";
 import { db } from "@/lib/supabase/admin";
 import { CATEGORIES } from "@/lib/catalog";
 import { usd } from "@/lib/money";
+import { feeForPlan, planFor, usesOwnAi } from "@/lib/domain/plans";
 import { emailEnabled } from "@/lib/domain/delivery";
 import { LocalTime } from "@/components/local-time";
 import { serverEnv } from "@/lib/env";
@@ -14,7 +15,7 @@ import { AddressSettings, AiSettings, DataSettings, DeveloperSettings, Notificat
 export const metadata = { title: "Settings" };
 const TABS = [["profile", "Profile"], ["agent", "Agent"], ["permissions", "Spending"], ["memory", "Memory"], ["notifications", "Notifications"], ["addresses", "Addresses"], ["ai", "AI provider"], ["developer", "API keys"], ["activity", "Activity"], ["data", "Account"]] as const;
 
-const LABEL: Record<string, string> = { max_per_transaction_cents: "Per purchase", daily_limit_cents: "Per day", weekly_limit_cents: "Per week", monthly_limit_cents: "Per month", max_shipping_cents: "Shipping", approval_threshold_cents: "Ask above", max_outstanding_cents: "Promised at once", min_seller_reputation: "Seller rating", auto_purchase_enabled: "Buying without asking", auto_sale_enabled: "Selling without asking", auto_purchase_categories: "Categories it may buy on its own", restricted_categories: "Categories it never buys", default_payment_method_id: "Default card", default_payout_account_id: "Default bank account" };
+const LABEL: Record<string, string> = { max_per_transaction_cents: "Per purchase", daily_limit_cents: "Per day", weekly_limit_cents: "Per week", monthly_limit_cents: "Per month", max_shipping_cents: "Shipping", approval_threshold_cents: "Ask above", max_outstanding_cents: "Promised at once", min_seller_reputation: "Seller rating", auto_purchase_enabled: "Buying without asking", auto_sale_enabled: "Selling without asking", auto_purchase_categories: "Categories your agent may buy without asking", restricted_categories: "Categories your agent never buys", default_payment_method_id: "Default card", default_payout_account_id: "Default bank account" };
 function describe(before: Record<string, unknown>, after: Record<string, unknown>) {
   const show = (k: string, v: unknown) => k.endsWith("_cents") ? usd(Number(v)) : typeof v === "boolean" ? (v ? "on" : "off") : String(v);
   return Object.keys(LABEL).filter((k) => JSON.stringify(before?.[k]) !== JSON.stringify(after?.[k])).map((k) => (Array.isArray(after[k]) || k.endsWith("_id") ? `${LABEL[k]} changed` : `${LABEL[k]} from ${show(k, before[k])} to ${show(k, after[k])}`)).join(", ");
@@ -24,9 +25,9 @@ function ActivityLog({ events }: { events: { id: string; title: string; detail: 
   return <ul className="snap space-y-4">{events.map((e) => <li key={e.id} className="grid gap-x-5 sm:grid-cols-[150px_1fr]"><span className="num text-[14px] text-ink-2"><LocalTime at={e.created_at} /></span><span><span className="block text-[15.5px] font-bold">{e.title}</span>{e.detail && <span className="text-[14px] text-ink-2">{e.detail}</span>}</span></li>)}</ul>;
 }
 
-export default async function Settings({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+export default async function Settings({ searchParams }: { searchParams: Promise<{ tab?: string; connect?: string }> }) {
   const user = await requirePageUser();
-  const requested = (await searchParams).tab;
+  const sp = await searchParams, requested = sp.tab;
   const tab = TABS.find(([k]) => k === requested)?.[0] ?? "agent";
   const agent = await pageAgent(user.id);
   let body: React.ReactNode = null;
@@ -43,12 +44,14 @@ export default async function Settings({ searchParams }: { searchParams: Promise
     case "addresses": { const { data } = await db().from("user_addresses").select("id, kind, label, name, line1, line2, city, region, postal_code, is_default").eq("user_id", user.id).order("created_at"); body = <AddressSettings addresses={data ?? []} defaultName={user.displayName} />; break; }
     case "ai": {
       const since = new Date(); since.setDate(1); since.setHours(0, 0, 0, 0);
-      const [{ data: conns }, { data: usage }] = await Promise.all([
+      const [{ data: conns }, { data: usage }, plan, ownAi] = await Promise.all([
         db().from("ai_provider_connections").select("id, provider, label, model, base_url, credential_hint, status, is_default, fallback_authorized, last_error").eq("user_id", user.id).order("created_at"),
-        db().from("provider_usage").select("connection_id, input_tokens, output_tokens").eq("user_id", user.id).gte("created_at", since.toISOString()),
+        db().from("provider_usage").select("connection_id, input_tokens, output_tokens, cost_micros").eq("user_id", user.id).gte("created_at", since.toISOString()),
+        planFor(user.id), usesOwnAi(user.id),
       ]);
-      const u: Record<string, number> = {}; for (const r of usage ?? []) if (r.connection_id) u[r.connection_id] = (u[r.connection_id] ?? 0) + r.input_tokens + r.output_tokens;
-      body = <AiSettings conns={conns ?? []} usage={u} platformAi={!!serverEnv.anthropicKey} localAllowed={serverEnv.aiAllowLocalEndpoints} />; break;
+      const u: Record<string, { tokens: number; micros: number }> = {};
+      for (const r of usage ?? []) if (r.connection_id) { const x = (u[r.connection_id] ??= { tokens: 0, micros: 0 }); x.tokens += r.input_tokens + r.output_tokens; x.micros += r.cost_micros; }
+      body = <AiSettings conns={conns ?? []} usage={u} platformAi={!!serverEnv.anthropicKey} localAllowed={serverEnv.aiAllowLocalEndpoints} connect={sp.connect} fees={{ plan: feeForPlan(plan), own: feeForPlan(plan, true), using: ownAi }} />; break;
     }
     case "developer": { const { data } = await db().from("external_agent_credentials").select("id, name, key_prefix, scopes, last_used_at, expires_at, revoked_at, created_at").eq("user_id", user.id).order("created_at", { ascending: false }); body = <DeveloperSettings keys={data ?? []} />; break; }
     case "data": body = <DataSettings agentStopped={agent.status !== "active"} />; break;

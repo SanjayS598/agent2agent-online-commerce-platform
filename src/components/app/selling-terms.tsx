@@ -37,7 +37,7 @@ export function SellingTerms({ value: t, onChange, ships = true }: { value: Term
       </div>
       <Reveal show={t.strategy === "deadline"}><Field label="Sold by" className="max-w-[240px]"><Input type="date" value={t.deadline} min={new Date(Date.now() + 864e5).toISOString().slice(0, 10)} onChange={(e) => set("deadline", e.target.value)} /></Field></Reveal>
       <div className="divide-y-2 divide-line border-y-2 border-line">
-        <Switch checked={t.autoSell} onCheckedChange={(v) => set("autoSell", v)} label="Accept good offers without asking me" description="Only at or above your minimum, and only if your agent is allowed to sell on its own in Settings." />
+        <Switch checked={t.autoSell} onCheckedChange={(v) => set("autoSell", v)} label="Accept good offers without asking me" description="Only at or above your minimum, and only if you've allowed selling without asking in Settings." />
         {t.strategy !== "fixed" && <div>
           <Switch checked={t.allowAutoReduce} onCheckedChange={(v) => set("allowAutoReduce", v)} label="Lower the price automatically" description="On the schedule you choose. Never below your minimum." />
           <Reveal show={t.allowAutoReduce}>

@@ -33,8 +33,10 @@ export function parseJson<T>(text: string, schema: z.ZodType<T>): T {
 /** Maps an HTTP status to the gateway's error kinds. */
 export function httpError(status: number, body: string): ProviderError {
   const detail = body.replace(/\s+/g, " ").slice(0, 200);
+  if (status === 402 || /insufficient_quota/.test(body)) return new ProviderError("This account has no credit left.", "credit");
+  if (status === 403 && /model/i.test(body)) return new ProviderError(`This key can't use that model. ${detail}`, "no_model");
   if (status === 401 || status === 403) return new ProviderError("The provider rejected this key.", "auth");
   if (status === 429) return new ProviderError("rate limited", "rate_limit");
-  if (status === 404) return new ProviderError(`Model or endpoint not found. ${detail}`, "other");
+  if (status === 404) return new ProviderError(`Model or endpoint not found. ${detail}`, "no_model");
   return new ProviderError(`HTTP ${status}: ${detail}`, status >= 500 ? "unavailable" : "other");
 }

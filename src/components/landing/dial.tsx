@@ -3,9 +3,9 @@ import { useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 
 const MODES = [
-  { name: "Scout", line: "Looks, and tells you.", does: ["Searches listings", "Values what you own", "Tells you what it found"], cannot: "It never sends an offer." },
+  { name: "Scout", line: "Looks, and tells you.", does: ["Searches listings", "Values what you own", "Tells you what turned up"], cannot: "Your agent never sends an offer." },
   { name: "Negotiate", line: "Haggles, then asks.", does: ["Everything Scout does", "Bargains with several sellers", "Brings you the best deal"], cannot: "Nothing is agreed until you say so." },
-  { name: "Autonomous", line: "Closes it, inside your limits.", does: ["Everything Negotiate does", "Agrees and pays by itself", "Arranges delivery"], cannot: "Anything over your limits comes back to you." },
+  { name: "Autonomous", line: "Closes the deal, inside your limits.", does: ["Everything Negotiate does", "Agrees and pays without asking", "Arranges delivery"], cannot: "Anything over your limits comes back to you." },
 ];
 /** The autonomy dial, to try before signing up. */
 export function Dial() {

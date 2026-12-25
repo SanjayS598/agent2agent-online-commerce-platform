@@ -5,7 +5,7 @@ import { emit } from "@/lib/domain/events";
 import { logActivity } from "@/lib/domain/activity";
 import { assertAllowed, publishListing } from "@/lib/domain/missions";
 import { withdrawListing } from "@/lib/domain/postings";
-import { feeBpsFor } from "@/lib/domain/plans";
+import { feeFor } from "@/lib/domain/plans";
 import { floorPrice, typicalSellerShipping } from "@/lib/domain/selling";
 import { minPriceForNet, sellerNet } from "@/lib/domain/fees";
 import { usd } from "@/lib/money";
@@ -42,7 +42,7 @@ export const PATCH = route({
       const strategy = body.strategy ?? l.strategy, deadline = body.deadlineAt === undefined ? l.deadline_at : body.deadlineAt;
       if (strategy === "deadline" && !deadline) throw bad("Choose the date you need it sold by.");
       const price = body.priceCents ?? l.price_cents, payer = body.shippingPayer ?? l.shipping_payer;
-      const [fee, ship] = await Promise.all([feeBpsFor(userId), typicalSellerShipping({ ...l, shipping_payer: payer })]);
+      const [fee, ship] = await Promise.all([feeFor(userId, { pickup: !l.ships }), typicalSellerShipping({ ...l, shipping_payer: payer })]);
       const minNet = body.minNetCents ?? lp.min_net_cents;
       const floor = minNet ? minPriceForNet(minNet, fee, ship) : floorPrice(lp, fee, ship);
       if (floor > price) throw bad(minNet ? `At ${usd(price)} you'd receive about ${usd(sellerNet(price, fee, ship))}, which is under your ${usd(minNet)} minimum.` : "Your minimum can't be above the asking price.", "min_above_price");

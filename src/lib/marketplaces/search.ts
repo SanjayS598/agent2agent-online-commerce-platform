@@ -5,13 +5,13 @@ import { log } from "@/lib/log";
 import { sha256 } from "@/lib/security/crypto";
 import { conditionRank, type Condition } from "@/lib/catalog";
 import { ebayAppToken, ebayHosts } from "./ebay";
-import { fits, isSpare, landed, rankOutside, searchText, wanted } from "./fit";
+import { closeness, fits, isInstrument, isSpare, landed, musicGear, rankOutside, searchText, wanted } from "./fit";
 
 export interface OutsideOffer { source: string; externalId: string; title: string; priceCents: number; shippingCents: number | null; condition: string | null; sellerRating: number | null; takesOffers: boolean; image: string | null; url: string }
 export interface OutsideResult { key: string; offers: OutsideOffer[]; sources: string[]; fetchedAt: string }
 interface Query { text: string; maxCents: number | null; minCents: number; minCondition: Condition }
 /** A marketplace reached through its official API. Never a scraper. */
-interface Source { id: string; name: string; enabled(): boolean; search(q: Query): Promise<OutsideOffer[]> }
+interface Source { id: string; name: string; enabled(): boolean; /** Whether this site sells this kind of thing at all. */ sells(text: string): boolean; search(q: Query): Promise<OutsideOffer[]> }
 
 const cents = (v?: string | number | null) => (v === undefined || v === null || Number.isNaN(Number(v)) ? null : Math.round(Number(v) * 100));
 const on = (host: string, url?: string) => !!url && new RegExp(`^https://([\\w-]+\\.)*${host.replace(/\./g, "\\.")}/`).test(url);
@@ -20,7 +20,7 @@ const on = (host: string, url?: string) => !!url && new RegExp(`^https://([\\w-]
 const tidyTitle = (t: string) => t.replace(/^(\S+)\s+(?=\1\b)/i, "").trim().slice(0, 200);
 interface EbayItem { itemId: string; title: string; price?: { value: string; currency: string }; shippingOptions?: { shippingCost?: { value: string } }[]; condition?: string; seller?: { feedbackPercentage?: string }; buyingOptions?: string[]; image?: { imageUrl?: string }; itemWebUrl: string; itemAffiliateWebUrl?: string }
 const ebay: Source = {
-  id: "ebay", name: "eBay", enabled: () => !!(serverEnv.ebayClientId && serverEnv.ebayClientSecret),
+  id: "ebay", name: "eBay", enabled: () => !!(serverEnv.ebayClientId && serverEnv.ebayClientSecret), sells: () => true,
   async search({ text, maxCents, minCents, minCondition }) {
     const url = new URL(`${ebayHosts().api}/buy/browse/v1/item_summary/search`);
     const filter = [maxCents || minCents ? `price:[${minCents ? (minCents / 100).toFixed(2) : ""}..${maxCents ? (maxCents / 100).toFixed(2) : ""}],priceCurrency:USD` : "", "buyingOptions:{FIXED_PRICE}", `conditions:{${minCondition === "new" ? "NEW" : "NEW|USED"}}`].filter(Boolean).join(",");
@@ -39,14 +39,15 @@ interface ReverbItem { id: number; title: string; price?: { amount_cents: number
 const REVERB_RANK: Record<string, number> = { "brand-new": 5, mint: 4, "b-stock": 4, excellent: 4, "very-good": 3, good: 3, fair: 2, poor: 1, "non-functioning": 0 };
 /** Reverb's listing search is open and needs no key. It covers music gear and audio. */
 const reverb: Source = {
-  id: "reverb", name: "Reverb", enabled: () => serverEnv.reverbSearch,
+  id: "reverb", name: "Reverb", enabled: () => serverEnv.reverbSearch, sells: (text) => musicGear(text) !== "no",
   async search({ text, maxCents, minCents, minCondition }) {
     const url = new URL(`${serverEnv.reverbHost}/api/listings`);
     url.search = new URLSearchParams({ query: text.slice(0, 100), per_page: "50", ...(minCents ? { price_min: (minCents / 100).toFixed(2) } : {}), ...(maxCents ? { price_max: (maxCents / 100).toFixed(2) } : {}) }).toString();
     const r = await fetch(url, { signal: AbortSignal.timeout(10_000), headers: { accept: "application/hal+json", "content-type": "application/hal+json", "accept-version": "3.0", "x-display-currency": "USD", "x-shipping-region": "US_CON", "user-agent": "marketplace-search/1.0" } });
     if (!r.ok) throw new Error(`Reverb search failed (${r.status})`);
     const { listings = [] } = (await r.json()) as { listings?: ReverbItem[] };
-    return listings.filter((i) => i.price?.currency === "USD" && !i.auction && (i.state?.slug ?? "live") === "live" && on("reverb.com", i._links.web?.href) && !(i.categories?.length && i.categories.some((c) => isSpare(c.full_name, text))) && (REVERB_RANK[i.condition?.slug ?? ""] ?? 3) >= Math.max(1, conditionRank(minCondition))).map((i) => ({
+    const sure = musicGear(text) === "yes";
+    return listings.filter((i) => (sure || (closeness(text, i.title) === 1 && !!i.categories?.some((c) => isInstrument(c.full_name)))) && i.price?.currency === "USD" && !i.auction && (i.state?.slug ?? "live") === "live" && on("reverb.com", i._links.web?.href) && !(i.categories?.length && i.categories.some((c) => isSpare(c.full_name, text))) && (REVERB_RANK[i.condition?.slug ?? ""] ?? 3) >= Math.max(1, conditionRank(minCondition))).map((i) => ({
       source: "reverb", externalId: String(i.id), title: tidyTitle(i.title), priceCents: i.price!.amount_cents, shippingCents: i.shipping?.rates?.find((x) => x.region_code === "US_CON")?.rate.amount_cents ?? null, condition: i.condition?.display_name ?? null,
       sellerRating: null, takesOffers: !!i.offers_enabled, image: on("rvb-img.reverb.com", i._links.photo?.href) ? i._links.photo!.href : null, url: i._links.web!.href,
     }));
@@ -55,14 +56,16 @@ const reverb: Source = {
 
 const SOURCES = [ebay, reverb];
 export const searchableMarkets = () => SOURCES.filter((s) => s.enabled()).map((s) => ({ id: s.id, name: s.name }));
+/** The connected marketplaces that could have this. Reverb is never asked for a phone. */
+export const marketsFor = (text: string) => SOURCES.filter((s) => s.enabled() && s.sells(text)).map((s) => ({ id: s.id, name: s.name }));
 export const SOURCE_NAME: Record<string, string> = Object.fromEntries(SOURCES.map((s) => [s.id, s.name]));
 
 const FRESH_MS = 20 * 60_000;
 const running = new Map<string, Promise<OutsideResult>>();
 /** Asks every connected marketplace, keeps what really fits, and remembers the answer for twenty minutes. */
 export function searchOutside(q: Query): Promise<OutsideResult> {
-  const live = SOURCES.filter((s) => s.enabled()), words = wanted(q.text);
-  const key = sha256(JSON.stringify([words, q.maxCents, q.minCents, q.minCondition, live.map((s) => s.id)])).slice(0, 40);
+  const live = SOURCES.filter((s) => s.enabled() && s.sells(q.text)), words = wanted(q.text);
+  const key = sha256(JSON.stringify([2, words, q.maxCents, q.minCents, q.minCondition, live.map((s) => s.id)])).slice(0, 40);
   if (!live.length || !words.length) return Promise.resolve({ key, offers: [], sources: [], fetchedAt: new Date().toISOString() });
   const busy = running.get(key);
   if (busy) return busy;

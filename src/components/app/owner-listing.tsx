@@ -3,12 +3,12 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { api, usd } from "@/lib/client/api";
-import { sellerNet } from "@/lib/domain/fees";
+import { type Fee, sellerNet } from "@/lib/domain/fees";
 import { Button, Dialog, Field, Input, MoneyInput, Textarea } from "@/components/ui";
 import { SellingTerms, termsBody, type Terms } from "./selling-terms";
 import { RecommendPrice } from "./recommend-price";
 
-export interface OwnerListing { id: string; title: string; description: string; defects: string[]; accessories: string[]; category: string; productKey: string | null; condition: string; specs: Record<string, string | number>; ships: boolean; shippingPayer: string; status: string; priceCents: number; minNetCents: number; feeBps: number; sellerShippingCents: number; terms: Terms; waiting: boolean; advice: { priceCents: number; reason: string } | null }
+export interface OwnerListing { id: string; title: string; description: string; defects: string[]; accessories: string[]; category: string; productKey: string | null; condition: string; specs: Record<string, string | number>; ships: boolean; shippingPayer: string; status: string; priceCents: number; minNetCents: number; feeRate: Fee; sellerShippingCents: number; terms: Terms; waiting: boolean; advice: { priceCents: number; reason: string } | null }
 
 export function OwnerListingControls({ l }: { l: OwnerListing }) {
   const router = useRouter();
@@ -23,7 +23,7 @@ export function OwnerListingControls({ l }: { l: OwnerListing }) {
     try { await api(`/api/listings/${l.id}`, { method: "PATCH", body }); toast.success(msg); setOpen(null); router.refresh(); } catch { /* the toast says why */ } finally { setBusy(null); }
   }
   const editable = ["active", "draft", "withdrawn"].includes(l.status);
-  const net = price ? sellerNet(price, l.feeBps, l.sellerShippingCents) : 0;
+  const net = price ? sellerNet(price, l.feeRate, l.sellerShippingCents) : 0;
   return (
     <div className="lock space-y-5 rounded-[var(--radius-panel)] bg-surface p-5 sm:p-6">
       {l.advice && editable && (

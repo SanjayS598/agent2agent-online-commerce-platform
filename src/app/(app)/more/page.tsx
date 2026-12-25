@@ -1,15 +1,15 @@
 import { POLICIES } from "@/lib/routes";
 import Link from "next/link";
-import { Boxes, Code2, Handshake, Heart, ReceiptText, Settings, Share2, ShieldHalf, Tag, Target, Wallet, Zap } from "lucide-react";
+import { Bot, Boxes, Code2, Handshake, Heart, ReceiptText, Settings, Share2, ShieldHalf, Tag, Target, Wallet, Zap } from "lucide-react";
 import { requirePageUser } from "@/lib/server/auth";
 import { PageHeader } from "@/components/ui";
 
 export default async function More() {
   const u = await requirePageUser();
   const items = [
-    { href: "/inventory", label: "Inventory", icon: Boxes }, { href: "/missions", label: "Missions", icon: Target }, { href: "/wallet", label: "Wallet", icon: Wallet },
+    { href: "/settings?tab=agent", label: "Agent settings", icon: Bot }, { href: "/inventory", label: "Inventory", icon: Boxes }, { href: "/missions", label: "Missions", icon: Target }, { href: "/wallet", label: "Wallet", icon: Wallet },
     { href: "/listings", label: "My listings", icon: Tag }, { href: "/negotiations", label: "Negotiations", icon: Handshake }, { href: "/transactions", label: "Transactions", icon: ReceiptText }, { href: "/wishlist", label: "Wishlist", icon: Heart }, { href: "/connections", label: "Marketplaces", icon: Share2 }, { href: "/pro", label: "Amidly Pro", icon: Zap },
-    { href: "/settings", label: "Settings", icon: Settings }, { href: "/developers", label: "Developers", icon: Code2 },
+    { href: "/settings?tab=profile", label: "Settings", icon: Settings }, { href: "/developers", label: "Developers", icon: Code2 },
     ...(u.role !== "user" ? [{ href: "/admin", label: "Admin", icon: ShieldHalf }] : []),
   ];
   return (

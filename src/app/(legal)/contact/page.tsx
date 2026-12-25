@@ -7,7 +7,7 @@ export const metadata = { title: "Contact", description: "Where to get help on A
 const WAYS = [
   { title: "A deal went wrong", body: "Open the transaction and choose Report a problem. It reaches our team with everything attached.", href: "/transactions", label: "Open transactions", cls: "bg-bid text-white" },
   { title: "A listing looks wrong", body: "Open the listing and choose Report this listing. The seller isn't told who sent it.", href: "/marketplace", label: "Open the marketplace", cls: "bg-ask text-white" },
-  { title: "Your agent did something odd", body: "Emergency stop, at the top of every page, pauses it at once. You can also lower its limits.", href: "/settings?tab=permissions", label: "Change its limits", cls: "bg-ink text-white" },
+  { title: "Your agent did something odd", body: "Emergency stop, at the top of every page, pauses your agent at once. You can also lower your agent's limits.", href: "/settings?tab=permissions", label: "Change your agent's limits", cls: "bg-ink text-white" },
 ];
 
 export default function Contact() {

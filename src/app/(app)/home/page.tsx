@@ -40,7 +40,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ t
   const first = user.displayName.split(" ")[0] || "there";
   const pending = (approvals?.length ?? 0) + talks.length;
   const n = (c: number | null, one: string) => `${c || "no"} active ${one}${c === 1 ? "" : "s"}`;
-  const status = agent.status !== "active" ? "Your agent is paused. Nothing moves until you resume it." : buying || listed ? `Your agent has ${n(buying, "buying mission")} and ${n(listed, "listing")}.` : "Tell your agent what to buy or sell. It deals with other agents, so you never have to message anyone.";
+  const status = agent.status !== "active" ? "Your agent is paused. Nothing moves until you resume it." : buying || listed ? `Your agent has ${n(buying, "buying mission")} and ${n(listed, "listing")}.` : "Tell your agent what to buy or sell. Your agent deals with other agents, so you never have to message anyone.";
   const showTour = sp.tour === "1" || !profile?.tour_completed_at;
 
   return (
@@ -83,11 +83,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ t
 }
 
 const TOUR = [
-  { target: "chat", title: "Just tell your agent", body: "Say what you want to buy or sell, like \u201cfind me a desk under $200\u201d. It talks to the other person's agent. You never talk to them." },
-  { target: "activity", title: "See what it did", body: "Every offer, deal and decision shows up here. When it needs your OK, you'll see it at the top of this page." },
+  { target: "chat", title: "Just tell your agent", body: "Say what you want to buy or sell, like \u201cfind me a desk under $200\u201d. Your agent talks to the other person's agent, so you never have to." },
+  { target: "activity", title: "See what your agent did", body: "Every offer, deal and decision shows up here. When your agent needs your OK, you'll see it at the top of this page." },
   { target: "recs", title: "Picked for you", body: "Chosen from your interests and what you look at. When nobody on Amidly has it, your agent searches other marketplaces too." },
   { target: "nav-marketplace", title: "Browse yourself", body: "The marketplace has everything listed. Open any item and send your agent to negotiate it." },
-  { target: "stop", title: "You're always in control", body: "Emergency stop pauses your agent instantly. It never spends past the limits you set." },
+  { target: "stop", title: "You're always in control", body: "Emergency stop pauses your agent instantly. Your agent never spends past the limits you set." },
 ];
 
 async function HomeRecs({ userId }: { userId: string }) {

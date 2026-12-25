@@ -1,12 +1,14 @@
 import "server-only";
+import { type Place, pointOf } from "@/lib/places";
+import { type Box, BOX_KEY, boxText, parcelFor, tooBig } from "@/lib/shipping/parcel";
 import { db, must } from "@/lib/supabase/admin";
 import { CATALOG_BY_KEY, CATEGORY_BY_SLUG, identifyProduct, type Condition } from "@/lib/catalog";
 import { usd } from "@/lib/money";
 import { emit } from "./events";
 import { logActivity, notify } from "./activity";
 import { estimateValue } from "./pricing";
-import { assertMissionCapacity, feeBpsFor, requirePro } from "./plans";
-import { minPriceForNet, sellerNet } from "./fees";
+import { assertMissionCapacity, feeFor, PLAN_LIMITS, planFor, requirePro } from "./plans";
+import { type Fee, minPriceForNet, sellerNet } from "./fees";
 import { nextReduction } from "./pricing-model";
 import { typicalSellerShipping } from "./selling";
 import { assessListingRisk, screenListing } from "./trust";
@@ -31,6 +33,8 @@ export interface BuySpec {
   minCondition?: Condition;
   delivery?: "ship" | "pickup" | "either";
   radiusMiles?: number | null;
+  /** Where they'd pick it up, when that isn't home. */
+  near?: Place | null;
   expiresAt?: string | null;
   autonomy?: Autonomy | null;
   strategy?: "quick" | "balanced" | "patient" | "aggressive" | "deadline" | "fixed";
@@ -49,7 +53,8 @@ export interface BuySpec {
 export async function createBuyMission(userId: string, s: BuySpec) {
   if (!s.parentMissionId) await assertMissionCapacity(userId);
   const agent = await agentFor(userId);
-  const profile = must(await db().from("profiles").select("lat, lng, city, region").eq("id", userId).single(), "profile");
+  const profile = must(await db().from("profiles").select("lat, lng, city, region, postal_code").eq("id", userId).single(), "profile");
+  const spot = s.near ?? profile, at = pointOf(spot);
   const fprefs = (await db().from("fulfillment_preferences").select("*").eq("user_id", userId).maybeSingle()).data;
   const product = s.productKey ? CATALOG_BY_KEY[s.productKey] : undefined;
   const category = s.category ?? product?.category ?? null;
@@ -68,7 +73,7 @@ export async function createBuyMission(userId: string, s: BuySpec) {
     user_id: userId, agent_id: agent.id, mission_id: mission.id, title: s.title, query: s.query, category,
     product_key: s.productKey ?? null, brand: s.brand ?? product?.brand ?? null, required_specs: s.requiredSpecs ?? {}, preferred_specs: s.preferredSpecs ?? {},
     min_condition: s.minCondition ?? "fair", delivery: s.delivery ?? (fprefs?.local_preference === "local" ? "pickup" : fprefs?.local_preference === "shipped" ? "ship" : "either"),
-    radius_miles: s.radiusMiles ?? fprefs?.pickup_radius_miles ?? 25, lat: profile.lat, lng: profile.lng, city: profile.city, region: profile.region,
+    radius_miles: s.radiusMiles ?? fprefs?.pickup_radius_miles ?? 25, lat: at?.[0] ?? null, lng: at?.[1] ?? null, city: spot.city, region: spot.region,
     expires_at: mission.expires_at, brands: s.brands ?? [], alternatives, alternative_keys: alternativeKeys, min_seller_reputation: minReputation, returns_required: s.returnsRequired ?? false, share_indicative_budget: s.shareIndicativeBudget ?? false,
   }).select("id").single(), "intent");
   must(await db().from("intent_private").insert({ intent_id: intent.id, user_id: userId, max_total_cents: s.maxTotalCents, target_cents: s.targetCents ?? null }), "intent private");
@@ -116,6 +121,7 @@ export interface ListingDraft {
   media?: { storagePath?: string; url?: string; kind?: "image" | "video" }[];
   itemId?: string | null;
   weightOz?: number | null;
+  box?: Box | null;
   publish?: boolean;
   parentMissionId?: string | null;
 }
@@ -129,12 +135,14 @@ export async function createListing(userId: string, d: ListingDraft) {
   const serial = await screenListing(userId, { title: d.title, condition: d.condition, itemId: d.itemId, serial: d.serial, confirmDuplicate: d.confirmDuplicate });
   const agent = await agentFor(userId);
   const profile = must(await db().from("profiles").select("lat, lng, city, region, postal_code").eq("id", userId).single(), "profile");
+  const at = pointOf(profile);
   const cat = CATEGORY_BY_SLUG[d.category] ?? CATEGORY_BY_SLUG.other;
   const publish = d.publish !== false;
   const weight = d.weightOz ?? cat.defaultWeightOz, ships = d.ships ?? true, payer = d.shippingPayer ?? "buyer";
-  const [feeBps, sellerShip] = await Promise.all([feeBpsFor(userId), typicalSellerShipping({ ships, shipping_payer: payer, postal_code: profile.postal_code, weight_oz: weight, category: cat.slug })]);
-  const minPrice = minPriceForNet(d.minNetCents, feeBps, sellerShip);
-  if (minPrice > d.priceCents) throw fail(`At ${usd(d.priceCents)} you'd receive about ${usd(sellerNet(d.priceCents, feeBps, sellerShip))}, which is under your minimum. Raise the price or lower the minimum.`, 400, "min_above_price");
+  const [feeRate, sellerShip] = await Promise.all([feeFor(userId, { pickup: !ships }), typicalSellerShipping({ ships, shipping_payer: payer, postal_code: profile.postal_code, weight_oz: weight, category: cat.slug, specs: d.box ? { [BOX_KEY]: boxText(d.box) } : null, price_cents: d.priceCents })]);
+  if (ships && tooBig(parcelFor({ category: cat.slug, weight_oz: weight, specs: d.box ? { [BOX_KEY]: boxText(d.box) } : null }))) throw fail("That box is too big or heavy for a carrier. Offer local pickup instead.", 400, "too_big");
+  const minPrice = minPriceForNet(d.minNetCents, feeRate, sellerShip);
+  if (minPrice > d.priceCents) throw fail(`At ${usd(d.priceCents)} you'd receive about ${usd(sellerNet(d.priceCents, feeRate, sellerShip))}, which is under your minimum. Raise the price or lower the minimum.`, 400, "min_above_price");
   const est = await estimateValue(d.productKey, d.condition);
   const about = { brand: d.brand ?? null, model: d.model ?? null, subcategory: d.subcategory ?? null, condition: d.condition, specs: d.specs };
   let itemId = d.itemId ?? null;
@@ -161,11 +169,11 @@ export async function createListing(userId: string, d: ListingDraft) {
   }).select("*").single(), "mission") as Mission;
   const inserted = await db().from("listings").insert({
     item_id: itemId, seller_user_id: userId, seller_agent_id: agent.id, mission_id: mission.id, title: d.title, description: d.description,
-    category: cat.slug, subcategory: d.subcategory ?? null, brand: d.brand ?? null, model: d.model ?? null, product_key: d.productKey ?? null, tags: d.tags ?? [], specs: d.specs, condition: d.condition,
+    category: cat.slug, subcategory: d.subcategory ?? null, brand: d.brand ?? null, model: d.model ?? null, product_key: d.productKey ?? null, tags: d.tags ?? [], specs: d.box ? { ...d.specs, [BOX_KEY]: boxText(d.box) } : d.specs, condition: d.condition,
     accessories: d.accessories ?? [], accepts_returns: d.acceptsReturns ?? true, handling_days: d.handlingDays ?? 2,
     disclosures: d.disclosures ?? d.defects ?? [], faq: d.faq ?? [], price_cents: d.priceCents, ships, local_pickup: d.localPickup ?? true,
     shipping_payer: payer, weight_oz: weight, city: profile.city, region: profile.region, postal_code: profile.postal_code,
-    lat: profile.lat, lng: profile.lng, status: publish ? "active" : "draft", strategy: d.strategy ?? "balanced", deadline_at: d.deadlineAt ?? null,
+    lat: at?.[0] ?? null, lng: at?.[1] ?? null, status: publish ? "active" : "draft", strategy: d.strategy ?? "balanced", deadline_at: d.deadlineAt ?? null,
     auto_reduce: d.allowAutoReduce ? d.autoReduce ?? { every_hours: 168, step_pct: 5 } : null, published_at: publish ? new Date().toISOString() : null,
   }).select("*").single();
   if (inserted.error) {
@@ -265,8 +273,8 @@ export interface UpgradeParams {
  * How much the replacement may cost. Money from the sale counts only once a buyer has paid for the old item, unless the
  * owner explicitly accepted relying on an estimate. The upfront cap always applies.
  */
-export function upgradeBudget(i: { maxNetCents: number; maxUpfrontCents: number; committedNetCents: number; allowUncertain: boolean; estimateSellCents: number | null; feeBps: number }) {
-  const expected = i.allowUncertain && i.estimateSellCents ? sellerNet(Math.round(i.estimateSellCents * 0.9), i.feeBps) : 0;
+export function upgradeBudget(i: { maxNetCents: number; maxUpfrontCents: number; committedNetCents: number; allowUncertain: boolean; estimateSellCents: number | null; feeRate: Fee }) {
+  const expected = i.allowUncertain && i.estimateSellCents ? sellerNet(Math.round(i.estimateSellCents * 0.9), i.feeRate) : 0;
   return Math.min(i.maxUpfrontCents, i.maxNetCents + Math.max(i.committedNetCents, expected));
 }
 
@@ -280,14 +288,14 @@ export async function createUpgradeMission(userId: string, u: {
   const current = u.currentProductKey ? CATALOG_BY_KEY[u.currentProductKey] : undefined;
   const item = u.currentItemId ? (await db().from("inventory_items").select("id, user_id, condition").eq("id", u.currentItemId).maybeSingle()).data : null;
   if (u.currentItemId && item?.user_id !== userId) throw fail("That item isn't in your inventory.", 404);
-  const [sellEst, buyEst, feeBps] = await Promise.all([estimateValue(u.currentProductKey ?? null, (item?.condition as Condition) ?? "good"), estimateValue(u.targetProductKey ?? null, "good"), feeBpsFor(userId)]);
+  const [sellEst, buyEst, feeRate] = await Promise.all([estimateValue(u.currentProductKey ?? null, (item?.condition as Condition) ?? "good"), estimateValue(u.targetProductKey ?? null, "good"), feeFor(userId)]);
   // Already listed? Then that's the listing this upgrade depends on.
   const live = u.currentItemId ? (await db().from("listings").select("id, mission_id").eq("item_id", u.currentItemId).in("status", ["draft", "active"]).maybeSingle()).data : null;
   const params: UpgradeParams = {
     require_replacement_first: u.requireReplacementFirst ?? true, allow_uncertain_proceeds: u.allowUncertainProceeds ?? false, max_upfront_cents: u.maxUpfrontCents ?? u.maxNetCents + (sellEst.cents ?? 0),
     current_item_id: u.currentItemId ?? null, current_title: u.currentTitle, current_product_key: u.currentProductKey ?? null, estimate_sell_cents: sellEst.cents, estimate_buy_cents: buyEst.cents, sell_listing_id: live?.id ?? null,
   };
-  const budget = upgradeBudget({ maxNetCents: u.maxNetCents, maxUpfrontCents: params.max_upfront_cents, committedNetCents: 0, allowUncertain: params.allow_uncertain_proceeds, estimateSellCents: sellEst.cents, feeBps });
+  const budget = upgradeBudget({ maxNetCents: u.maxNetCents, maxUpfrontCents: params.max_upfront_cents, committedNetCents: 0, allowUncertain: params.allow_uncertain_proceeds, estimateSellCents: sellEst.cents, feeRate });
   const parent = must(await db().from("missions").insert({
     user_id: userId, agent_id: agent.id, kind: "upgrade", title: `Upgrade ${u.currentTitle} to ${u.targetTitle}`, instruction: u.instruction ?? null, status: "ACTIVE", budget_cents: u.maxNetCents, params,
   }).select("*").single(), "upgrade") as Mission;
@@ -333,7 +341,7 @@ export async function evaluateUpgrade(txId: string) {
       p.committed_net_cents = tx.seller_net_cents;
       if (settled) p.sold_net_cents = tx.seller_net_cents;
       if (p.bought_cents === undefined && p.buy_mission_id) {
-        const budget = upgradeBudget({ maxNetCents: parent.budget_cents ?? 0, maxUpfrontCents: p.max_upfront_cents, committedNetCents: tx.seller_net_cents, allowUncertain: p.allow_uncertain_proceeds, estimateSellCents: p.estimate_sell_cents, feeBps: await feeBpsFor(parent.user_id) });
+        const budget = upgradeBudget({ maxNetCents: parent.budget_cents ?? 0, maxUpfrontCents: p.max_upfront_cents, committedNetCents: tx.seller_net_cents, allowUncertain: p.allow_uncertain_proceeds, estimateSellCents: p.estimate_sell_cents, feeRate: await feeFor(parent.user_id) });
         p.buy_budget_cents = budget;
         const { data: buy } = await db().from("missions").update({ budget_cents: budget }).eq("id", p.buy_mission_id).in("status", ["ACTIVE", "SEARCHING", "NEGOTIATING"]).select("id").maybeSingle();
         const { data: intent } = await db().from("buying_intents").select("id").eq("mission_id", p.buy_mission_id).maybeSingle();
@@ -366,7 +374,8 @@ export async function runUpgradePlans() {
   const { data } = await db().from("upgrade_plans").select("*").eq("status", "active").limit(300);
   for (const p of data ?? []) {
     if (p.last_notified_at && Date.now() - new Date(p.last_notified_at).getTime() < 7 * 864e5) continue;
-    const [sell, buy, fee] = await Promise.all([estimateValue(p.current_product_key), estimateValue(p.target_product_key), feeBpsFor(p.user_id)]);
+    if (!PLAN_LIMITS[await planFor(p.user_id)].recurringUpgrades) continue; // kept, and picks up again if they return to Pro
+    const [sell, buy, fee] = await Promise.all([estimateValue(p.current_product_key), estimateValue(p.target_product_key), feeFor(p.user_id)]);
     const net = sell.cents && buy.cents ? Math.round(buy.cents * 1.08) - sellerNet(sell.cents, fee) : null;
     const due = p.mode === "interval" && p.next_at && new Date(p.next_at) <= new Date();
     const affordable = p.mode === "affordable" && net !== null && net <= p.max_net_cents;
@@ -388,7 +397,7 @@ export async function createBulkSale(userId: string, b: { listingIds: string[]; 
   const { data } = await db().from("listings").select("id, title, status, mission_id, price_cents, flagged, listing_private(*)").eq("seller_user_id", userId).in("id", ids).in("status", ["active", "draft"]);
   const listings = (data ?? []).map((l) => ({ ...l, lp: (Array.isArray(l.listing_private) ? l.listing_private[0] : l.listing_private) as ListingPrivate }));
   if (listings.length !== ids.length || !listings.length) throw fail("Choose listings that are active or saved as drafts.");
-  const fee = await feeBpsFor(userId);
+  const fee = await feeFor(userId);
   const floor = listings.reduce((s, l) => s + (l.lp.min_net_cents ?? sellerNet(l.lp.min_price_cents, fee)), 0);
   if (b.minTotalCents && floor < b.minTotalCents) throw fail(`Your minimums add up to ${usd(floor)}, so your agent couldn't promise ${usd(b.minTotalCents)} in total. Raise a minimum or lower the goal.`, 400, "minimums_too_low");
   const agent = await agentFor(userId);

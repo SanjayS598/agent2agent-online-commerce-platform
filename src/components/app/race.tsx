@@ -41,7 +41,7 @@ export function Race({ rows, limitCents }: { rows: NegRow[]; limitCents: number 
           );
         })}
       </ul>
-      <p className="mt-4 text-[13px] leading-relaxed text-ink-2">Prices are before tax and shipping; your agent checks the full total before agreeing. It buys one, and the rest stand down.</p>
+      <p className="mt-4 text-[13px] leading-relaxed text-ink-2">Prices are before tax and shipping; your agent checks the full total before agreeing. Your agent buys one, and the rest stand down.</p>
     </div>
   );
 }

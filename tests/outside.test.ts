@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { fits, isSpare, plausibleFrom, rankOutside, searchText, wanted } from "@/lib/marketplaces/fit";
+import { musicGear, fits, isSpare, plausibleFrom, rankOutside, searchText, wanted } from "@/lib/marketplaces/fit";
 import { MAX_ROUNDS, nextMove, pricesIn, readReply, wording, wordingOk, type TalkState } from "@/lib/marketplaces/talk";
+import { listingLink } from "@/lib/marketplaces/catalog";
 import { wantsFrom } from "@/lib/recs/wants";
 import { leaksLimit } from "@/lib/domain/negotiation/strategy";
 import { evaluatePurchase } from "@/lib/domain/transactions";
@@ -99,4 +100,23 @@ it("asks before buying here while an offer elsewhere could still be accepted", (
   const perms = { restricted_categories: [], auto_purchase_enabled: true, auto_purchase_categories: [], min_seller_reputation: 0, max_per_transaction_cents: 1e6, approval_threshold_cents: 0, max_shipping_cents: 1e6 } as never;
   const p = { autonomy: "autonomous" as const, perms, category: "audio", totalCents: 100, shippingCents: 0 };
   expect(evaluatePurchase(p).mode).toBe("autonomous"); expect(evaluatePurchase({ ...p, offerOutOn: "Reverb" }).mode).toBe("approval");
+});
+
+describe("asking the right marketplace", () => {
+  it("never asks a music site for something else", () => { for (const q of ["iphone", "iPhones under $500", "iPhone 15 Pro", "ps5", "Apple iPad Air", "road bike", "standing desk", "macbook air m4", "nintendo switch"]) expect(musicGear(q), q).toBe("no"); });
+  it("asks for music and audio gear", () => { for (const q of ["guitar", "electric guitars", "Fender Stratocaster", "Sony WH-1000XM5", "headphones", "dj mixer", "Shure SM7B microphone", "studio monitors"]) expect(musicGear(q), q).toBe("yes"); });
+  it("isn't sure about a bare model name", () => expect(musicGear("Prophet Rev2")).toBe("maybe"));
+  it("knows an iPhone from things made for one", () => {
+    for (const t of ["Bowers and Wilkins iphone Speaker Dock", "Sonoma Wire Works iPhone GuitarJack Interface", "iPhone 15 Wireless Lavalier Microphone", "EVH Frankenstein iPhone 6 Plus Case", "Apple iPhone 15 Plus Silicone Case"]) expect(fits("iphone", t), t).toBe(false);
+    for (const t of ["Apple iPhone 15 128GB Unlocked", "iPhone 13 Pro Max with speaker dock", "Apple iPhone 15 Plus 128GB", "iPhone 14 and charger"]) expect(fits("iphone", t), t).toBe(true);
+    expect(fits("iphone speaker dock", "Bowers and Wilkins iphone Speaker Dock")).toBe(true);
+  });
+});
+
+describe("a pasted listing link", () => {
+  it.each([
+    ["https://www.facebook.com/marketplace/item/1234567890123/?ref=search&tracking=x", "facebook", "1234567890123"], ["https://m.facebook.com/marketplace/item/1234567890123", "facebook", "1234567890123"], ["https://www.ebay.com/itm/Some-Title/256123456789?hash=a", "ebay", "256123456789"], ["https://www.ebay.com/itm/256123456789", "ebay", "256123456789"],
+    ["https://austin.craigslist.org/fuo/d/austin-aeron-chair/7712345678.html", "craigslist", "austin.craigslist.org/fuo/d/austin-aeron-chair/7712345678.html"], ["https://reverb.com/item/94272846-1977-fender", "reverb", "94272846-1977-fender"],
+  ])("%s", (u, id, ref) => { const l = listingLink(u)!; expect(l).toMatchObject({ id, ref }); expect(l.url).not.toContain("?"); });
+  it.each(["", "facebook", "http://www.facebook.com/marketplace/item/1234567890", "https://www.facebook.com/marketplace/", "https://www.facebook.com/marketplace/austin", "https://www.facebook.com/marketplace/search/?query=x", "https://www.ebay.com/sch/i.html?_nkw=x", "https://www.ebay.com/", "https://evil.com/facebook.com/marketplace/item/123456789", "https://facebook.com.evil.com/marketplace/item/123456789", "https://notreverb.com/item/94272846", "javascript:alert(1)"])("refuses %s", (u) => expect(listingLink(u)).toBeNull());
 });

@@ -9,5 +9,7 @@ export const POST = route({ body: AddressBody }, async ({ userId, body }) => {
   // Resume any fulfillment that was waiting on this address.
   const { data: waiting } = await db().from("transactions").select("id, shipments!inner(status)").or(`buyer_user_id.eq.${userId},seller_user_id.eq.${userId}`).eq("status", "AWAITING_FULFILLMENT").eq("shipments.status", "pending");
   for (const t of waiting ?? []) await emit("fulfillment.start", { transaction_id: t.id }, { dedupeKey: `fulfill:${t.id}:${row.id}` });
-  return { addressId: row.id, resumed: waiting?.length ?? 0 };
+  const { data: unpaid } = body.kind === "shipping" ? await db().from("transactions").select("id").eq("buyer_user_id", userId).eq("status", "PENDING_PAYMENT").eq("delivery_method", "ship") : { data: [] };
+  for (const t of unpaid ?? []) await emit("payment.process", { transaction_id: t.id }, { dedupeKey: `pay:${t.id}:${row.id}` });
+  return { addressId: row.id, resumed: (waiting?.length ?? 0) + (unpaid?.length ?? 0) };
 });

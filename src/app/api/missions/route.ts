@@ -4,13 +4,14 @@ import { agentFor, createBulkSale, createBuyMission, createUpgradeMission } from
 import { createTradeMission } from "@/lib/domain/trading";
 import { verifyPassword } from "@/lib/server/stepup";
 import { CATALOG_BY_KEY } from "@/lib/catalog";
+import { zPlace } from "@/lib/server/place";
 
 const Specs = z.record(z.string().max(40), z.union([z.string().max(80), z.number()]));
 const zNames = z.array(zText(60).min(1)).max(8);
 const Buy = z.object({
   kind: z.literal("buy"), title: zText(120).min(2), query: zText(300).optional(), productKey: z.string().max(60).nullish(), category: z.string().max(40).nullish(),
   maxTotalCents: zMoneyCents, targetCents: zMoneyCents.nullish(), minCondition: z.enum(["new", "like_new", "good", "fair"]).optional(),
-  delivery: z.enum(["ship", "pickup", "either"]).optional(), radiusMiles: z.number().int().min(1).max(500).nullish(), expiresAt: z.string().datetime().nullish(),
+  delivery: z.enum(["ship", "pickup", "either"]).optional(), radiusMiles: z.number().int().min(1).max(500).nullish(), near: zPlace.nullish(), expiresAt: z.string().datetime().nullish(),
   autonomy: z.enum(["scout", "negotiate", "autonomous"]).nullish(), password: z.string().max(200).optional(), strategy: z.enum(["quick", "balanced", "patient", "aggressive", "deadline", "fixed"]).optional(),
   requiredSpecs: Specs.optional(), preferredSpecs: Specs.optional(), instruction: zText(1000).optional(), brands: zNames.optional(), alternatives: zNames.optional(),
   minSellerReputation: z.number().min(0).max(5).optional(), returnsRequired: z.boolean().optional(), shareIndicativeBudget: z.boolean().optional(),

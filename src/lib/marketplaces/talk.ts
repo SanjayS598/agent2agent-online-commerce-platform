@@ -8,7 +8,7 @@ import { decide, enforceGuards, type PrivateLimits, type PublicState, type Side,
 export const MAX_ROUNDS = 8;
 export type Reply = { kind: "price"; cents: number } | { kind: "yes" | "no" | "firm" | "gone" | "question" | "unclear" };
 export type DraftAction = "offer" | "accept" | "end" | "answer";
-export interface Draft { action: DraftAction; priceCents: number | null; text: string }
+export interface Draft { action: DraftAction; priceCents: number | null; text: string; /** Why, so the owner can be told. */ tactic?: string }
 export interface TalkState { side: Side; askCents: number; round: number; myLast: number | null; theirLast: number | null; limits: PrivateLimits; strategy: Strategy }
 
 const GONE = /\b((already|just) sold|sold (already|it|yesterday|today)|(it'?s|its|is) (sold|gone)|no longer (available|have)|not available|unavailable|pending pick ?up)\b/i;

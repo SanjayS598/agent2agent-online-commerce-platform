@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { motion } from "motion/react";
-import { Boxes, Handshake, Heart, House, Menu, Share2, Receipt, Settings, ShieldHalf, Store, Tag, Target, Wallet, Zap } from "lucide-react";
+import { Bot, Boxes, Handshake, Heart, House, Menu, Share2, Receipt, Settings, ShieldHalf, Store, Tag, Target, Wallet, Zap } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { AgentMark } from "@/components/ui";
 import { Wordmark } from "@/components/wordmark";
@@ -15,6 +15,7 @@ const MAIN: Item[] = [
   { href: "/missions", label: "Missions", icon: Target },
   { href: "/inventory", label: "Inventory", icon: Boxes },
   { href: "/wallet", label: "Wallet", icon: Wallet },
+  { href: "/settings?tab=agent", label: "Agent settings", icon: Bot },
 ];
 const MORE: Item[] = [
   { href: "/listings", label: "My listings", icon: Tag },
@@ -22,19 +23,21 @@ const MORE: Item[] = [
   { href: "/transactions", label: "Transactions", icon: Receipt },
   { href: "/wishlist", label: "Wishlist", icon: Heart },
   { href: "/connections", label: "Marketplaces", icon: Share2 },
-  { href: "/settings", label: "Settings", icon: Settings },
+  { href: "/settings?tab=profile", label: "Settings", icon: Settings },
 ];
+/** The settings tabs that are about the agent rather than the account. */
+const AGENT_TABS = ["agent", "permissions", "memory", "ai"];
 const MODE = { scout: "Scout", negotiate: "Negotiate", autonomous: "Autonomous" } as Record<string, string>;
 const spring = { type: "spring" as const, stiffness: 380, damping: 28 };
 
-export function Sidebar({ counts, isStaff, agent, pro }: { counts: Counts; isStaff: boolean; pro: boolean; agent: { name: string; handle: string; status: string; mode: string } }) {
-  const path = usePathname();
-  const more = [...MORE, ...(pro ? [] : [{ href: "/pro", label: "Get Pro", icon: Zap }]), ...(isStaff ? [{ href: "/admin", label: "Admin", icon: ShieldHalf }] : [])];
+export function Sidebar({ counts, isStaff, agent, pro, trialDays }: { trialDays: number; counts: Counts; isStaff: boolean; pro: boolean; agent: { name: string; handle: string; status: string; mode: string } }) {
+  const path = usePathname(), tab = useSearchParams().get("tab") ?? "agent";
+  const more = [...MORE, ...(pro ? [] : [{ href: "/pro", label: trialDays ? `Pro trial, ${trialDays} day${trialDays === 1 ? "" : "s"} left` : "Get Pro", icon: Zap }]), ...(isStaff ? [{ href: "/admin", label: "Admin", icon: ShieldHalf }] : [])];
   const row = (it: Item, big: boolean) => {
-    const on = path === it.href || path.startsWith(it.href + "/");
+    const on = it.href.startsWith("/settings") ? path === "/settings" && AGENT_TABS.includes(tab) === it.href.endsWith("=agent") : path === it.href || path.startsWith(it.href + "/");
     const c = it.count ? counts[it.count] : 0;
     return (
-      <Link key={it.href} href={it.href} aria-current={on ? "page" : undefined} data-tour={`nav-${it.href.slice(1)}`}
+      <Link key={it.href} href={it.href} aria-current={on ? "page" : undefined} data-tour={`nav-${it.href.endsWith("=agent") ? "agent" : it.href.slice(1).split("?")[0]}`}
         className={cn("group relative flex items-center gap-3 rounded-[12px] px-3", big ? "h-11 text-[16px]" : "h-9 text-[14px]", on ? "font-bold text-white" : big ? "font-bold text-ink" : "font-semibold text-ink-2 hover:text-ink")}>
         {on && <motion.span layoutId="nav-active" className="absolute inset-0 overflow-hidden rounded-[12px] bg-ink" transition={spring}><span className="absolute inset-y-0 left-0 w-1.5 bg-bid" /><span className="absolute inset-y-0 right-0 w-1.5 bg-ask" /></motion.span>}
         <it.icon className={cn("lean relative", big ? "size-5" : "size-4")} strokeWidth={2.4} />

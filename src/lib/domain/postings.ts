@@ -106,7 +106,7 @@ export async function syncPostings(listingId?: string) {
         await notify({ userId: p.user_id, priority: "important", title: "Reconnect eBay", body: "Amidly can't see your eBay sales or take listings down until you do.", link: "/connections", groupKey: "ebay-reconnect" });
       } else {
         await db().from("external_postings").update({ last_error: (e as Error).message.slice(0, 300), checked_at: new Date().toISOString() }).eq("id", p.id);
-        if (off && !p.last_error) await notify({ userId: p.user_id, priority: "action", title: `Check ${p.listings.title} on ${MARKETPLACE[p.marketplace].name}`, body: "It's spoken for here, and Amidly couldn't take it down there yet. It keeps trying, but you can remove it yourself.", link: `/marketplace/${p.listing_id}#elsewhere` });
+        if (off && !p.last_error) await notify({ userId: p.user_id, priority: "action", title: `Check ${p.listings.title} on ${MARKETPLACE[p.marketplace].name}`, body: "It's spoken for here, and Amidly couldn't take it down there yet. Amidly keeps trying, but you can remove it yourself.", link: `/marketplace/${p.listing_id}#elsewhere` });
       }
     }
   }

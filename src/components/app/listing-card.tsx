@@ -5,9 +5,9 @@ import { ItemImage } from "./item-image";
 
 const COND: Record<string, string> = { new: "New", like_new: "Like new", good: "Good", fair: "Fair", poor: "Poor" };
 
-export function ListingCard({ l, note }: { l: L; note?: string }) {
+export function ListingCard({ l, note, from }: { l: L; note?: string; /** Kept on the link when they searched around another place. */ from?: string }) {
   return (
-    <Link href={`/marketplace/${l.id}`} className="group block">
+    <Link href={`/marketplace/${l.id}${from ? `?${from}` : ""}`} className="group block">
       <div className="seam seam-scroll relative aspect-[4/3.6] overflow-hidden rounded-[14px] bg-surface transition-[border-radius] duration-500 ease-[var(--ease-out-quint)] group-hover:rounded-[44px_8px_44px_8px]">
         <ItemImage src={l.image} title={l.title} imgClassName="transition-transform duration-700 ease-[var(--ease-out-quint)] group-hover:scale-[1.09] group-hover:-rotate-1" />
         {l.status !== "active" && <span className="absolute left-2.5 top-2.5 rounded-full bg-ink px-2.5 py-1 text-[12px] font-bold text-white">{l.status === "reserved" ? "In a deal" : l.status}</span>}

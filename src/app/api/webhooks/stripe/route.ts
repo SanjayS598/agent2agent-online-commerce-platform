@@ -5,6 +5,7 @@ import { db } from "@/lib/supabase/admin";
 import { log } from "@/lib/log";
 import { applyPayment, onChargeback, releaseHeldPayouts } from "@/lib/domain/transactions";
 import { setSubscription } from "@/lib/domain/plans";
+import { emit } from "@/lib/domain/events";
 import { syncFloorsFor } from "@/lib/domain/selling";
 import { periodEnd } from "@/lib/payments/stripe-setup";
 import type { Transaction } from "@/lib/domain/types";
@@ -45,6 +46,8 @@ export async function POST(req: NextRequest) {
         const live = event.type !== "customer.subscription.deleted" && ["active", "trialing", "past_due"].includes(sub.status);
         await setSubscription(userId, { plan: live ? "pro" : "free", status: sub.status === "past_due" ? "past_due" : "active", provider: "stripe", provider_ref: sub.id, provider_customer_ref: String(sub.customer), current_period_end: live ? periodEnd(sub) : null, cancel_at_period_end: live && sub.cancel_at_period_end });
         await syncFloorsFor(userId);
+        // They may have switched AI while the checkout was open.
+        if (event.type === "customer.subscription.created") await emit("plan.reprice", { user_id: userId });
       }
     } else if (event.type === "account.updated") {
       const a = event.data.object as Stripe.Account;

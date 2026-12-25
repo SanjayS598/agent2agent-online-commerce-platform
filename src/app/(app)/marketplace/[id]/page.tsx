@@ -6,8 +6,9 @@ import { db } from "@/lib/supabase/admin";
 import { mediaUrl } from "@/lib/server/queries";
 import { catalogImage } from "@/lib/catalog";
 import { estimateValue } from "@/lib/domain/pricing";
-import { estimateShipping } from "@/lib/shipping/provider";
-import { miles } from "@/lib/domain/matching";
+import { dealShipping } from "@/lib/domain/shipping";
+import { BOX_KEY } from "@/lib/shipping/parcel";
+import { findPlace, milesApart } from "@/lib/places";
 import { usd } from "@/lib/money";
 import { Gallery } from "@/components/app/gallery";
 import { SendAgent } from "@/components/app/send-agent";
@@ -17,13 +18,15 @@ import { Swell } from "@/components/swell";
 import { Odometer } from "@/components/motion";
 import { NegotiationRow } from "@/components/app/negotiation-row";
 import { negotiationRows } from "@/lib/server/negotiations";
-import { feeBpsFor } from "@/lib/domain/plans";
+import { feeFor } from "@/lib/domain/plans";
 import { sellerNet } from "@/lib/domain/fees";
 import { typicalSellerShipping } from "@/lib/domain/selling";
 import { repriceFor } from "@/lib/domain/recommend";
 import { reputationFor } from "@/lib/domain/trust";
 import type { Listing, ListingPrivate } from "@/lib/domain/types";
 import { ReportListing, SaveToWishlist } from "@/components/app/listing-extras";
+import { ShareOffer } from "@/components/app/share-offer";
+import { publicEnv } from "@/lib/env";
 import { Elsewhere, type PostingView } from "@/components/app/elsewhere";
 import { TalkRow, talksFor } from "@/components/app/talk-row";
 import type { MarketplaceId } from "@/lib/marketplaces/catalog";
@@ -37,9 +40,9 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title: data?.title ?? "Listing" };
 }
 
-export default async function ListingPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ListingPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ near?: string; miles?: string }> }) {
   const user = await requirePageUser();
-  const { id } = await params;
+  const { id } = await params, sp = await searchParams, near = typeof sp.near === "string" ? findPlace(sp.near) : null, within = Math.round(Number(sp.miles)) || 0;
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const { data: l } = await db().from("listings").select("*, agents:seller_agent_id(handle, name, reputation_score, completed_transactions)").eq("id", id).maybeSingle();
   const mine = l?.seller_user_id === user.id;
@@ -47,16 +50,16 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
   const [{ data: media }, est, { data: me }, priv, { data: seller }] = await Promise.all([
     db().from("inventory_media").select("storage_path, url, position").eq("item_id", l.item_id).eq("kind", "image").order("position"),
     estimateValue(l.product_key, l.condition),
-    db().from("profiles").select("lat, lng, postal_code").eq("id", user.id).single(),
+    db().from("profiles").select("lat, lng, city, region, postal_code").eq("id", user.id).single(),
     mine ? db().from("listing_private").select("*").eq("listing_id", l.id).single() : Promise.resolve({ data: null }),
     db().from("profiles").select("id, display_name, handle, avatar_path, city, region, verification_status").eq("id", l.seller_user_id).single(),
   ]);
   if (!mine) { void db().from("listings").update({ view_count: (l.view_count ?? 0) + 1 }).eq("id", l.id).then(() => {}); void recordSignal(user.id, "view", { listingId: l.id, productKey: l.product_key, category: l.category, brand: l.brand, priceCents: l.price_cents }); }
   const lp = priv.data as ListingPrivate | null;
-  const [rep, { data: wish }, feeBps, sellerShip, advice] = await Promise.all([
+  const [rep, { data: wish }, feeRate, sellerShip, advice] = await Promise.all([
     reputationFor(l.seller_user_id),
     db().from("wishlist_items").select("id").eq("user_id", user.id).eq("listing_id", l.id).eq("status", "watching").limit(1).maybeSingle(),
-    mine ? feeBpsFor(user.id) : 0, mine ? typicalSellerShipping(l) : 0, mine ? repriceFor(l as Listing, lp) : null,
+    mine ? feeFor(user.id, { pickup: !l.ships }) : 0, mine ? typicalSellerShipping(l) : 0, mine ? repriceFor(l as Listing, lp) : null,
   ]);
   const [{ data: postings }, { data: conns }] = mine ? await Promise.all([
     db().from("external_postings").select("marketplace, status, automatic, url, price_cents, last_error, offer_id").eq("listing_id", l.id),
@@ -65,10 +68,10 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
   const talks = mine ? await talksFor(user.id, { listingId: l.id, statuses: ["your_turn", "sending", "waiting", "agreed"] }) : [];
   const images = [...(media ?? []).map(mediaUrl).filter(Boolean) as string[]];
   if (!images.length && catalogImage(l.product_key)) images.push(catalogImage(l.product_key)!);
-  const dist = miles(me?.lat ?? null, me?.lng ?? null, l.lat, l.lng);
-  const ship = l.ships ? { cents: await estimateShipping(l.postal_code, me?.postal_code ?? null, l.weight_oz ?? 48) } : null;
+  const dist = near ? milesApart(near, l) : me ? milesApart(me, l) : null;
+  const ship = l.ships ? { cents: await dealShipping(l as unknown as Listing, user.id) } : null;
   const agent = l.agents as unknown as { handle: string; name: string; reputation_score: number; completed_transactions: number };
-  const specs = Object.entries(l.specs ?? {}) as [string, string | number][];
+  const specs = Object.entries(l.specs ?? {}).filter(([k]) => k !== BOX_KEY) as [string, string | number][];
   const negs = mine ? (await negotiationRows(user.id, { limit: 20 })).filter((n) => n.title === l.title) : [];
   const vsMarket = est.cents ? Math.round(((l.price_cents - est.cents) / est.cents) * 100) : null;
 
@@ -97,14 +100,14 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
 
           {mine ? <OwnerListingControls key={`${l.price_cents}:${l.status}:${lp?.min_net_cents}`} l={{
               id: l.id, title: l.title, description: l.description ?? "", defects: l.disclosures ?? [], accessories: l.accessories ?? [], category: l.category, productKey: l.product_key, condition: l.condition, specs: l.specs ?? {}, ships: l.ships, shippingPayer: l.shipping_payer,
-              status: l.status, priceCents: l.price_cents, minNetCents: lp?.min_net_cents ?? sellerNet(lp?.min_price_cents ?? l.price_cents, feeBps, sellerShip), feeBps, sellerShippingCents: sellerShip, waiting: !!lp?.publish_after_mission && l.status === "draft", advice,
+              status: l.status, priceCents: l.price_cents, minNetCents: lp?.min_net_cents ?? sellerNet(lp?.min_price_cents ?? l.price_cents, feeRate, sellerShip), feeRate, sellerShippingCents: sellerShip, waiting: !!lp?.publish_after_mission && l.status === "draft", advice,
               terms: { strategy: l.strategy === "auto_reduce" ? "balanced" : l.strategy, deadline: l.deadline_at?.slice(0, 10) ?? "", autoSell: !!lp?.auto_sell, allowAutoReduce: !!lp?.allow_auto_reduce, everyHours: l.auto_reduce?.every_hours ?? 168, stepPct: l.auto_reduce?.step_pct ?? 5, maxReductionPct: lp?.max_reduction_pct || 15, allowShippingNegotiation: !!lp?.allow_shipping_negotiation, comparableRequiresApproval: !!lp?.comparable_requires_approval },
             }} />
-            : l.status === "active" ? <div className="flex flex-wrap gap-2"><div className="min-w-[200px] flex-1"><SendAgent listingId={l.id} title={l.title} priceCents={l.price_cents} estimateCents={est.cents} shippingCents={ship?.cents ?? 0} /></div><SaveToWishlist listingId={l.id} saved={wish?.id ?? null} /></div>
+            : l.status === "active" ? <div className="flex flex-wrap gap-2"><div className="min-w-[200px] flex-1"><SendAgent listingId={l.id} title={l.title} priceCents={l.price_cents} estimateCents={est.cents} shippingCents={ship?.cents ?? 0} near={near && l.local_pickup ? { label: near.label, miles: within >= 1 && within <= 500 ? within : undefined } : undefined} /></div><SaveToWishlist listingId={l.id} saved={wish?.id ?? null} /></div>
             : <p className="rounded-[12px] bg-surface px-4 py-3 text-[14px] text-ink-2">This item is in a deal with another buyer. <Link href={`/missions/new?title=${encodeURIComponent(l.title)}${l.product_key ? `&productKey=${l.product_key}` : ""}`} className="font-medium underline">Have your agent find another</Link></p>}
 
           <div className="grid grid-cols-2 gap-3 text-[13.5px]">
-            {l.local_pickup && <div className="flex gap-2.5 rounded-[14px] border border-line p-3.5"><MapPin className="mt-0.5 size-4 shrink-0" /><div><p className="font-medium">Local pickup</p><p className="text-muted">{l.city}{dist != null ? `, ${Math.round(dist)} mi away` : ""}</p></div></div>}
+            {l.local_pickup && <div className="flex gap-2.5 rounded-[14px] border border-line p-3.5"><MapPin className="mt-0.5 size-4 shrink-0" /><div><p className="font-medium">Local pickup</p><p className="text-muted">{l.city}{dist != null ? `, ${Math.round(dist)} mi ${near ? `from ${near.label}` : "away"}` : ""}</p></div></div>}
             {l.ships && <div className="flex gap-2.5 rounded-[14px] border border-line p-3.5"><Package className="mt-0.5 size-4 shrink-0" /><div><p className="font-medium">Ships</p><p className="num text-muted">{l.shipping_payer === "seller" ? "Free shipping" : ship ? `About ${usd(ship.cents)}` : "Rate at checkout"}</p></div></div>}
           </div>
 
@@ -146,6 +149,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
         )}
       </div>
 
+      {mine && l.status === "active" && !l.flagged && <div className="mt-12"><ShareOffer id={l.id} base={publicEnv.appUrl} title={l.title} /></div>}
       {mine && l.status !== "draft" && (
         <div className="mt-12"><Elsewhere postings={(postings ?? []) as PostingView[]} sites={(conns ?? []).map((c) => c.marketplace as MarketplaceId)} ebayConnected={!!conns?.some((c) => c.marketplace === "ebay" && c.status === "active")}
           item={{ id: l.id, title: l.title, description: l.description ?? "", accessories: l.accessories ?? [], defects: l.disclosures ?? [], priceCents: l.price_cents, status: l.status, photos: (media ?? []).filter((x) => x.storage_path).map(mediaUrl).filter(Boolean) as string[], brand: l.brand, model: l.model, specs: l.specs ?? {} }} /></div>

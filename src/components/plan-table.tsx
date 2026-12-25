@@ -1,13 +1,16 @@
 import { Check, Minus } from "lucide-react";
 import { searchableMarkets } from "@/lib/marketplaces/search";
-import { feeBpsForPlan, PLAN_LIMITS } from "@/lib/domain/plans";
+import { feeForPlan, PLAN_LIMITS } from "@/lib/domain/plans";
 
 const every = (m: number) => (m >= 60 ? (m === 60 ? "Every hour" : `Every ${m / 60} hours`) : `Every ${m} minutes`);
 /** Free against Pro. The numbers come from the same settings the app enforces. */
 export function PlanTable() {
-  const { free, pro } = PLAN_LIMITS;
+  const { free, pro } = PLAN_LIMITS, tier = feeForPlan("free").tierCents / 100;
   const rows: [string, string | boolean, string | boolean][] = [
-    ["Seller fee, only when it sells", `${feeBpsForPlan("free") / 100}%`, `${feeBpsForPlan("pro") / 100}%`],
+    [`Fee on the first $${tier} of a sale`, `${feeForPlan("free").bps / 100}%`, `${feeForPlan("pro").bps / 100}%`],
+    ["The same with your own AI", `${feeForPlan("free", true).bps / 100}%`, `${feeForPlan("pro", true).bps / 100}%`],
+    ["The same for local pickup", `${feeForPlan("free", false, true).bps / 100}%`, `${feeForPlan("pro", false, true).bps / 100}%`],
+    [`Fee on everything above $${tier}`, `${feeForPlan("free").overBps / 100}%`, `${feeForPlan("pro").overBps / 100}%`],
     ["Buyer fee", "None", "None"],
     ["Listings", "No limit", "No limit"],
     ["Posting to other marketplaces", true, true],

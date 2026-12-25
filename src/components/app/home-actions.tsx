@@ -41,7 +41,7 @@ export function AskBar({ agentName }: { agentName: string }) {
   const [t, setT] = useState("");
   return (
     <form onSubmit={(e) => { e.preventDefault(); askAgent(t.trim() || undefined); setT(""); }} className="flex items-center gap-2 rounded-[14px] border-2 border-line-2 bg-paper p-1.5 pl-4 transition-[border,box-shadow] duration-300 focus-within:border-ink focus-within:shadow-[-8px_0_0_-2px_var(--color-bid),8px_0_0_-2px_var(--color-ask)]">
-      <input value={t} onChange={(e) => setT(e.target.value)} aria-label={`Ask ${agentName}`} placeholder="Or just tell it: find me a PS5 under $400" className="h-10 min-w-0 flex-1 bg-transparent text-[16px] font-medium placeholder:font-normal placeholder:text-muted focus:outline-none" />
+      <input value={t} onChange={(e) => setT(e.target.value)} aria-label={`Ask ${agentName}`} placeholder="Tell your agent: a PS5 under $400" className="h-10 min-w-0 flex-1 bg-transparent text-[16px] font-medium placeholder:font-normal placeholder:text-muted focus:outline-none" />
       <button className="meet grid size-10 shrink-0 place-items-center rounded-[12px] bg-ink text-white" aria-label="Ask"><ArrowUp className="size-5" strokeWidth={2.8} /></button>
     </form>
   );

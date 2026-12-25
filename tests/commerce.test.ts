@@ -12,7 +12,7 @@ import { isEscalation } from "@/lib/domain/account";
 
 describe("net payout", () => {
   it("finds the lowest price that still pays the seller their minimum", () => {
-    for (const fee of [0, 400, 800]) for (const ship of [0, 799, 2350]) for (let net = 100; net < 400_000; net += 7_919) {
+    for (const fee of [0, 400, 800, { bps: 700, overBps: 350, tierCents: 5000 }, { bps: 450, overBps: 350, tierCents: 5000 }]) for (const ship of [0, 799, 2350]) for (let net = 100; net < 400_000; net += 1_319) {
       const p = minPriceForNet(net, fee, ship);
       expect(sellerNet(p, fee, ship)).toBeGreaterThanOrEqual(net);
       expect(sellerNet(p - 1, fee, ship)).toBeLessThan(net);
@@ -20,7 +20,7 @@ describe("net payout", () => {
   });
   it("agrees with the quote buyers and sellers see", () => {
     for (const payer of ["buyer", "seller", "split"] as const) {
-      const q = quoteDeal({ priceCents: 51_999, shippingCents: 1_235, shippingPaidBy: payer, buyerRegion: "CA", platformFeeBps: 800 });
+      const q = quoteDeal({ priceCents: 51_999, shippingCents: 1_235, shippingPaidBy: payer, buyerRegion: "CA", fee: 800 });
       const s = splitShipping(1_235, payer);
       expect(q.sellerNetCents).toBe(sellerNet(51_999, 800, s.seller));
       expect(q.totalCents).toBe(51_999 + q.taxCents + s.buyer);
@@ -81,7 +81,7 @@ describe("choosing between sellers", () => {
   });
 });
 
-const input = (o: Partial<PriceInput> = {}): PriceInput => ({ productKey: "macbook-air-m2-13", condition: "good", specs: {}, defects: [], feeBps: 800, sellerShippingCents: 0, observations: [], competing: [], buyers: 0, daysToSell: null, ...o });
+const input = (o: Partial<PriceInput> = {}): PriceInput => ({ productKey: "macbook-air-m2-13", condition: "good", specs: {}, defects: [], feeRate: 800, sellerShippingCents: 0, observations: [], competing: [], buyers: 0, daysToSell: null, ...o });
 const sale = (priceCents: number, daysAgo: number, platform = true) => ({ priceCents, condition: "good", observedAt: new Date(Date.now() - daysAgo * 864e5).toISOString(), platform });
 describe("price recommendation", () => {
   it("says so when there's no evidence", () => {
@@ -146,7 +146,7 @@ describe("authority", () => {
 });
 
 describe("upgrades", () => {
-  const u = { maxNetCents: 20_000, maxUpfrontCents: 90_000, committedNetCents: 0, allowUncertain: false, estimateSellCents: 50_000, feeBps: 800 };
+  const u = { maxNetCents: 20_000, maxUpfrontCents: 90_000, committedNetCents: 0, allowUncertain: false, estimateSellCents: 50_000, feeRate: 800 };
   it("spends only committed money unless the owner accepted an estimate", () => {
     expect(upgradeBudget(u)).toBe(20_000);
     expect(upgradeBudget({ ...u, committedNetCents: 46_000 })).toBe(66_000);

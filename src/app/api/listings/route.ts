@@ -5,6 +5,7 @@ import { createListing, linkUpgradeListing } from "@/lib/domain/missions";
 import { CATEGORY_BY_SLUG, CATALOG_BY_KEY } from "@/lib/catalog";
 
 export const zStrategy = z.enum(["quick", "max_price", "balanced", "deadline", "fixed"]);
+const zInch = z.number().min(1).max(108);
 export const ListingBody = z.object({
   title: zText(120).min(3, "Give it a title"), description: zText(4000).default(""), category: z.string().refine((c) => !!CATEGORY_BY_SLUG[c], "Choose a category"),
   subcategory: zText(60).nullish(), brand: zText(60).nullish(), model: zText(80).nullish(), productKey: z.string().max(60).nullish(), specs: z.record(z.string().max(40), z.union([z.string().max(120), z.number()])).default({}),
@@ -15,7 +16,7 @@ export const ListingBody = z.object({
   allowAutoReduce: z.boolean().default(false), autoReduce: z.object({ every_hours: z.number().int().min(12).max(24 * 60), step_pct: z.number().min(1).max(25) }).nullish(), maxReductionPct: z.number().int().min(1).max(90).default(20),
   allowShippingNegotiation: z.boolean().default(false), comparableRequiresApproval: z.boolean().default(false),
   itemId: z.string().uuid().nullish(), missionId: z.string().uuid().nullish(), publishAfterReplacement: z.boolean().default(false), serial: zText(60).nullish(), confirmDuplicate: z.boolean().default(false),
-  media: z.array(z.object({ storagePath: z.string().max(300), kind: z.enum(["image", "video"]).default("image") })).max(12).default([]), weightOz: z.number().int().min(1).max(2400).nullish(), publish: z.boolean().default(true),
+  media: z.array(z.object({ storagePath: z.string().max(300), kind: z.enum(["image", "video"]).default("image") })).max(12).default([]), weightOz: z.number().int().min(1).max(2400).nullish(), box: z.tuple([zInch, zInch, zInch]).nullish(), publish: z.boolean().default(true),
   faq: z.array(z.object({ q: zText(200), a: zText(500) })).max(20).default([]),
 }).refine((b) => b.ships || b.localPickup, { message: "Offer shipping, local pickup, or both", path: ["ships"] })
   .refine((b) => b.strategy !== "deadline" || (b.deadlineAt && new Date(b.deadlineAt) > new Date()), { message: "Choose the date you need it sold by", path: ["deadlineAt"] });

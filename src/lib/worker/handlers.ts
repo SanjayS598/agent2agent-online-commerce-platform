@@ -14,6 +14,10 @@ import { closeStaleTalks } from "@/lib/domain/outside";
 import { forgetOldSearches } from "@/lib/marketplaces/search";
 import { deliverNotifications } from "@/lib/domain/delivery";
 import { renewSandboxPlans } from "@/lib/domain/plans";
+import { syncFloorsFor } from "@/lib/domain/selling";
+import { onTrialNotice, sweepTrials } from "@/lib/domain/trial";
+import { repricePro } from "@/lib/domain/pro-price";
+import { sweepShipping } from "@/lib/domain/ship-sweep";
 import { emit } from "@/lib/domain/events";
 import { discoverTradeCycles } from "@/lib/domain/trading";
 import { scanOpportunities } from "@/lib/domain/opportunities";
@@ -36,7 +40,7 @@ async function onMatch(p: Record<string, unknown>) {
   if (mode === "scout" || agent.status !== "active") {
     if (m.status === "new") {
       await db().from("matches").update({ status: "notified" }).eq("id", m.id);
-      await logActivity({ userId: intent.user_id, agentId: agent.id, type: "opportunity.match", title: `Found: ${m.listings.title} at ${usd(m.listings.price_cents)}`, detail: "Your agent only looks in Scout mode. Send it to negotiate when you're ready.", refs: { listing_id: m.listing_id, match_id: m.id, mission_id: mission?.id } });
+      await logActivity({ userId: intent.user_id, agentId: agent.id, type: "opportunity.match", title: `Found: ${m.listings.title} at ${usd(m.listings.price_cents)}`, detail: "Your agent only looks in Scout mode. Send your agent to negotiate when you're ready.", refs: { listing_id: m.listing_id, match_id: m.id, mission_id: mission?.id } });
       await notify({ userId: intent.user_id, priority: "info", title: `New match for ${intent.title}`, body: `${m.listings.title}, ${usd(m.listings.price_cents)}`, link: `/marketplace/${m.listing_id}`, groupKey: `match:${intent.id}` });
     }
     return;
@@ -77,6 +81,7 @@ async function tick() {
   await emit("notifications.deliver", {}, { dedupeKey: `deliver:${every(1)}` });
   await emit("postings.sync", {}, { dedupeKey: `postings:${every(1)}` });
   await emit("wishlist.scan", {}, { dedupeKey: `wish:${every(10)}` });
+  await emit("shipping.sweep", {}, { dedupeKey: `ship:sweep:${every(60)}` });
   await emit("plans.tick", {}, { dedupeKey: `plans:${every(60)}` });
   for (const m of await dueExternalScans()) await emit("external.scan", { mission_id: m.id }, { dedupeKey: `ext:${m.id}:${m.bucket}` });
 }
@@ -98,7 +103,10 @@ export const HANDLERS: Record<string, Handler> = {
   "external.scan": (p) => scanExternal(s(p.mission_id)),
   "postings.sync": (p) => syncPostings(p.listing_id ? s(p.listing_id) : undefined),
   "notifications.deliver": () => deliverNotifications(),
-  "plans.tick": async () => { await renewSandboxPlans(); await runUpgradePlans(); await adviseSellers(); await forgetOldSearches(); },
+  "plans.tick": async () => { for (const id of await renewSandboxPlans()) await syncFloorsFor(id); await sweepTrials(); await runUpgradePlans(); await adviseSellers(); await forgetOldSearches(); },
+  "shipping.sweep": () => sweepShipping(),
+  "plan.reprice": (p) => repricePro(s(p.user_id)),
+  "trial.notice": (p) => onTrialNotice(s(p.user_id), p.kind as "ending" | "ended"),
   "fulfillment.start": (p) => startFulfillment(s(p.transaction_id)),
   "shipment.advance": (p) => applyTracking(s(p.transaction_id), s(p.to)),
   "transaction.complete": (p) => completeTransaction(s(p.transaction_id)),

@@ -6,19 +6,19 @@ import { ImagePlus, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError, usd } from "@/lib/client/api";
 import { uploadMedia } from "@/lib/client/upload";
-import { minPriceForNet, sellerNet, type ShippingPayer } from "@/lib/domain/fees";
+import { describeFee, type FeeRate, minPriceForNet, platformFee, sellerNet, type ShippingPayer } from "@/lib/domain/fees";
 import type { SpecQuestion } from "@/lib/catalog";
 import { Button, Dialog, Field, Input, MoneyInput, Select, Switch, Textarea } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { DEFAULT_TERMS, Reveal, SellingTerms, termsBody, type Terms } from "./selling-terms";
 import { RecommendPrice } from "./recommend-price";
 
-export type Cat = { slug: string; name: string; questions: SpecQuestion[]; subs: string[] };
+export type Cat = { slug: string; name: string; questions: SpecQuestion[]; subs: string[]; box: [number, number, number]; pounds: number };
 export type ListingPrefill = { itemId?: string; title?: string; category?: string; subcategory?: string | null; condition?: string; productKey?: string | null; brand?: string | null; specs?: Record<string, string | number>; images?: string[]; minNetCents?: number | null; missionId?: string; missionTitle?: string };
 const CONDITIONS = [["new", "New", "Never used"], ["like_new", "Like new", "No visible wear"], ["good", "Good", "Light wear, works perfectly"], ["fair", "Fair", "Clear wear, works"], ["poor", "Poor", "Heavy wear or faults"]] as const;
 const lines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
 
-export function ListingForm({ prefill, categories, feeBps, shipping }: { prefill: ListingPrefill; categories: Cat[]; feeBps: number; shipping: Record<string, number> }) {
+export function ListingForm({ prefill, categories, feeRate: shipRate, pickupRate, shipping }: { prefill: ListingPrefill; categories: Cat[]; feeRate: FeeRate; pickupRate: FeeRate; shipping: Record<string, number> }) {
   const router = useRouter();
   const [f, setF] = useState({ title: prefill.title ?? "", description: "", category: prefill.category ?? "", subcategory: prefill.subcategory ?? "", brand: prefill.brand ?? "", model: "", condition: prefill.condition ?? "", conditionNotes: "", defects: "", accessories: "", serial: "" });
   const set = (k: keyof typeof f, v: string) => setF((s) => ({ ...s, [k]: v }));
@@ -28,6 +28,9 @@ export function ListingForm({ prefill, categories, feeBps, shipping }: { prefill
   const [price, setPrice] = useState<number | null>(null);
   const [min, setMin] = useState<number | null>(prefill.minNetCents ?? null);
   const [ships, setShips] = useState(true), [pickup, setPickup] = useState(true), [payer, setPayer] = useState<ShippingPayer>("buyer"), [returns, setReturns] = useState(true);
+  // The box starts as a usual one for the category, until the seller measures theirs.
+  const [mine, setMine] = useState<Partial<Record<"lb" | "l" | "w" | "h", string>>>({});
+  const [quoted, setQuoted] = useState<{ key: string; cents: number | null; tooBig: boolean } | null>(null);
   const [terms, setTerms] = useState<Terms>(DEFAULT_TERMS);
   const [wait, setWait] = useState(true);
   const [busy, setBusy] = useState<"publish" | "draft" | null>(null);
@@ -39,10 +42,19 @@ export function ListingForm({ prefill, categories, feeBps, shipping }: { prefill
 
   const cat = categories.find((c) => c.slug === f.category);
   const fields = (cat?.questions ?? []).filter((q) => !["issues", "accessories"].includes(q.key));
-  const fullShip = ships && cat ? shipping[cat.slug] ?? 0 : 0;
+  const size = { lb: mine.lb ?? String(cat?.pounds ?? ""), l: mine.l ?? String(cat?.box[0] ?? ""), w: mine.w ?? String(cat?.box[1] ?? ""), h: mine.h ?? String(cat?.box[2] ?? "") };
+  const box = [Number(size.l), Number(size.w), Number(size.h)] as [number, number, number], weightOz = Math.ceil(Number(size.lb) * 16);
+  const boxOk = weightOz >= 1 && weightOz <= 2400 && box.every((x) => x >= 1 && x <= 108), quoteKey = boxOk && ships && cat ? JSON.stringify([weightOz, box, price ?? 0]) : "";
+  useEffect(() => {
+    if (!quoteKey) return;
+    const [w, b, v] = JSON.parse(quoteKey), t = setTimeout(() => { api<{ cents: number | null; tooBig: boolean }>("/api/listings/shipping", { quiet: true, body: { weightOz: w, box: b, valueCents: v } }).then((r) => setQuoted({ key: quoteKey, ...r }), () => {}); }, 500);
+    return () => clearTimeout(t);
+  }, [quoteKey]);
+  const fullShip = ships && cat ? quoted?.cents ?? shipping[cat.slug] ?? 0 : 0, tooBig = ships && !!quoteKey && quoted?.key === quoteKey && quoted.tooBig;
   const sellerShip = payer === "seller" ? fullShip : payer === "split" ? Math.floor(fullShip / 2) : 0;
-  const net = price ? sellerNet(price, feeBps, sellerShip) : null;
-  const floor = min ? minPriceForNet(min, feeBps, sellerShip) : null;
+  const feeRate = ships ? shipRate : pickupRate;
+  const net = price ? sellerNet(price, feeRate, sellerShip) : null;
+  const floor = min ? minPriceForNet(min, feeRate, sellerShip) : null;
   const over = !!(floor && price && floor > price);
 
   async function add(files: FileList | null) {
@@ -53,7 +65,7 @@ export function ListingForm({ prefill, categories, feeBps, shipping }: { prefill
       finally { setUploading((n) => n - 1); }
     }
   }
-  const missing = !f.title.trim() ? "Give it a title" : !f.category ? "Choose a category" : !f.condition ? "Choose its condition" : !price ? "Set an asking price" : !min ? "Set the least you'd accept" : over ? "Your minimum is above what this price pays you" : !ships && !pickup ? "Offer shipping, pickup, or both" : terms.strategy === "deadline" && !terms.deadline ? "Choose the date to sell by" : !media.length && !prefill.images?.length ? "Add at least one photo" : null;
+  const missing = !f.title.trim() ? "Give it a title" : !f.category ? "Choose a category" : !f.condition ? "Choose its condition" : !price ? "Set an asking price" : !min ? "Set the least you'd accept" : over ? "Your minimum is above what this price pays you" : !ships && !pickup ? "Offer shipping, pickup, or both" : ships && !boxOk ? "Enter the weight and size of the packed box" : tooBig ? "That box is too big to ship. Offer local pickup instead" : terms.strategy === "deadline" && !terms.deadline ? "Choose the date to sell by" : !media.length && !prefill.images?.length ? "Add at least one photo" : null;
 
   async function submit(publish: boolean, confirmDuplicate = false) {
     if (publish && missing) return toast.error(missing);
@@ -62,7 +74,7 @@ export function ListingForm({ prefill, categories, feeBps, shipping }: { prefill
       const r = await api<{ listingId: string; status: string }>("/api/listings", { quiet: true, body: {
         ...termsBody(terms), title: f.title, description: f.description, category: f.category, subcategory: f.subcategory || null, brand: f.brand || null, model: f.model || null, productKey: prefill.productKey ?? null,
         specs: Object.fromEntries(Object.entries(specs).filter(([, v]) => v !== "")), condition: f.condition, conditionNotes: f.conditionNotes || null, defects: lines(f.defects), accessories: lines(f.accessories), serial: f.serial || null,
-        priceCents: price, minNetCents: min, ships, localPickup: pickup, shippingPayer: payer, acceptsReturns: returns, itemId: prefill.itemId ?? null, missionId: prefill.missionId ?? null, publishAfterReplacement: !!prefill.missionId && wait,
+        priceCents: price, minNetCents: min, ships, localPickup: pickup, shippingPayer: payer, ...(ships && boxOk ? { weightOz, box } : {}), acceptsReturns: returns, itemId: prefill.itemId ?? null, missionId: prefill.missionId ?? null, publishAfterReplacement: !!prefill.missionId && wait,
         media: media.map((m) => ({ storagePath: m.path, kind: m.kind })), publish, confirmDuplicate,
       } });
       toast.success(r.status === "active" ? "Published. Your agent is looking for buyers." : prefill.missionId && publish ? "Saved. It goes live when your replacement arrives." : "Draft saved");
@@ -115,7 +127,7 @@ export function ListingForm({ prefill, categories, feeBps, shipping }: { prefill
               ))}
             </div>
           </Reveal>
-          <Field label="Description" hint="Your agent answers buyers from what you write here. It never adds facts of its own."><Textarea value={f.description} onChange={(e) => set("description", e.target.value)} maxLength={4000} className="min-h-32" /></Field>
+          <Field label="Description" hint="Your agent answers buyers from what you write here. Your agent never adds facts you didn't write."><Textarea value={f.description} onChange={(e) => set("description", e.target.value)} maxLength={4000} className="min-h-32" /></Field>
         </Block>
 
         <Block title="Condition">
@@ -131,11 +143,17 @@ export function ListingForm({ prefill, categories, feeBps, shipping }: { prefill
 
         <Block title="Handing it over">
           <div className="divide-y-2 divide-line border-y-2 border-line">
-            <Switch checked={ships} onCheckedChange={setShips} label="Ship it" description="Your agent buys the label and books the pickup. You pack the box." />
+            <Switch checked={ships} onCheckedChange={setShips} label="Ship it" description="Your agent gets the label once the buyer has paid. You pack the box and send it." />
             <Switch checked={pickup} onCheckedChange={setPickup} label="Local pickup" description="Meet at your preferred public place. The buyer confirms with a code." />
             <Switch checked={returns} onCheckedChange={setReturns} label="Accept returns" description="Within 14 days. Items that aren't as described can always be returned." />
           </div>
-          <Reveal show={ships}><Field label="Who pays for shipping" hint={fullShip ? `Usually around ${usd(fullShip)} for this category.` : undefined} className="max-w-[320px]"><Select value={payer} onChange={(e) => setPayer(e.target.value as ShippingPayer)}><option value="buyer">The buyer</option><option value="split">Split it</option><option value="seller">I do</option></Select></Field></Reveal>
+          <Reveal show={ships && !!cat}><div className="pb-5">
+            <p className="text-[15px] font-bold">The packed box</p>
+            <p className="mb-3 mt-1 max-w-[60ch] text-[13.5px] text-ink-2">Carriers price by weight and size. If they measure more than you enter, the difference comes out of your payout.</p>
+            <div className="grid max-w-[560px] grid-cols-2 gap-3 sm:grid-cols-4">{([["lb", "Weight, lb"], ["l", "Length, in"], ["w", "Width, in"], ["h", "Height, in"]] as const).map(([k, label]) => <Field key={k} label={label}><Input inputMode="decimal" value={size[k]} onChange={(e) => setMine((s) => ({ ...s, [k]: e.target.value.replace(/[^\d.]/g, "") }))} className="num" /></Field>)}</div>
+            {tooBig && <p className="mt-3 text-[14px] font-semibold text-bad">That&apos;s too big or heavy for a carrier. Offer local pickup instead.</p>}
+          </div></Reveal>
+          <Reveal show={ships}><Field label="Who pays for shipping" hint={fullShip ? `Usually around ${usd(fullShip)} for this box.` : undefined} className="max-w-[320px]"><Select value={payer} onChange={(e) => setPayer(e.target.value as ShippingPayer)}><option value="buyer">The buyer</option><option value="split">Split it</option><option value="seller">I do</option></Select></Field></Reveal>
         </Block>
 
         <Block title="Price">
@@ -156,9 +174,9 @@ export function ListingForm({ prefill, categories, feeBps, shipping }: { prefill
           <motion.p key={net ?? 0} initial={{ scaleY: 0.6, opacity: 0.4 }} animate={{ scaleY: 1, opacity: 1 }} transition={{ type: "spring", bounce: 0.5, duration: 0.45 }} className="display num mt-2 origin-bottom text-[48px]">{net ? usd(Math.round(net / 100) * 100) : "$0"}</motion.p>
           <dl className="num mt-5 space-y-2 border-t-2 border-white/15 pt-4 text-[14px]">
             <div className="flex justify-between"><dt className="text-white/75">Asking price</dt><dd className="font-semibold">{usd(price ?? 0)}</dd></div>
-            <div className="flex justify-between"><dt className="text-white/75">Fee, {feeBps / 100}%</dt><dd className="font-semibold">−{usd(price ? Math.round((price * feeBps) / 10000) : 0)}</dd></div>
+            <div className="flex justify-between"><dt className="text-white/75">Fee, {describeFee(feeRate)}</dt><dd className="font-semibold">−{usd(price ? platformFee(price, feeRate) : 0)}</dd></div>
             {sellerShip > 0 && <div className="flex justify-between"><dt className="text-white/75">Your shipping share</dt><dd className="font-semibold">−{usd(sellerShip)}</dd></div>}
-            {floor && !over && <div className="flex justify-between border-t-2 border-white/15 pt-2.5"><dt className="text-white/75">Lowest price it can take</dt><dd className="font-semibold">{usd(floor)}</dd></div>}
+            {floor && !over && <div className="flex justify-between border-t-2 border-white/15 pt-2.5"><dt className="text-white/75">Lowest price your agent can take</dt><dd className="font-semibold">{usd(floor)}</dd></div>}
           </dl>
           <Button type="submit" size="lg" loading={busy === "publish"} disabled={!!busy || uploading > 0} className="mt-6 w-full bg-white text-ink hover:text-white">Publish listing</Button>
           <button type="button" onClick={() => submit(false)} disabled={!!busy || !f.title || !f.category || !f.condition || !price || !min || over} className="mt-3 w-full py-1.5 text-[14px] font-semibold text-white/85 hover:text-white disabled:opacity-40">Save as draft</button>

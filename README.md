@@ -68,7 +68,29 @@ An agent can never buy above or sell below what its owner set. The system prompt
 
 People write their own listings: photos, title, description, condition and price. The agent never invents details, edits a description or publishes. It takes over after that, answering questions, negotiating, and arranging payment and delivery. "Recommend price" is a suggestion the seller can ignore.
 
-Sellers pay 8% of the sale, or 4% on Pro ($14.99 a month). Buyers pay no platform fee. `/fees` has a public calculator. Change the rates with `PLATFORM_FEE_BPS` and `PRO_FEE_BPS`.
+Fees are set to cover costs, not to profit. They work like tax brackets, so a higher price never pays the seller less:
+
+| | First $50 of the price | Everything above |
+|---|---|---|
+| Free | 7% | 3.5% |
+| Free, own AI provider | 5% | 3.5% |
+| Pro ($5 a month or $54 a year) | 5% | 3.5% |
+| Pro, own AI provider ($2.50 a month or $27 a year) | 4.5% | 3.5% |
+| Local pickup, any plan | 4.5% at most | 3.5% |
+
+Buyers pay no platform fee, and `/pricing` has a calculator. The rates are `PLATFORM_FEE_BPS`, `OWN_AI_FEE_BPS`, `PRO_FEE_BPS`, `PRO_OWN_AI_FEE_BPS`, `PICKUP_FEE_BPS`, `FEE_OVER_BPS` and `FEE_TIER_CENTS`. Stripe takes 2.9% + 30¢ of the whole charge, 0.25% + 25¢ per payout and $2 a month per seller paid that month, so `FEE_OVER_BPS` below about 330 loses money on every sale.
+
+**Searching by place** uses `src/lib/places.ts`, a table of US ZIPs and towns built from public-domain Census files by `scripts/build-places.py`. Nothing people type goes to a geocoder. When a marketplace search has no real match, the page asks before looking elsewhere: sites with an app search answer on the page, the others open with the search filled in.
+
+**Shipping is never paid by Amidly.** `src/lib/domain/shipping.ts` gets a carrier price for the real box and addresses, adds insurance from $200 and the card cost of collecting it, and that's what the buyer, seller or both pay. A label is bought only if its price fits what was collected; if the carrier's price rose, the seller agrees to the difference or the buyer is refunded. Returns charge the seller's card before the label is bought, or come out of the refund when the buyer changed their mind. Unused labels are voided. Carrier corrections, disputes and chargebacks are charged to the seller, from their payout, card or next payout. A seller with none of those can still leave a debt.
+
+Going live needs a production `EASYPOST_API_KEY` and `EASYPOST_WEBHOOK_SECRET`, with a webhook to `/api/webhooks/easypost`. A live key buys nothing while payments are a sandbox, and real sales are pickup only until there is one. Orders the carrier hasn't scanned within the handling time plus 5 days are refunded by the hourly `shipping.sweep`.
+
+Every new account gets 14 days of Pro free, counted from signup, with no card (`PRO_TRIAL_DAYS`, 0 to switch it off). Accounts from before the trial existed got theirs from 2026-12-25. Afterwards they move to Free by themselves; the hourly `plans.tick` job recalculates their price floors and tells them. Someone who pays during the trial isn't billed until it ends, except in its last two days, because Stripe needs 48 hours' notice.
+
+The own-AI rate applies while the member's provider is the one in use and Amidly's AI isn't authorised as a stand-in. Each deal keeps the fee it was agreed with, and seller minimums are recalculated whenever the fee changes.
+
+They connect one in Settings, AI provider: **Sign in with OpenRouter** (OAuth with PKCE, nothing to register or configure) or an API key. Without a pinned model, `src/lib/ai/auto.ts` lists the recommended model for each provider and what to try next. ChatGPT, Claude and Gemini consumer subscriptions can't be connected.
 
 Migration `0008_product_spec.sql` adds the tables and columns for this, plus wishlists, verification, reports and manual takeover. Run `npm run db:migrate` before deploying this version.
 
@@ -147,7 +169,7 @@ One action pauses the agent and all its missions and negotiations, and cancels p
 | Real AI | `ANTHROPIC_API_KEY` (every step runs on `claude-haiku-5-5`, the cheapest current model, at low effort; override with `PLATFORM_MODEL_COMPLEX` / `PLATFORM_MODEL_ROUTINE`), or let users connect their own provider in Settings. |
 | Stripe test mode | `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`. Point the webhook at `/api/webhooks/stripe`. |
 | EasyPost test mode | `EASYPOST_API_KEY` and `EASYPOST_WEBHOOK_SECRET`. The webhook is `/api/webhooks/easypost`. |
-| Pro plan billing | `STRIPE_PRO_PRICE_ID`, a $14.99 monthly price. Without it, Pro turns on in the sandbox and charges nothing. |
+| Pro plan billing | `STRIPE_PRO_PRICE_ID` ($5 a month), `STRIPE_PRO_YEAR_PRICE_ID` ($54 a year), `STRIPE_PRO_OWN_AI_PRICE_ID` ($2.50 a month) and `STRIPE_PRO_OWN_AI_YEAR_PRICE_ID` ($27 a year). A subscription moves between the two by itself when the member changes whose AI they use, from the next renewal. An option without its price isn't offered. Without a Stripe key, Pro turns on in the sandbox and charges nothing. |
 | Selling on eBay | `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, `EBAY_RUNAME` and `EBAY_VERIFICATION_TOKEN`. See [Other marketplaces](#other-marketplaces). |
 | eBay results in missions | `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, and `EBAY_CAMPAIGN_ID` for affiliate links. Search and links only; the agent never buys there. |
 | Contact address | `CONTACT_EMAIL`. Shown on the contact and policy pages. Without it, they only point to the in-app routes. |
@@ -169,12 +191,14 @@ A buying mission, a marketplace search or a recommendation with no real match on
 
 | Source | Needs | Covers |
 |---|---|---|
-| Reverb | Nothing. Its listing search is open. | Music gear and audio |
+| Reverb | Nothing. Its listing search is open. | Music gear and audio. Only asked for music and audio gear; `musicGear` in `src/lib/marketplaces/fit.ts` decides. |
 | eBay | `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET`, free from developer.ebay.com | Everything |
 
 Other sites have no search API open to apps, so missions link to them with the search filled in.
 
-The agent then haggles for the best listing that takes offers. It uses the same pricing rules and limits as on Amidly (`src/lib/marketplaces/talk.ts`), writes the message, reads the reply and decides the next move. **The person sends each message.** eBay's user agreement bans buying agents without its permission, Reverb offers can't be withdrawn, and we found no messaging API for the rest. Only one of these talks opens by itself per mission, because offers on eBay and Reverb commit the buyer.
+The agent then haggles for the best listing that takes offers. It uses the same pricing rules and limits as on Amidly (`src/lib/marketplaces/talk.ts`), writes the message, reads the reply and decides the next move. **Offer links.** Every live listing has a public page at `/offer/<id>` for sellers to send to whoever messages them on Facebook or elsewhere. A buyer names the most they'd pay, signs up, gives a city and ZIP, and their agent starts negotiating. The price waits in their browser, never in the address. The page shows named columns only and asks search engines not to index it. We don't import a seller's eBay listings: eBay's API agreement doesn't allow API content to be mixed with other content in a public display.
+
+**The person sends each message**, then gets the result and decides: take it, leave it, or raise their limit. A listing from any site we know can be started by pasting its link. eBay's user agreement bans buying agents without its permission, and we found no messaging API for Facebook or the rest. Reverb does have one (`write_offers`, `POST /api/listings/{id}/offer`, `/api/my/negotiations/{id}/counter`), but offers there can't be withdrawn and its responses aren't documented, so it needs a trial on sandbox.reverb.com before an agent sends by itself. Only one of these talks opens by itself per mission, because offers on eBay and Reverb commit the buyer.
 
 ### Selling
 

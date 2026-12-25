@@ -13,7 +13,7 @@ function csp(nonce: string) {
     // Inline style attributes are needed for animation libraries; style injection is low-risk compared to script.
     `style-src 'self' 'unsafe-inline'`,
     // The two image hosts are where eBay and Reverb keep listing photos.
-    `img-src 'self' blob: data: ${supa} https://i.ebayimg.com https://rvb-img.reverb.com`,
+    `img-src 'self' blob: data: ${supa} https://i.ebayimg.com https://rvb-img.reverb.com https://easypost-files.s3.us-west-2.amazonaws.com https://easypost-files.s3-us-west-2.amazonaws.com`,
     `media-src 'self' blob: ${supa}`,
     `font-src 'self' data:`,
     `connect-src 'self' ${supa} ${supaWs} https://api.stripe.com${dev ? " ws:" : ""}`,

@@ -1,4 +1,5 @@
 "use client";
+import { describeFee } from "@/lib/domain/fees";
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ChevronDown } from "lucide-react";
@@ -50,7 +51,7 @@ export function RecommendPrice({ input, disabled, selected, onPick }: { input: (
                   <span className={cn("num block text-[13px]", on ? "text-white/80" : "text-ink-2")}>About {t.days[0]} to {t.days[1]} days</span>
                 </button>); })}
             </div>
-            <p className="mt-4 text-[13px] leading-relaxed text-ink-2">Source: {rec.sourceLabel ?? "None"}, {rec.sampleSize} data point{rec.sampleSize === 1 ? "" : "s"}{rec.newestAt ? `, newest ${timeAgo(rec.newestAt)}` : ""}. {rec.daysBasis === "sales" ? "Time to sell comes from completed sales." : "Time to sell is a rule of thumb, not measured."} Proceeds are after the {rec.feeBps / 100}% fee.</p>
+            <p className="mt-4 text-[13px] leading-relaxed text-ink-2">Source: {rec.sourceLabel ?? "None"}, {rec.sampleSize} data point{rec.sampleSize === 1 ? "" : "s"}{rec.newestAt ? `, newest ${timeAgo(rec.newestAt)}` : ""}. {rec.daysBasis === "sales" ? "Time to sell comes from completed sales." : "Time to sell is a rule of thumb, not measured."} Proceeds are after the fee{typeof rec.feeRate === "number" ? "" : `, ${describeFee(rec.feeRate)}`}.</p>
             {rec.factors.length > 0 && <>
               <button type="button" onClick={() => setWhy(!why)} aria-expanded={why} className="mt-3 inline-flex items-center gap-1.5 text-[13.5px] font-bold">What went into this<ChevronDown className={cn("size-4 transition-transform duration-300", why && "rotate-180")} strokeWidth={3} /></button>
               <Reveal show={why}><dl className="mt-2 divide-y divide-line">{rec.factors.map((f) => <div key={f.label} className="grid grid-cols-[1fr_auto] gap-x-4 py-2.5 text-[13.5px]"><dt className="font-semibold">{f.label}</dt><dd className="num font-bold">{f.effectPct == null ? "" : `${f.effectPct > 0 ? "+" : ""}${f.effectPct}%`}</dd><dd className="col-span-2 text-ink-2">{f.detail}</dd></div>)}</dl></Reveal>
