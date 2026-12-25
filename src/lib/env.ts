@@ -28,11 +28,11 @@ export const serverEnv = {
   get sandboxShippingStepMs() { return Number(opt("SANDBOX_SHIPPING_STEP_MS") ?? 15000); },
   get negotiationTurnDelayMs() { return Number(opt("NEGOTIATION_TURN_DELAY_MS") ?? 2500); },
   get inspectionWindowMs() { return Number(opt("INSPECTION_WINDOW_MS") ?? 20000); },
-  /** Seller fee, in basis points: 8% on Free, 4% on Pro. */
-  get platformFeeBps() { return Number(opt("PLATFORM_FEE_BPS") ?? 800); },
+  /** Seller fee, in basis points: 7% on Free, 4% on Pro. Card processing (about 3 to 4%) comes out of it, so lower than that loses money. */
+  get platformFeeBps() { return Number(opt("PLATFORM_FEE_BPS") ?? 700); },
   get proFeeBps() { return Number(opt("PRO_FEE_BPS") ?? 400); },
-  /** Seller fee for people whose agent runs on their own AI provider: 7% on Free, 3.5% on Pro. */
-  get ownAiFeeBps() { return Number(opt("OWN_AI_FEE_BPS") ?? 700); },
+  /** Seller fee for people whose agent runs on their own AI provider: 6% on Free, 3.5% on Pro. */
+  get ownAiFeeBps() { return Number(opt("OWN_AI_FEE_BPS") ?? 600); },
   get proOwnAiFeeBps() { return Number(opt("PRO_OWN_AI_FEE_BPS") ?? 350); },
   get stripeProPriceId() { return opt("STRIPE_PRO_PRICE_ID"); },
   /** How long a buying agent holds an acceptable offer while it compares the others. */

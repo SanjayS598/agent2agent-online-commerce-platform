@@ -68,9 +68,9 @@ An agent can never buy above or sell below what its owner set. The system prompt
 
 People write their own listings: photos, title, description, condition and price. The agent never invents details, edits a description or publishes. It takes over after that, answering questions, negotiating, and arranging payment and delivery. "Recommend price" is a suggestion the seller can ignore.
 
-Sellers pay 8% of the sale, or 4% on Pro ($14.99 a month). Buyers pay no platform fee. `/fees` has a public calculator. Change the rates with `PLATFORM_FEE_BPS` and `PRO_FEE_BPS`.
+Sellers pay 7% of the sale, or 4% on Pro ($14.99 a month). Buyers pay no platform fee. `/fees` has a public calculator. Change the rates with `PLATFORM_FEE_BPS` and `PRO_FEE_BPS`.
 
-Members who bring their own AI provider pay 7%, or 3.5% on Pro (`OWN_AI_FEE_BPS`, `PRO_OWN_AI_FEE_BPS`), because Amidly doesn't pay for their agent's thinking. The lower rate applies while their provider is the one in use and Amidly's AI isn't authorised as a stand-in. Each deal keeps the fee it was agreed with, and seller minimums are recalculated whenever the fee changes.
+Members who bring their own AI provider pay 6%, or 3.5% on Pro (`OWN_AI_FEE_BPS`, `PRO_OWN_AI_FEE_BPS`), because Amidly doesn't pay for their agent's thinking. The lower rate applies while their provider is the one in use and Amidly's AI isn't authorised as a stand-in. Each deal keeps the fee it was agreed with, and seller minimums are recalculated whenever the fee changes.
 
 They connect one in Settings, AI provider: **Sign in with OpenRouter** (OAuth with PKCE, nothing to register or configure) or an API key. Without a pinned model, `src/lib/ai/auto.ts` lists the models to try, cheapest first. ChatGPT, Claude and Gemini consumer subscriptions can't be connected.
 

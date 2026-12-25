@@ -7,7 +7,7 @@
 import { config } from "dotenv";
 config({ path: ".env.local", quiet: true });
 process.env.LOG_LEVEL = "error";
-process.env.PLATFORM_FEE_BPS = "800";
+process.env.PLATFORM_FEE_BPS = "700";
 
 const { db } = await import("../src/lib/supabase/admin");
 const { createListing, createBuyMission } = await import("../src/lib/domain/missions");

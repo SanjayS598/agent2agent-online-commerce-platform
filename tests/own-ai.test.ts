@@ -20,9 +20,9 @@ function chat(answer: (model: string) => Response) {
 
 describe("seller fee with your own AI", () => {
   it("is lower on both plans and never above the plan's own fee", () => {
-    expect([feeBpsForPlan("free"), feeBpsForPlan("free", true), feeBpsForPlan("pro"), feeBpsForPlan("pro", true)]).toEqual([800, 700, 400, 350]);
+    expect([feeBpsForPlan("free"), feeBpsForPlan("free", true), feeBpsForPlan("pro"), feeBpsForPlan("pro", true)]).toEqual([700, 600, 400, 350]);
     process.env.OWN_AI_FEE_BPS = "900";
-    expect(feeBpsForPlan("free", true)).toBe(800);
+    expect(feeBpsForPlan("free", true)).toBe(700);
   });
   it("only counts when Amidly never pays for the agent's AI", () => {
     const c = { provider: "openai", status: "active", fallback_authorized: false };
