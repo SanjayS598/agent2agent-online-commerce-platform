@@ -11,13 +11,24 @@ export default async function Label({ params }: { params: Promise<{ id: string }
   const user = await requirePageUser();
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
-  const { data: l } = await db().from("shipping_labels").select("id, kind, carrier, service, tracking_number, is_test, shipments(from_address, to_address, transactions(buyer_user_id, seller_user_id, reference, item_title))").eq("id", id).maybeSingle();
+  const { data: l } = await db().from("shipping_labels").select("id, kind, carrier, service, tracking_number, label_url, is_test, shipments(from_address, to_address, transactions(buyer_user_id, seller_user_id, reference, item_title))").eq("id", id).maybeSingle();
   const sh = l?.shipments as unknown as { from_address: Addr; to_address: Addr; transactions: { buyer_user_id: string; seller_user_id: string; reference: string; item_title: string } } | undefined;
   if (!l || !sh) notFound();
   const owner = l.kind === "return" ? sh.transactions.buyer_user_id : sh.transactions.seller_user_id;
   if (owner !== user.id) notFound();
   const [from, to] = l.kind === "return" ? [sh.to_address, sh.from_address] : [sh.from_address, sh.to_address];
   const A = ({ a }: { a: Addr }) => <p className="text-[13px] leading-snug">{a?.name}<br />{a?.line1}{a?.line2 ? <>, {a.line2}</> : null}<br />{a?.city}, {a?.region} {a?.postal_code}</p>;
+  if (l.label_url?.startsWith("https://")) return (
+    <div className="grid min-h-dvh place-items-center bg-surface p-6 print:block print:bg-white print:p-0">
+      <div>
+        {/* The carrier's own label, untouched: its barcode is what makes it valid postage. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={l.label_url} alt={`${l.carrier} ${l.service} label, ${l.tracking_number}`} className="mx-auto h-auto w-[4in] bg-white" />
+        <div className="mt-5 flex flex-col items-center gap-3 print:hidden"><PrintButton /><a href={l.label_url} target="_blank" rel="noopener noreferrer" className="text-[14.5px] font-bold"><span className="meet-line">Open the label file</span></a></div>
+      </div>
+    </div>
+  );
+  if (!l.is_test) notFound(); // a drawn stand-in is never handed out as real postage
   const bars: number[] = String(l.tracking_number).split("").map((c: string) => c.charCodeAt(0));
   return (
     <div className="grid min-h-dvh place-items-center bg-surface p-6 print:bg-white print:p-0">

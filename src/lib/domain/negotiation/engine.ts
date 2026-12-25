@@ -10,8 +10,10 @@ import { logActivity, notify } from "../activity";
 import { estimateValue } from "../pricing";
 import { maxPriceWithinTotal, minPriceForNet, splitShipping, taxBpsFor } from "../fees";
 import { feeFor } from "../plans";
-import { floorPrice, weightOf } from "../selling";
-import { estimateShipping } from "@/lib/shipping/provider";
+import { floorPrice } from "../selling";
+import { shippingAvailable } from "@/lib/shipping/provider";
+import { parcelFor, tooBig } from "@/lib/shipping/parcel";
+import { dealShipping } from "../shipping";
 import { miles, specSatisfied } from "../matching";
 import { OPEN_NEGOTIATION } from "../states";
 import { hardRules, unsayable } from "./speech";
@@ -98,7 +100,9 @@ export async function initiateNegotiation(input: { intentId: string; listingId: 
 
   const distance = miles(intent.lat, intent.lng, listing.lat, listing.lng);
   const pickup = listing.local_pickup && intent.delivery !== "ship" && distance !== null && distance <= (intent.radius_miles ?? 25);
-  const delivery: "ship" | "pickup" = pickup && (intent.delivery === "pickup" || !listing.ships || (distance ?? 99) <= 15) ? "pickup" : "ship";
+  const canShip = listing.ships && intent.delivery !== "pickup" && shippingAvailable() && !tooBig(parcelFor(listing));
+  if (!pickup && !canShip) return { ok: false as const, code: "no_delivery" };
+  const delivery: "ship" | "pickup" = pickup && (!canShip || (distance ?? 99) <= 15) ? "pickup" : "ship";
 
   const ins = await db().from("negotiations").insert({
     listing_id: listing.id, intent_id: intent.id, match_id: input.matchId ?? null, buyer_mission_id: mission?.id ?? null,
@@ -141,7 +145,7 @@ interface SideContext {
 async function buyerContext(n: Negotiation, l: Listing, intent: Intent | null): Promise<SideContext> {
   const priv = intent ? (await db().from("intent_private").select("*").eq("intent_id", intent.id).maybeSingle()).data : null;
   const buyerProfile = (await db().from("profiles").select("region, postal_code").eq("id", n.buyer_user_id).single()).data;
-  const shipping = n.delivery_method === "ship" ? await estimateShipping(l.postal_code, buyerProfile?.postal_code ?? null, weightOf(l)) : 0;
+  const shipping = n.delivery_method === "ship" ? await dealShipping(l, n.buyer_user_id) : 0;
   const buyerShip = splitShipping(shipping, n.shipping_payer ?? l.shipping_payer).buyer;
   const totalBudget = priv?.max_total_cents ?? l.price_cents;
   let mission: Mission | null = null;
@@ -155,11 +159,10 @@ async function buyerContext(n: Negotiation, l: Listing, intent: Intent | null): 
 
 async function sellerContext(n: Negotiation, l: Listing): Promise<SideContext> {
   const priv = (await db().from("listing_private").select("*").eq("listing_id", l.id).maybeSingle()).data as ListingPrivate | null;
-  const [est, feeRate, buyer] = await Promise.all([
+  const [est, feeRate] = await Promise.all([
     estimateValue(l.product_key, l.condition as Condition), feeFor(n.seller_user_id, { pickup: n.delivery_method === "pickup" }),
-    db().from("profiles").select("postal_code").eq("id", n.buyer_user_id).single().then((r) => r.data),
   ]);
-  const shipping = n.delivery_method === "ship" ? await estimateShipping(l.postal_code, buyer?.postal_code ?? null, weightOf(l)) : 0;
+  const shipping = n.delivery_method === "ship" ? await dealShipping(l, n.buyer_user_id) : 0;
   const mine = splitShipping(shipping, n.shipping_payer ?? l.shipping_payer).seller;
   const floor = priv ? floorPrice(priv, feeRate, mine) : l.price_cents;
   const splitFloor = priv?.min_net_cents && priv.allow_shipping_negotiation ? minPriceForNet(priv.min_net_cents, feeRate, splitShipping(shipping, "split").seller) : undefined;
@@ -464,7 +467,7 @@ export async function compareOffers(missionId: string) {
     const l = (await db().from("listings").select("*").eq("id", n.listing_id).single()).data as Listing;
     if (l.status !== "active") { await finish(n, "CANCELED", "The item is no longer available.", "system"); continue; }
     const { data: seller } = await db().from("agents").select("reputation_score").eq("id", n.seller_agent_id).single();
-    const ship = n.delivery_method === "ship" ? splitShipping(await estimateShipping(l.postal_code, me?.postal_code ?? null, weightOf(l)), n.shipping_payer ?? l.shipping_payer).buyer : 0;
+    const ship = n.delivery_method === "ship" ? splitShipping(await dealShipping(l, m.user_id), n.shipping_payer ?? l.shipping_payer).buyer : 0;
     const total = Math.round(n.last_seller_cents! * (1 + taxBpsFor(me?.region) / 10000)) + ship;
     offers.push({ id: n.id, heldAt: new Date(n.held_at ?? n.updated_at).getTime(), n, l, total, utility: buyerUtility({
       totalCents: total, budgetCents: m.budget_cents ?? total, conditionRank: conditionRank(l.condition), reputation: Number(seller?.reputation_score ?? 5),

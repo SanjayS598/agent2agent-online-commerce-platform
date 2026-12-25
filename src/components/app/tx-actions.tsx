@@ -7,6 +7,8 @@ import { toast } from "sonner";
 import { uploadMedia } from "@/lib/client/upload";
 import { api } from "@/lib/client/api";
 import { cn } from "@/lib/cn";
+import { usd } from "@/lib/client/api";
+import { returnFault } from "@/lib/domain/fees";
 import { Button, Dialog, Field, Input, Select, Textarea } from "@/components/ui";
 
 function useTx(id: string) {
@@ -52,7 +54,23 @@ export function PickupTime({ id, role, proposal, current }: { id: string; role: 
   );
 }
 
-export function BuyerActions({ id, status, canReturn, canCancel }: { id: string; status: string; canReturn: boolean; canCancel: boolean }) {
+/** The carrier's price rose after the buyer paid. Nothing is bought until the seller agrees to the difference. */
+export function CoverShipping({ id, cents, netAfter }: { id: string; cents: number; netAfter: number }) {
+  const { busy, act } = useTx(id);
+  return (
+    <div className="rounded-[14px] bg-warn-soft p-5">
+      <p className="text-[16px] font-bold">Shipping went up {usd(cents)} after the deal.</p>
+      <p className="mt-1 max-w-[56ch] text-[14px] text-ink-2">{netAfter > 0 ? `Take it from your payout and you get ${usd(netAfter)}. Otherwise the buyer is refunded.` : "That's more than you'd make, so the buyer will be refunded."}</p>
+      {netAfter > 0 && <Button size="sm" className="mt-4" loading={busy === "cover_shipping"} onClick={() => act({ action: "cover_shipping" }, "Your agent is getting the label")}>Take it from my payout</Button>}
+    </div>
+  );
+}
+export function BookCollection({ id }: { id: string }) {
+  const { busy, act } = useTx(id);
+  return <Button size="sm" variant="secondary" loading={busy === "book_collection"} onClick={() => act({ action: "book_collection" }, "Collection booked")}>Collect it from me</Button>;
+}
+
+export function BuyerActions({ id, status, canReturn, canCancel, mindChangedCents }: { id: string; status: string; canReturn: boolean; canCancel: boolean; mindChangedCents: number | null }) {
   const { busy, act } = useTx(id);
   const [ret, setRet] = useState(false); const [dis, setDis] = useState(false);
   const [reason, setReason] = useState("not_as_described"); const [details, setDetails] = useState("");
@@ -65,6 +83,7 @@ export function BuyerActions({ id, status, canReturn, canCancel }: { id: string;
       <Dialog open={ret} onOpenChange={setRet} title="Request a return" description="The seller has two days to respond. If it isn't as described, you're covered either way.">
         <form className="space-y-4" onSubmit={async (e) => { e.preventDefault(); if (await act({ action: "request_return", reason: reason.replace(/_/g, " "), details }, "Return requested")) setRet(false); }}>
           <Field label="Why"><Select value={reason} onChange={(e) => setReason(e.target.value)}><option value="not_as_described">Not as described</option><option value="damaged">Arrived damaged</option><option value="missing_parts">Missing parts</option><option value="changed_mind">Changed my mind</option></Select></Field>
+          {reason === "changed_mind" && mindChangedCents !== null && <p className="rounded-[12px] bg-surface px-4 py-3 text-[14px]">{mindChangedCents > 0 ? <>You pay shipping both ways when you change your mind. You&apos;d get about <b className="num">{usd(mindChangedCents)}</b> back.</> : "Shipping it both ways costs more than you paid, so there would be nothing to refund."}</p>}
           <Field label="Details"><Textarea value={details} onChange={(e) => setDetails(e.target.value)} maxLength={2000} /></Field>
           <Button type="submit" className="w-full" loading={busy === "request_return"}>Send request</Button>
         </form>
@@ -74,15 +93,15 @@ export function BuyerActions({ id, status, canReturn, canCancel }: { id: string;
   );
 }
 
-export function SellerActions({ id, status, returns }: { id: string; status: string; returns: { id: string; status: string; reason: string }[] }) {
+export function SellerActions({ id, status, returns, returnCents }: { id: string; status: string; returnCents: number | null; returns: { id: string; status: string; reason: string }[] }) {
   const { busy, act } = useTx(id);
   const [dis, setDis] = useState(false);
   return (
     <div className="space-y-3">
       {returns.filter((r) => ["requested", "approved", "label_issued", "in_transit", "received"].includes(r.status)).map((r) => (
         <div key={r.id} className="flex flex-wrap items-center gap-3 rounded-[12px] bg-warn-soft px-4 py-3 text-[14px]">
-          <span className="flex-1">Return requested: {r.reason}</span>
-          {r.status === "requested" && <Button size="sm" loading={busy === "approve_return"} onClick={() => act({ action: "approve_return", returnId: r.id }, "Return approved. A prepaid label was sent to the buyer.")}>Approve return</Button>}
+          <span className="flex-1">Return requested: {r.reason}{r.status === "requested" && returnCents !== null && <span className="mt-0.5 block text-[13px] text-ink-2">{returnFault(r.reason) === "seller" ? `Approving charges your card about ${usd(returnCents)} for shipping both ways.` : "The buyer changed their mind, so they pay for shipping both ways."}</span>}</span>
+          {r.status === "requested" && <Button size="sm" loading={busy === "approve_return"} onClick={() => act({ action: "approve_return", returnId: r.id }, "Return approved. The buyer has the label.")}>Approve return</Button>}
           {["approved", "label_issued", "in_transit", "received"].includes(r.status) && <Button size="sm" loading={busy === "refund_return"} onClick={() => act({ action: "refund_return", returnId: r.id }, "Refunded")}>Refund buyer</Button>}
         </div>
       ))}

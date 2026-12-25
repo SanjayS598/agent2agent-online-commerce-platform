@@ -174,7 +174,7 @@ export function AiSettings({ conns, usage, platformAi, localAllowed, fees, conne
             <span aria-hidden className="text-[15px] font-semibold leading-snug text-white/85">on the first {usd(fees.own.tierCents)}<br />of every sale</span>
           </p>
         )}
-        <p className="mt-4 max-w-[58ch] text-[15px] leading-relaxed text-white/85">You pay your provider for what your agent uses, and Pro costs less too. We pick a low-cost model that suits this work, or you choose your own.</p>
+        <p className="mt-4 max-w-[58ch] text-[15px] leading-relaxed text-white/85">You pay your provider for what your agent uses, and Pro is half price too. We pick a low-cost model that suits this work, or you choose your own.</p>
         {!fees.using && <>
           <div className="mt-6 flex flex-wrap gap-2.5">
             <a href="/auth/openrouter" className="meet inline-flex h-11 items-center rounded-[12px] bg-white px-5 text-[15px] font-bold text-ink hover:text-white">Sign in with OpenRouter</a>

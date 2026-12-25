@@ -90,3 +90,19 @@ export function splitShipping(shippingCents: number, payer: ShippingPayer) {
   const buyer = payer === "buyer" ? shippingCents : payer === "split" ? Math.ceil(shippingCents / 2) : 0;
   return { buyer, seller: shippingCents - buyer };
 }
+
+/**
+ * What the two people pay for a label: the carrier's price, any insurance, and the card cost of collecting it. Rounded
+ * up, so Amidly never covers part of a label. The item fee doesn't touch this.
+ */
+const CARD_BPS = 290;
+export const shippingCharge = (rateCents: number, insuranceCents = 0) => Math.ceil(((rateCents + insuranceCents) * 10000) / (10000 - CARD_BPS));
+export const INSURE_FROM_CENTS = 20000;
+/** EasyPost asks 1% of the value, at least $1. Items under $200 go with what the carrier includes. */
+export const insuranceCost = (valueCents: number) => (valueCents >= INSURE_FROM_CENTS ? Math.max(100, Math.ceil(valueCents / 100)) : 0);
+
+/** A change of mind is the buyer's cost. Anything wrong with the item is the seller's. */
+export const returnFault = (reason: string): "buyer" | "seller" => (/changed (my )?mind/i.test(reason) ? "buyer" : "seller");
+/** What the buyer gets back. Sending something back for a change of mind costs them the postage both ways. */
+export const returnRefund = (p: { totalCents: number; outboundCents: number; returnLabelCents: number; fault: "buyer" | "seller" }) =>
+  p.fault === "seller" ? p.totalCents : Math.max(0, p.totalCents - p.outboundCents - p.returnLabelCents);

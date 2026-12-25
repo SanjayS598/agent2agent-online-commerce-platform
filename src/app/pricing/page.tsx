@@ -22,7 +22,7 @@ export default async function Pricing() {
     ["You list something", "Nobody", "Free, for as long as it's up"],
     ["Your agent searches and haggles", "Nobody", "Free on both plans"],
     ["It sells", "The seller", `${free}% of the first ${tier}, then ${over}%. Less on Pro, with your own AI, or for pickup`],
-    ["It ships", "Whoever agreed to", "The label at cost. Pickup costs nothing"],
+    ["It ships", "Whoever agreed to", "The carrier's price, insurance from $200 and the card cost. Pickup costs nothing"],
     ["Sales tax, where it applies", "The buyer", "Shown before you approve"],
   ];
   const why: [string, string][] = [
@@ -44,7 +44,7 @@ export default async function Pricing() {
     ["Can I cancel Pro?", "Any time. You keep it until the end of the month or year you paid for, then go back to Free with everything you've listed."],
     ["Does changing plans affect deals in progress?", "No. A deal keeps the fee it was agreed with."],
     ["Do I have to pay for the AI?", <>No. Your agent is included. If you&apos;d rather use your own, sign in with OpenRouter or add an API key in settings. You pay that provider directly, and we lower your fee.</>],
-    ["How much do I save with my own AI?", `The fee on the first ${tier} of each sale drops from ${free}% to ${feeForPlan("free", true).bps / 100}%, or from ${pro}% to ${feeForPlan("pro", true).bps / 100}% on Pro, for as long as your agent uses your provider. Pro itself drops from ${price} to ${usd(PRO_PRICES.own.month)} a month. Each deal keeps the fee it was agreed with.`],
+    ["How much do I save with my own AI?", `On Free, the fee on the first ${tier} of each sale drops from ${free}% to ${feeForPlan("free", true).bps / 100}%${feeForPlan("free", true).bps === proRate.bps ? ", the same as Pro" : ""}, or from ${pro}% to ${feeForPlan("pro", true).bps / 100}% on Pro, for as long as your agent uses your provider. Pro itself drops from ${price} to ${usd(PRO_PRICES.own.month)} a month${PRO_PRICES.own.month * 2 === PRO_PRICES.ours.month ? ", half price" : ""}. Each deal keeps the fee it was agreed with.`],
   ];
   return (
     <div className="min-h-dvh">
@@ -58,7 +58,7 @@ export default async function Pricing() {
               <div className="flex flex-col rounded-[20px] border border-line bg-paper p-7 md:rounded-r-none sm:p-9">
                 <h2 className="wide text-[22px] font-bold">Free</h2>
                 <p className="num mt-5 flex items-end gap-3"><span className="display text-[64px] sm:text-[80px]">{free}%</span><span className="pb-1 text-[15.5px] font-semibold leading-snug text-ink-2">of the first {tier},<br />then {over}%</span></p>
-                <p className="mb-8 mt-5 max-w-[44ch] flex-1 text-[16px] leading-relaxed text-ink-2">For selling what you don&apos;t need and buying what you do. No monthly cost.</p>
+                <p className="mb-8 mt-5 max-w-[44ch] flex-1 text-[16px] leading-relaxed text-ink-2">For selling what you don&apos;t need and buying what you do. No monthly cost. <b className="text-ink">Bring your own AI and it&apos;s {feeForPlan("free", true).bps / 100}%{feeForPlan("free", true).bps === proRate.bps ? ", the Pro rate, for nothing a month" : ""}.</b></p>
                 <Link href={go.signedIn ? "/listings/new" : "/signup"} className={`${cta} border-2 border-ink bg-paper hover:text-white`}>{go.signedIn ? "Sell something" : "Start free"}</Link>
               </div>
               <div className="flex flex-col rounded-[20px] bg-ink p-7 text-white md:rounded-l-none sm:p-9">

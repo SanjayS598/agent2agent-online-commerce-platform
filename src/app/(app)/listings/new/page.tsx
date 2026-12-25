@@ -2,7 +2,8 @@ import { requirePageUser } from "@/lib/server/auth";
 import { db } from "@/lib/supabase/admin";
 import { CATEGORIES, SUBCATEGORIES } from "@/lib/catalog";
 import { feeFor } from "@/lib/domain/plans";
-import { typicalShipping } from "@/lib/domain/selling";
+import { typicalShipping } from "@/lib/domain/shipping";
+import { defaultBox, defaultWeight, parcelFor } from "@/lib/shipping/parcel";
 import { mediaUrl } from "@/lib/server/queries";
 import { PageHeader } from "@/components/ui";
 import { ListingForm, type ListingPrefill } from "@/components/app/listing-form";
@@ -20,7 +21,7 @@ export default async function NewListing({ searchParams }: { searchParams: Promi
   ]);
   const [{ data: media }, ship] = await Promise.all([
     item ? db().from("inventory_media").select("storage_path, url").eq("item_id", item.id).eq("kind", "image").order("position") : { data: [] },
-    Promise.all(CATEGORIES.map(async (c) => [c.slug, await typicalShipping(me?.postal_code ?? null, c.defaultWeightOz)] as const)),
+    Promise.all(CATEGORIES.map(async (c) => [c.slug, await typicalShipping(me?.postal_code ?? null, parcelFor({ category: c.slug }))] as const)),
   ]);
   const min = Number(sp.min);
   const prefill: ListingPrefill = {
@@ -30,7 +31,7 @@ export default async function NewListing({ searchParams }: { searchParams: Promi
   return (
     <>
       <PageHeader title="Sell something" description="You write the listing. Once it's published, your agent deals with buyers' agents: questions, offers, payment and shipping." />
-      <ListingForm prefill={prefill} feeRate={feeRate} pickupRate={pickupRate} shipping={Object.fromEntries(ship)} categories={CATEGORIES.map((c) => ({ slug: c.slug, name: c.name, questions: c.questions, subs: SUBCATEGORIES[c.slug] ?? [] }))} />
+      <ListingForm prefill={prefill} feeRate={feeRate} pickupRate={pickupRate} shipping={Object.fromEntries(ship)} categories={CATEGORIES.map((c) => ({ slug: c.slug, name: c.name, questions: c.questions, subs: SUBCATEGORIES[c.slug] ?? [], box: defaultBox(c.slug), pounds: Math.round(defaultWeight(c.slug) / 1.6) / 10 }))} />
     </>
   );
 }

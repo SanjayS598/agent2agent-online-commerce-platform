@@ -1,4 +1,5 @@
 import "server-only";
+import { type Box, BOX_KEY, boxText, parcelFor, tooBig } from "@/lib/shipping/parcel";
 import { db, must } from "@/lib/supabase/admin";
 import { CATALOG_BY_KEY, CATEGORY_BY_SLUG, identifyProduct, type Condition } from "@/lib/catalog";
 import { usd } from "@/lib/money";
@@ -116,6 +117,7 @@ export interface ListingDraft {
   media?: { storagePath?: string; url?: string; kind?: "image" | "video" }[];
   itemId?: string | null;
   weightOz?: number | null;
+  box?: Box | null;
   publish?: boolean;
   parentMissionId?: string | null;
 }
@@ -132,7 +134,8 @@ export async function createListing(userId: string, d: ListingDraft) {
   const cat = CATEGORY_BY_SLUG[d.category] ?? CATEGORY_BY_SLUG.other;
   const publish = d.publish !== false;
   const weight = d.weightOz ?? cat.defaultWeightOz, ships = d.ships ?? true, payer = d.shippingPayer ?? "buyer";
-  const [feeRate, sellerShip] = await Promise.all([feeFor(userId, { pickup: !ships }), typicalSellerShipping({ ships, shipping_payer: payer, postal_code: profile.postal_code, weight_oz: weight, category: cat.slug })]);
+  const [feeRate, sellerShip] = await Promise.all([feeFor(userId, { pickup: !ships }), typicalSellerShipping({ ships, shipping_payer: payer, postal_code: profile.postal_code, weight_oz: weight, category: cat.slug, specs: d.box ? { [BOX_KEY]: boxText(d.box) } : null, price_cents: d.priceCents })]);
+  if (ships && tooBig(parcelFor({ category: cat.slug, weight_oz: weight, specs: d.box ? { [BOX_KEY]: boxText(d.box) } : null }))) throw fail("That box is too big or heavy for a carrier. Offer local pickup instead.", 400, "too_big");
   const minPrice = minPriceForNet(d.minNetCents, feeRate, sellerShip);
   if (minPrice > d.priceCents) throw fail(`At ${usd(d.priceCents)} you'd receive about ${usd(sellerNet(d.priceCents, feeRate, sellerShip))}, which is under your minimum. Raise the price or lower the minimum.`, 400, "min_above_price");
   const est = await estimateValue(d.productKey, d.condition);
@@ -161,7 +164,7 @@ export async function createListing(userId: string, d: ListingDraft) {
   }).select("*").single(), "mission") as Mission;
   const inserted = await db().from("listings").insert({
     item_id: itemId, seller_user_id: userId, seller_agent_id: agent.id, mission_id: mission.id, title: d.title, description: d.description,
-    category: cat.slug, subcategory: d.subcategory ?? null, brand: d.brand ?? null, model: d.model ?? null, product_key: d.productKey ?? null, tags: d.tags ?? [], specs: d.specs, condition: d.condition,
+    category: cat.slug, subcategory: d.subcategory ?? null, brand: d.brand ?? null, model: d.model ?? null, product_key: d.productKey ?? null, tags: d.tags ?? [], specs: d.box ? { ...d.specs, [BOX_KEY]: boxText(d.box) } : d.specs, condition: d.condition,
     accessories: d.accessories ?? [], accepts_returns: d.acceptsReturns ?? true, handling_days: d.handlingDays ?? 2,
     disclosures: d.disclosures ?? d.defects ?? [], faq: d.faq ?? [], price_cents: d.priceCents, ships, local_pickup: d.localPickup ?? true,
     shipping_payer: payer, weight_oz: weight, city: profile.city, region: profile.region, postal_code: profile.postal_code,

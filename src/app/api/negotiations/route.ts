@@ -6,7 +6,7 @@ import { initiateNegotiation } from "@/lib/domain/negotiation/engine";
 import { recordSignal } from "@/lib/recs/engine";
 
 const REASONS: Record<string, string> = {
-  listing_unavailable: "That listing is no longer available.", self_dealing: "That's your own listing.",
+  listing_unavailable: "That listing is no longer available.", self_dealing: "That's your own listing.", no_delivery: "The seller can't ship this, and it's too far to pick up.",
   agent_paused: "Your agent is paused. Resume your agent to negotiate.", already_negotiating: "Your agent is already negotiating for this item.",
   mission_not_live: "That mission isn't active.",
 };

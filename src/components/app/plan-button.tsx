@@ -25,7 +25,7 @@ export function PlanButton({ paid, trial, canceling, offers, ownAi }: { paid: bo
   const month = prices.find((p) => p.interval === "month")?.cents;
   return (
     <div className="max-w-[560px]">
-      {canOwn && <div className="mb-3"><Switch checked={own} onCheckedChange={setOwn} label="I bring my own AI" description="Pro costs less when your agent runs on your provider, because we don't pay for it." /></div>}
+      {canOwn && <div className="mb-3"><Switch checked={own} onCheckedChange={setOwn} label="I bring my own AI" description="Pro is half price when your agent runs on your provider, because we don't pay for it." /></div>}
       {prices.length > 1 && (
         <div role="radiogroup" aria-label="How to pay for Pro" className="mb-4 grid grid-cols-2 gap-2">
           {prices.map((p) => {

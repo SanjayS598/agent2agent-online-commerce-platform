@@ -25,5 +25,5 @@ it("leaves it alone when it's right already, set by hand, or has no counterpart"
 });
 it("only offers what has a price in Stripe", () => {
   delete process.env.STRIPE_PRO_OWN_AI_YEAR_PRICE_ID;
-  expect(proOffers().map((o) => o.cents)).toEqual([500, 5400, 400]);
+  expect(proOffers().map((o) => o.cents)).toEqual([500, 5400, 250]);
 });

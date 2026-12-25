@@ -12,7 +12,8 @@ import { TX_STATUS } from "@/components/app/tx-status";
 import { LocalTime } from "@/components/local-time";
 import { Swell } from "@/components/swell";
 import { DealBurst, Odometer } from "@/components/motion";
-import { BuyerActions, HandoverEntry, PickupTime, ReviewForm, SellerActions } from "@/components/app/tx-actions";
+import { returnCosts } from "@/lib/domain/transactions";
+import { BookCollection, BuyerActions, CoverShipping, HandoverEntry, PickupTime, ReviewForm, SellerActions } from "@/components/app/tx-actions";
 
 type Ship = { id: string; method: string; carrier: string | null; service: string | null; tracking_number: string | null; status: string; pickup_location: { label: string; line1?: string; city?: string; region?: string } | null; pickup_at: string | null; pickup_proposal: { by: string; at: string; place: string | null; note: string | null } | null; packaging_instructions: string | null; eta: string | null; events: { at: string; status: string; detail?: string }[] };
 const fmt = (d: string | null) => d ? <LocalTime at={d} /> : "";
@@ -27,7 +28,7 @@ export default async function TxPage({ params }: { params: Promise<{ id: string 
   const li = t.listings as unknown as { item_id: string; product_key: string | null };
   const [{ data: ship }, { data: returns }, { data: dispute }, { data: review }, { data: payout }, { data: approval }, imgs, { data: label }] = await Promise.all([
     db().from("shipments").select("id, method, carrier, service, tracking_number, status, pickup_location, pickup_at, pickup_proposal, packaging_instructions, eta, events").eq("transaction_id", t.id).maybeSingle(),
-    db().from("returns").select("id, status, reason, created_at").eq("transaction_id", t.id).order("created_at"),
+    db().from("returns").select("id, status, reason, created_at, return_label_id").eq("transaction_id", t.id).order("created_at"),
     db().from("disputes").select("id, status, reason, resolution").eq("transaction_id", t.id).order("created_at", { ascending: false }).limit(1).maybeSingle(),
     db().from("reviews").select("id, rating").eq("transaction_id", t.id).eq("reviewer_user_id", user.id).maybeSingle(),
     role === "seller" ? db().from("payouts").select("amount_cents, status, available_at").eq("transaction_id", t.id).maybeSingle() : Promise.resolve({ data: null }),
@@ -51,6 +52,9 @@ export default async function TxPage({ params }: { params: Promise<{ id: string 
   const ended = ["CANCELED", "REFUNDED"].includes(t.status);
   const deliveredDays = t.delivered_at ? (Date.now() - new Date(t.delivered_at).getTime()) / 864e5 : null;
   const canReturn = role === "buyer" && ["DELIVERED", "COMPLETED"].includes(t.status) && deliveredDays != null && deliveredDays <= 14 && !(returns ?? []).some((r) => !["rejected", "canceled"].includes(r.status));
+  const openReturn = (returns ?? []).find((r) => r.status === "requested"), backLabel = role === "buyer" ? (returns ?? []).find((r) => r.status === "label_issued")?.return_label_id : null;
+  const costs = !pickup && (canReturn || (role === "seller" && openReturn)) ? await returnCosts(t) : null;
+  const short = Number((t.terms as { shipping_short_cents?: number }).shipping_short_cents ?? 0);
   const canCancel = role === "buyer" && ["PENDING_AUTHORIZATION", "PENDING_PAYMENT", "PAYMENT_AUTHENTICATION_REQUIRED"].includes(t.status);
 
   // What each side actually paid for shipping, worked out from the totals so a split is shown correctly.
@@ -96,7 +100,7 @@ export default async function TxPage({ params }: { params: Promise<{ id: string 
 
       <div className="mt-10 grid gap-12 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <div className="space-y-10">
-          {sh && (
+          {sh && !(ended && sh.status === "pending") && (
             <section>
               <h2 className="wide mb-4 text-[20px] font-bold leading-tight">{sh.method === "pickup" ? "Pickup" : "Delivery"}</h2>
               {sh.method === "pickup" ? (
@@ -122,9 +126,12 @@ export default async function TxPage({ params }: { params: Promise<{ id: string 
                     <div className="flex-1"><p className="text-[15px] font-semibold">{sh.carrier ?? "Carrier"} {sh.service}</p>{sh.tracking_number && <Link href={`/track/${sh.tracking_number}`} className="num text-[13.5px] text-muted underline-offset-2 hover:underline">{sh.tracking_number}</Link>}</div>
                     {sh.eta && <p className="num text-[13.5px]">Arrives {new Date(sh.eta).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</p>}
                     {role === "seller" && label && <Button size="sm" variant="secondary" href={`/labels/${label.id}`}><Printer className="size-3.5" />Print label</Button>}
+                    {role === "seller" && label && sh.status === "label_created" && t.status === "AWAITING_FULFILLMENT" && <BookCollection id={t.id} />}
+                    {backLabel && <Button size="sm" href={`/labels/${backLabel}`}><Printer className="size-3.5" />Print return label</Button>}
                   </div>
                   {role === "seller" && sh.packaging_instructions && ["label_created", "pickup_scheduled"].includes(sh.status) && <p className="rounded-[12px] bg-surface px-4 py-3 text-[13.5px] text-ink-2">{sh.packaging_instructions}</p>}
-                  {sh.status === "pending" && <p className="text-[13.5px] text-muted">Waiting for {role === "seller" ? "your" : "the seller's"} shipping address before buying a label.{role === "seller" && <Link href="/settings?tab=addresses" className="ml-1 font-medium text-ink underline">Add one</Link>}</p>}
+                  {sh.status === "pending" && (short && t.status === "AWAITING_FULFILLMENT" ? (role === "seller" ? <CoverShipping id={t.id} cents={short} netAfter={t.seller_net_cents - short} /> : <p className="text-[13.5px] text-muted">The carrier&apos;s price changed, so the seller is settling the difference. You won&apos;t pay more, and you&apos;re refunded if it isn&apos;t sent.</p>)
+                    : <p className="text-[13.5px] text-muted">{t.status !== "AWAITING_FULFILLMENT" ? "The label comes once the payment goes through." : <>Waiting for the label. If {role === "seller" ? "you haven't" : "the seller hasn't"} added a sending address, that comes first.{role === "seller" && <Link href="/settings?tab=addresses" className="ml-1 font-medium text-ink underline">Add one</Link>}</>}</p>)}
                 </div>
               )}
               {sh.events?.length > 0 && (
@@ -145,7 +152,7 @@ export default async function TxPage({ params }: { params: Promise<{ id: string 
           )}
           {!ended && (
             <section>
-              {role === "buyer" ? <BuyerActions id={t.id} status={t.status} canReturn={canReturn} canCancel={canCancel} /> : <SellerActions id={t.id} status={t.status} returns={returns ?? []} />}
+              {role === "buyer" ? <BuyerActions id={t.id} status={t.status} canReturn={canReturn} canCancel={canCancel} mindChangedCents={costs?.refundIfMindChangedCents ?? null} /> : <SellerActions id={t.id} status={t.status} returns={returns ?? []} returnCents={costs?.sellerCents ?? null} />}
             </section>
           )}
           {t.status === "COMPLETED" && !review && <section><h2 className="wide mb-3 text-[20px] font-bold leading-tight">Leave a review</h2><ReviewForm id={t.id} role={role} /></section>}

@@ -10,7 +10,14 @@ export default function Returns() {
       </Section>
       <Section title="Asking for a return">
         <p>You can ask up to 14 days after a transaction completes. The listing says whether the seller accepts returns for a change of mind. An item that isn&apos;t as described can be returned either way.</p>
-        <p>The seller reviews the request. If they approve and the item was shipped, you get a return label. The seller refunds you once the item is back. If they turn down a return you think is fair, report a problem and we&apos;ll review it.</p>
+        <p>The seller reviews the request. If they approve and the item was shipped, you get a return label to use within 14 days. The seller refunds you once the item is back. If they turn down a return you think is fair, report a problem and we&apos;ll review it.</p>
+      </Section>
+      <Section title="Who pays for shipping">
+        <p>If the item isn&apos;t as described, arrived damaged or has parts missing, the seller pays for shipping both ways and you get everything back.</p>
+        <p>If you changed your mind, you pay for shipping both ways. It comes out of your refund, and you see the amount before you ask.</p>
+      </Section>
+      <Section title="If it isn't sent">
+        <p>The seller has the handling time on the listing, plus five days. If the carrier still hasn&apos;t scanned it, you&apos;re refunded in full without having to ask.</p>
       </Section>
       <Section title="Reporting a problem">
         <p>If the item never arrives, isn&apos;t what was described, or you and the other person can&apos;t agree, choose <b>Report a problem</b> on the transaction page. Explain what happened and add photos if you have them.</p>

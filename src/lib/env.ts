@@ -37,7 +37,7 @@ export const serverEnv = {
   get platformFeeBps() { return Number(opt("PLATFORM_FEE_BPS") ?? 700); },
   get proFeeBps() { return Number(opt("PRO_FEE_BPS") ?? 500); },
   /** For people whose agent runs on their own AI provider. */
-  get ownAiFeeBps() { return Number(opt("OWN_AI_FEE_BPS") ?? 600); },
+  get ownAiFeeBps() { return Number(opt("OWN_AI_FEE_BPS") ?? 500); },
   get proOwnAiFeeBps() { return Number(opt("PRO_OWN_AI_FEE_BPS") ?? 450); },
   /** The most anyone pays when the buyer picks the item up. */
   get pickupFeeBps() { return Number(opt("PICKUP_FEE_BPS") ?? 450); },

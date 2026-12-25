@@ -17,6 +17,7 @@ import { renewSandboxPlans } from "@/lib/domain/plans";
 import { syncFloorsFor } from "@/lib/domain/selling";
 import { onTrialNotice, sweepTrials } from "@/lib/domain/trial";
 import { repricePro } from "@/lib/domain/pro-price";
+import { sweepShipping } from "@/lib/domain/ship-sweep";
 import { emit } from "@/lib/domain/events";
 import { discoverTradeCycles } from "@/lib/domain/trading";
 import { scanOpportunities } from "@/lib/domain/opportunities";
@@ -80,6 +81,7 @@ async function tick() {
   await emit("notifications.deliver", {}, { dedupeKey: `deliver:${every(1)}` });
   await emit("postings.sync", {}, { dedupeKey: `postings:${every(1)}` });
   await emit("wishlist.scan", {}, { dedupeKey: `wish:${every(10)}` });
+  await emit("shipping.sweep", {}, { dedupeKey: `ship:sweep:${every(60)}` });
   await emit("plans.tick", {}, { dedupeKey: `plans:${every(60)}` });
   for (const m of await dueExternalScans()) await emit("external.scan", { mission_id: m.id }, { dedupeKey: `ext:${m.id}:${m.bucket}` });
 }
@@ -102,6 +104,7 @@ export const HANDLERS: Record<string, Handler> = {
   "postings.sync": (p) => syncPostings(p.listing_id ? s(p.listing_id) : undefined),
   "notifications.deliver": () => deliverNotifications(),
   "plans.tick": async () => { for (const id of await renewSandboxPlans()) await syncFloorsFor(id); await sweepTrials(); await runUpgradePlans(); await adviseSellers(); await forgetOldSearches(); },
+  "shipping.sweep": () => sweepShipping(),
   "plan.reprice": (p) => repricePro(s(p.user_id)),
   "trial.notice": (p) => onTrialNotice(s(p.user_id), p.kind as "ending" | "ended"),
   "fulfillment.start": (p) => startFulfillment(s(p.transaction_id)),

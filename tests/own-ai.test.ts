@@ -21,7 +21,7 @@ function chat(answer: (model: string) => Response) {
 
 describe("seller fee with your own AI", () => {
   it("is lower on both plans and never above the plan's own fee", () => {
-    expect([feeForPlan("free"), feeForPlan("free", true), feeForPlan("pro"), feeForPlan("pro", true)].map((r) => r.bps)).toEqual([700, 600, 500, 450]);
+    expect([feeForPlan("free"), feeForPlan("free", true), feeForPlan("pro"), feeForPlan("pro", true)].map((r) => r.bps)).toEqual([700, 500, 500, 450]);
     process.env.OWN_AI_FEE_BPS = "900";
     expect(feeForPlan("free", true).bps).toBe(700);
   });
@@ -30,23 +30,23 @@ describe("seller fee with your own AI", () => {
     expect(feeForPlan("free", false, true).bps).toBe(450);
     expect(feeForPlan("pro", true, true).bps).toBe(450);
     expect(proPaysOffAt()).toBe(5);
-    expect(proPaysOffAt(true)).toBe(6);
+    expect(proPaysOffAt(true)).toBe(10);
   });
-  it("prices Pro with a real margin on every option, and 10% off by the year", () => {
+  it("prices Pro with a margin on ours, halves it with your own AI without a loss, and 10% off by the year", () => {
     const kept = (cents: number) => cents * (1 - 0.029 - 0.007) - 30; // Stripe's cut
     for (const own of [false, true]) {
       const cost = own ? 200 : 250; // $2 for Connect, and up to 50¢ of AI when it's ours
       expect(proPrice("year", own) * 10).toBe(proPrice("month", own) * 12 * 9);
-      for (const monthly of [kept(proPrice("month", own)), kept(proPrice("year", own)) / 12]) expect(monthly - cost).toBeGreaterThan(125);
+      for (const monthly of [kept(proPrice("month", own)), kept(proPrice("year", own)) / 12]) expect(monthly - cost).toBeGreaterThan(own ? 0 : 125);
     }
   });
   it("covers a sale's own payment costs from $50 up, on every plan", () => {
-    // Stripe: 2.9% + 30¢ on the charge, 0.25% + 25¢ on the payout. 6% tax, plus $10 shipping unless it's picked up.
-    const cost = (p: number, ship: number) => (p * 1.06 + ship) * 0.029 + 30 + p * 0.0025 + 25;
+    // Stripe: 2.9% + 30¢ on the charge, 0.25% + 25¢ on the payout. 6% tax. Shipping pays its own card cost.
+    const cost = (p: number) => (p * 1.06) * 0.029 + 30 + p * 0.0025 + 25;
     for (let p = 5000; p <= 5_000_000; p += 2500) {
-      for (const own of [false, true]) expect(platformFee(p, feeForPlan("free", own))).toBeGreaterThan(cost(p, 1000));
-      expect(platformFee(p, feeForPlan("pro"))).toBeGreaterThan(cost(p, 1000) - 1);
-      expect(platformFee(p, feeForPlan("free", false, true))).toBeGreaterThan(cost(p, 0));
+      for (const own of [false, true]) expect(platformFee(p, feeForPlan("free", own))).toBeGreaterThan(cost(p));
+      expect(platformFee(p, feeForPlan("pro"))).toBeGreaterThan(cost(p));
+      expect(platformFee(p, feeForPlan("free", false, true))).toBeGreaterThan(cost(p));
     }
   });
   it("only counts when Amidly never pays for the agent's AI", () => {

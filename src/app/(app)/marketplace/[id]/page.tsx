@@ -6,7 +6,8 @@ import { db } from "@/lib/supabase/admin";
 import { mediaUrl } from "@/lib/server/queries";
 import { catalogImage } from "@/lib/catalog";
 import { estimateValue } from "@/lib/domain/pricing";
-import { estimateShipping } from "@/lib/shipping/provider";
+import { dealShipping } from "@/lib/domain/shipping";
+import { BOX_KEY } from "@/lib/shipping/parcel";
 import { miles } from "@/lib/domain/matching";
 import { usd } from "@/lib/money";
 import { Gallery } from "@/components/app/gallery";
@@ -66,9 +67,9 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
   const images = [...(media ?? []).map(mediaUrl).filter(Boolean) as string[]];
   if (!images.length && catalogImage(l.product_key)) images.push(catalogImage(l.product_key)!);
   const dist = miles(me?.lat ?? null, me?.lng ?? null, l.lat, l.lng);
-  const ship = l.ships ? { cents: await estimateShipping(l.postal_code, me?.postal_code ?? null, l.weight_oz ?? 48) } : null;
+  const ship = l.ships ? { cents: await dealShipping(l as unknown as Listing, user.id) } : null;
   const agent = l.agents as unknown as { handle: string; name: string; reputation_score: number; completed_transactions: number };
-  const specs = Object.entries(l.specs ?? {}) as [string, string | number][];
+  const specs = Object.entries(l.specs ?? {}).filter(([k]) => k !== BOX_KEY) as [string, string | number][];
   const negs = mine ? (await negotiationRows(user.id, { limit: 20 })).filter((n) => n.title === l.title) : [];
   const vsMarket = est.cents ? Math.round(((l.price_cents - est.cents) / est.cents) * 100) : null;
 

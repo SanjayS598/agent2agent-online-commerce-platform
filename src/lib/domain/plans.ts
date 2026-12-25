@@ -9,12 +9,12 @@ import { logActivity } from "./activity";
 export type Plan = "free" | "pro";
 export type Interval = "month" | "year";
 /**
- * What Pro costs. A member who sells every month costs about $2.50: Stripe's $2 a month for a seller who's paid out and
- * up to 50¢ of AI, plus Stripe's cut of the subscription (2.9% + 30¢, and 0.7% for billing). That leaves $1.40 to $2 a
- * month for hosting and the database. Bringing your own AI takes $1 off, and paying by the year takes 10% off.
+ * What Pro costs. Bringing your own AI halves it, and paying by the year takes 10% off either. A member who's paid out
+ * every month costs $2 (Stripe's charge per seller paid) plus up to 50¢ of AI when it's ours, and Stripe keeps 3.6% + 30¢.
+ * So ours leaves about $2 for hosting, and the own-AI price about breaks even: it's there to be worth the switch.
  * The prices set up in Stripe have to match these.
  */
-export const PRO_PRICES = { ours: { month: 500, year: 5400 }, own: { month: 400, year: 4320 } } as const;
+export const PRO_PRICES = { ours: { month: 500, year: 5400 }, own: { month: 250, year: 2700 } } as const;
 export const proPrice = (i: Interval, ownAi = false): number => PRO_PRICES[ownAi ? "own" : "ours"][i];
 /** The sandbox has no billing provider to remember this, so its reference does. */
 export const sandboxRef = (userId: string, i: Interval) => (i === "year" ? `sbx_year_${userId}` : null);
