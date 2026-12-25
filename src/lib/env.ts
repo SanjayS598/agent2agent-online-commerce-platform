@@ -47,6 +47,7 @@ export const serverEnv = {
   /** Days of Pro every new account gets free. 0 switches the trial off. */
   get proTrialDays() { return Number(opt("PRO_TRIAL_DAYS") ?? 14); },
   get stripeProPriceId() { return opt("STRIPE_PRO_PRICE_ID"); },
+  get stripeProYearPriceId() { return opt("STRIPE_PRO_YEAR_PRICE_ID"); },
   /** How long a buying agent holds an acceptable offer while it compares the others. */
   get compareWindowMs() { return Number(opt("COMPARE_WINDOW_MS") ?? 45000); },
   get ebayClientId() { return opt("EBAY_CLIENT_ID"); },

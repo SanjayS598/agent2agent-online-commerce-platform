@@ -7,7 +7,18 @@ import { LIVE_MISSION } from "./states";
 import { logActivity } from "./activity";
 
 export type Plan = "free" | "pro";
-export const PRO_PRICE_CENTS = 499;
+export type Interval = "month" | "year";
+/**
+ * The yearly price is the one that just covers a member who sells every month: Stripe's $2 a month for a seller who's
+ * paid out, up to about 50¢ of AI, and Stripe's cut of the subscription (2.9% + 30¢, plus 0.7% for billing). Monthly is
+ * 10% more, because the 30¢ is charged twelve times. The prices set up in Stripe have to match these.
+ */
+export const PRO_YEAR_CENTS = 3600;
+export const PRO_PRICE_CENTS = 330;
+export const proPrice = (i: Interval) => (i === "year" ? PRO_YEAR_CENTS : PRO_PRICE_CENTS);
+/** The sandbox has no billing provider to remember this, so its reference does. */
+export const sandboxRef = (userId: string, i: Interval) => (i === "year" ? `sbx_year_${userId}` : null);
+const sandboxDays = (ref: string | null) => (ref?.startsWith("sbx_year_") ? 365 : 30);
 export const PLAN_LIMITS: Record<Plan, { buyingMissions: number; bulkSelling: boolean; recurringUpgrades: boolean; marketAnalysis: boolean; crossMarketScanMinutes: number }> = {
   free: { buyingMissions: 5, bulkSelling: false, recurringUpgrades: false, marketAnalysis: false, crossMarketScanMinutes: 360 },
   pro: { buyingMissions: 50, bulkSelling: true, recurringUpgrades: true, marketAnalysis: true, crossMarketScanMinutes: 60 },
@@ -85,11 +96,11 @@ export async function setSubscription(userId: string, s: Partial<Subscription> &
 
 /** Sandbox renewals: extend, or end the plan when the person asked to cancel. Returns whose ended. Stripe subscriptions renew by webhook. */
 export async function renewSandboxPlans() {
-  const { data } = await db().from("subscriptions").select("user_id, cancel_at_period_end").eq("provider", "sandbox").eq("plan", "pro").lt("current_period_end", new Date().toISOString()).limit(100);
+  const { data } = await db().from("subscriptions").select("user_id, cancel_at_period_end, provider_ref").eq("provider", "sandbox").eq("plan", "pro").lt("current_period_end", new Date().toISOString()).limit(100);
   const ended: string[] = [];
   for (const s of data ?? []) {
     if (s.cancel_at_period_end) { await setSubscription(s.user_id, { plan: "free", status: "active", current_period_end: null, cancel_at_period_end: false }); ended.push(s.user_id); }
-    else await db().from("subscriptions").update({ current_period_end: new Date(Date.now() + 30 * 864e5).toISOString() }).eq("user_id", s.user_id);
+    else await db().from("subscriptions").update({ current_period_end: new Date(Date.now() + sandboxDays(s.provider_ref) * 864e5).toISOString() }).eq("user_id", s.user_id);
   }
   return ended;
 }

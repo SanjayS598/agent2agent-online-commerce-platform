@@ -2,6 +2,7 @@ import "server-only";
 import Stripe from "stripe";
 import { serverEnv, publicEnv } from "@/lib/env";
 import { db } from "@/lib/supabase/admin";
+import type { Interval } from "@/lib/domain/plans";
 
 /** Live-provider onboarding (Stripe test mode when STRIPE_SECRET_KEY is a test key). Card data never touches our servers. */
 const stripe = () => new Stripe(serverEnv.stripeSecretKey!);
@@ -39,12 +40,16 @@ export async function detachPaymentMethod(ref: string) {
   await stripe().paymentMethods.detach(ref).catch((e: Stripe.errors.StripeError) => { if (e.code !== "resource_missing") throw e; });
 }
 
+/** What Pro can be bought by right now, best value first. The sandbox sells both; Stripe needs a price for each. */
+export const proIntervals = (): Interval[] => (["year", "month"] as const).filter((i) => !stripeEnabled() || !!proPriceId(i));
+export const proPriceId = (i: Interval) => (i === "year" ? serverEnv.stripeProYearPriceId : serverEnv.stripeProPriceId);
+
 /** Amidly Pro through Stripe Checkout. The plan changes only when Stripe's signed webhook confirms it. */
-export async function proCheckout(userId: string, email: string | null, trialEnds: Date | null = null) {
+export async function proCheckout(userId: string, email: string | null, priceId: string, trialEnds: Date | null = null) {
   // Someone who pays early keeps the rest of their trial. Stripe needs the end to be at least 48 hours away.
   const later = trialEnds && trialEnds.getTime() > Date.now() + 49 * 3600e3 ? Math.floor(trialEnds.getTime() / 1000) : null;
   const s = await stripe().checkout.sessions.create({
-    mode: "subscription", customer: await customerFor(userId, email), line_items: [{ price: serverEnv.stripeProPriceId!, quantity: 1 }], client_reference_id: userId,
+    mode: "subscription", customer: await customerFor(userId, email), line_items: [{ price: priceId, quantity: 1 }], client_reference_id: userId,
     subscription_data: { metadata: { user_id: userId }, ...(later ? { trial_end: later } : {}) }, success_url: `${publicEnv.appUrl}/pro?done=1`, cancel_url: `${publicEnv.appUrl}/pro`,
   });
   return s.url;

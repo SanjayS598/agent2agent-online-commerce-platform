@@ -6,7 +6,7 @@ import { Swell } from "@/components/swell";
 import { FeeCalculator } from "@/components/fee-calculator";
 import { PlanTable } from "@/components/plan-table";
 import { serverEnv } from "@/lib/env";
-import { feeForPlan, PRO_PRICE_CENTS, proPaysOffAt } from "@/lib/domain/plans";
+import { feeForPlan, PRO_PRICE_CENTS, PRO_YEAR_CENTS, proPaysOffAt } from "@/lib/domain/plans";
 import { usd } from "@/lib/money";
 
 export const metadata = { title: "Pricing", description: "Listing is free. Sellers pay a fee only when something sells, and buyers pay none." };
@@ -15,7 +15,7 @@ const h2 = "display text-[32px] leading-[1.02] sm:text-[46px]";
 const cta = "meet inline-flex h-12 w-full items-center justify-center rounded-[12px] px-6 text-[15.5px] font-bold";
 
 export default async function Pricing() {
-  const go = await startLink(), freeRate = feeForPlan("free"), proRate = feeForPlan("pro"), free = freeRate.bps / 100, pro = proRate.bps / 100, over = freeRate.overBps / 100, tier = usd(freeRate.tierCents), pickup = feeForPlan("free", false, true).bps / 100, price = usd(PRO_PRICE_CENTS);
+  const go = await startLink(), freeRate = feeForPlan("free"), proRate = feeForPlan("pro"), free = freeRate.bps / 100, pro = proRate.bps / 100, over = freeRate.overBps / 100, tier = usd(freeRate.tierCents), pickup = feeForPlan("free", false, true).bps / 100, price = usd(PRO_PRICE_CENTS), yearly = usd(PRO_YEAR_CENTS);
   const evens = proPaysOffAt(), days = serverEnv.proTrialDays;
   const when: [string, string, string][] = [
     ["You list something", "Nobody", "Free, for as long as it's up"],
@@ -37,9 +37,10 @@ export default async function Pricing() {
     ["Why is the fee lower on bigger sales?", `Part of what a sale costs us is the same at any price, like the fixed charge on every card payment. The first ${tier} covers that. Above it, ${over}% is about what card processing takes, so that's all we ask.`],
     ["What about local pickup?", `The first ${tier} is ${pickup}% instead of ${free}%, since nothing needs shipping.`],
     ["Is the fee on shipping or tax too?", "No. It's a share of the item price only."],
-    ["When is Pro worth it?", `Once you sell more than ${evens} things a month at ${tier} or more. Past that, the lower fee saves more than the ${price} it costs.`],
+    ["When is Pro worth it?", `Once you sell more than ${evens} things a month at ${tier} or more. Past that, the lower fee saves more than the ${price} a month it costs.`],
     ...(days > 0 ? [["What happens when the free trial ends?", `Every new account starts with ${days} days of Pro. We don't ask for a card, so you move to Free and nothing is charged. Your listings stay up and your agent still gets you at least the minimum you set. Sales during the trial pay the Pro fee.`] as [string, string]] : []),
-    ["Can I cancel Pro?", "Any time. You keep it until the end of the month you paid for, then go back to Free with everything you've listed."],
+    ["Why is paying by the year cheaper?", `Card processors charge a fixed amount every time you pay, so one payment a year costs less than twelve. ${yearly} just covers what a Pro member costs us. Paying monthly comes to ${usd(PRO_PRICE_CENTS * 12)} a year.`],
+    ["Can I cancel Pro?", "Any time. You keep it until the end of the month or year you paid for, then go back to Free with everything you've listed."],
     ["Does changing plans affect deals in progress?", "No. A deal keeps the fee it was agreed with."],
     ["Do I have to pay for the AI?", <>No. Your agent is included. If you&apos;d rather use your own, sign in with OpenRouter or add an API key in settings. You pay that provider directly, and we lower your fee.</>],
     ["How much do I save with my own AI?", `The fee on the first ${tier} of each sale drops from ${free}% to ${feeForPlan("free", true).bps / 100}%, or from ${pro}% to ${feeForPlan("pro", true).bps / 100}% on Pro, for as long as your agent uses your provider. Each deal keeps the fee it was agreed with.`],
@@ -61,7 +62,7 @@ export default async function Pricing() {
               </div>
               <div className="flex flex-col rounded-[20px] bg-ink p-7 text-white md:rounded-l-none sm:p-9">
                 <h2 className="wide text-[22px] font-bold">Pro</h2>
-                <p className="num mt-5 flex items-end gap-3"><span className="display text-[64px] sm:text-[80px]">{pro}%</span><span className="pb-1 text-[15.5px] font-semibold leading-snug text-white/80">of the first {tier}, then {over}%,<br />plus {price} a month</span></p>
+                <p className="num mt-5 flex items-end gap-3"><span className="display text-[64px] sm:text-[80px]">{pro}%</span><span className="pb-1 text-[15.5px] font-semibold leading-snug text-white/80">of the first {tier}, then {over}%,<br />plus {yearly} a year<br />or {price} a month</span></p>
                 <p className="mb-8 mt-5 max-w-[44ch] flex-1 text-[16px] leading-relaxed text-white/85">For people who sell often.{days > 0 && ` Free for your first ${days} days.`} Pays for itself after {evens} sales a month of {tier} or more.</p>
                 <Link href={go.signedIn ? "/pro" : "/signup"} className={`${cta} bg-white text-ink hover:text-white`}>{days > 0 && !go.signedIn ? "Try Pro free" : "Get Pro"}</Link>
               </div>
@@ -78,7 +79,7 @@ export default async function Pricing() {
         </section>
 
         <section className="border-y border-line bg-surface">
-          <div className={`${wrap} py-16 sm:py-20`}><h2 className={h2}>Work out what you&apos;d keep</h2><div className="mt-9 rounded-[20px] border border-line bg-paper p-6 sm:p-10"><FeeCalculator rates={{ free: freeRate, pro: proRate, ownFree: feeForPlan("free", true), ownPro: feeForPlan("pro", true) }} pickupBps={feeForPlan("free", false, true).bps} proCents={PRO_PRICE_CENTS} paysOffAt={evens} /></div></div>
+          <div className={`${wrap} py-16 sm:py-20`}><h2 className={h2}>Work out what you&apos;d keep</h2><div className="mt-9 rounded-[20px] border border-line bg-paper p-6 sm:p-10"><FeeCalculator rates={{ free: freeRate, pro: proRate, ownFree: feeForPlan("free", true), ownPro: feeForPlan("pro", true) }} pickupBps={feeForPlan("free", false, true).bps} proCents={PRO_PRICE_CENTS} yearCents={PRO_YEAR_CENTS} paysOffAt={evens} /></div></div>
         </section>
 
         <section className={`${wrap} py-16 sm:py-20`}>
