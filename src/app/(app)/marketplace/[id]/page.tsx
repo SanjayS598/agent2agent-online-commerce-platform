@@ -149,7 +149,7 @@ export default async function ListingPage({ params, searchParams }: { params: Pr
         )}
       </div>
 
-      {mine && l.status === "active" && !l.flagged && <div className="mt-12"><ShareOffer url={`${publicEnv.appUrl.replace(/\/$/, "")}/offer/${l.id}`} title={l.title} /></div>}
+      {mine && l.status === "active" && !l.flagged && <div className="mt-12"><ShareOffer id={l.id} base={publicEnv.appUrl} title={l.title} /></div>}
       {mine && l.status !== "draft" && (
         <div className="mt-12"><Elsewhere postings={(postings ?? []) as PostingView[]} sites={(conns ?? []).map((c) => c.marketplace as MarketplaceId)} ebayConnected={!!conns?.some((c) => c.marketplace === "ebay" && c.status === "active")}
           item={{ id: l.id, title: l.title, description: l.description ?? "", accessories: l.accessories ?? [], defects: l.disclosures ?? [], priceCents: l.price_cents, status: l.status, photos: (media ?? []).filter((x) => x.storage_path).map(mediaUrl).filter(Boolean) as string[], brand: l.brand, model: l.model, specs: l.specs ?? {} }} /></div>

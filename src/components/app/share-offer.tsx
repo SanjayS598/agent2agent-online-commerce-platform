@@ -5,9 +5,11 @@ import { Check, Copy, ExternalLink, Share2 } from "lucide-react";
 import { Button } from "@/components/ui";
 
 /** The answer to "is this available?": one link that turns whoever asked into a buyer your agent can deal with. */
-export function ShareOffer({ url, title }: { url: string; title: string }) {
+export function ShareOffer({ id, base, title }: { id: string; base: string; title: string }) {
   const [done, setDone] = useState<string | null>(null), [canShare, setCanShare] = useState(false);
-  useEffect(() => setCanShare(typeof navigator.share === "function"), []);
+  // The address they're using is one that works. The configured one can be wrong on a test machine.
+  const [origin, setOrigin] = useState(base.replace(/\/$/, "")), url = `${origin}/offer/${id}`;
+  useEffect(() => { setCanShare(typeof navigator.share === "function"); setOrigin(location.origin); }, []);
   const reply = `Yes, it's still available. Make an offer here and you'll get an answer right away: ${url}`;
   async function copy(what: string, text: string) {
     try { await navigator.clipboard.writeText(text); setDone(what); setTimeout(() => setDone(null), 1800); } catch { toast.error("Your browser blocked copying. Select the link instead."); }
