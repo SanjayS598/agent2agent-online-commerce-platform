@@ -4,14 +4,16 @@ import { motion, useReducedMotion } from "motion/react";
 import { sellerNet } from "@/lib/domain/fees";
 import { usd } from "@/lib/client/api";
 import { Odometer } from "@/components/motion";
-import { MoneyInput, Segmented } from "@/components/ui";
+import { MoneyInput, Segmented, Switch } from "@/components/ui";
 
 /** Drag a price and watch it split between you and the fee. */
-export function FeeCalculator({ freeBps, proBps, proCents }: { freeBps: number; proBps: number; proCents: number }) {
+export function FeeCalculator({ freeBps: freeBase, proBps: proBase, ownFreeBps, ownProBps, proCents }: { freeBps: number; proBps: number; ownFreeBps: number; ownProBps: number; proCents: number }) {
   const reduce = useReducedMotion();
   const [price, setPrice] = useState<number | null>(60000);
   const [ship, setShip] = useState<number | null>(0);
   const [plan, setPlan] = useState<"free" | "pro">("free");
+  const [ownAi, setOwnAi] = useState(false);
+  const freeBps = ownAi ? ownFreeBps : freeBase, proBps = ownAi ? ownProBps : proBase;
   const p = price ?? 0, bps = plan === "pro" ? proBps : freeBps, s = Math.min(ship ?? 0, p);
   const net = Math.max(0, sellerNet(p, bps, s)), fee = p - sellerNet(p, bps, 0);
   const pct = (c: number) => (p ? Math.max(0, (c / p) * 100) : 0);
@@ -35,6 +37,7 @@ export function FeeCalculator({ freeBps, proBps, proCents }: { freeBps: number; 
         <label className="block"><span className="mb-1.5 block text-[14px] font-bold">Shipping you cover</span><MoneyInput cents={ship} onCents={setShip} /></label>
         <Segmented value={plan} onChange={setPlan} options={[{ value: "free", label: `Free, ${freeBps / 100}%` }, { value: "pro", label: `Pro, ${proBps / 100}%` }]} />
       </div>
+      <div className="mt-4 max-w-[62ch]"><Switch checked={ownAi} onCheckedChange={setOwnAi} label="I bring my own AI" description="Your agent runs on your provider account, which you pay directly." /></div>
       <p className="num mt-6 max-w-[62ch] text-[15px] leading-relaxed text-ink-2">Pro costs {usd(proCents, { cents: true })} a month and pays for itself once you sell more than {usd(breakEven)} in a month. Buyers pay no platform fee.</p>
     </div>
   );

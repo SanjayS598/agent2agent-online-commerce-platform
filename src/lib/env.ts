@@ -31,6 +31,9 @@ export const serverEnv = {
   /** Seller fee, in basis points: 8% on Free, 4% on Pro. */
   get platformFeeBps() { return Number(opt("PLATFORM_FEE_BPS") ?? 800); },
   get proFeeBps() { return Number(opt("PRO_FEE_BPS") ?? 400); },
+  /** Seller fee for people whose agent runs on their own AI provider: 7% on Free, 3.5% on Pro. */
+  get ownAiFeeBps() { return Number(opt("OWN_AI_FEE_BPS") ?? 700); },
+  get proOwnAiFeeBps() { return Number(opt("PRO_OWN_AI_FEE_BPS") ?? 350); },
   get stripeProPriceId() { return opt("STRIPE_PRO_PRICE_ID"); },
   /** How long a buying agent holds an acceptable offer while it compares the others. */
   get compareWindowMs() { return Number(opt("COMPARE_WINDOW_MS") ?? 45000); },
@@ -48,6 +51,8 @@ export const serverEnv = {
   get reverbSearch() { return opt("REVERB_SEARCH") !== "0"; },
   /** Another host answers for Reverb in automated tests only. */
   get reverbHost() { return (process.env.NODE_ENV === "production" ? undefined : opt("REVERB_TEST_HOST")) ?? "https://api.reverb.com"; },
+  /** Another host answers for OpenRouter in automated tests only. */
+  get openrouterHost() { return (process.env.NODE_ENV === "production" ? undefined : opt("OPENROUTER_TEST_HOST")) ?? "https://openrouter.ai"; },
   get resendApiKey() { return opt("RESEND_API_KEY"); },
   get emailFrom() { return opt("EMAIL_FROM"); },
   get vapidPublicKey() { return opt("VAPID_PUBLIC_KEY"); },

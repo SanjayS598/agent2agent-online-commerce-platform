@@ -19,7 +19,7 @@ export default async function Pricing() {
   const when: [string, string, string][] = [
     ["You list something", "Nobody", "Free, for as long as it's up"],
     ["Your agent searches and haggles", "Nobody", "Free on both plans"],
-    ["It sells", "The seller", `${free}% of the item price, or ${pro}% on Pro`],
+    ["It sells", "The seller", `${free}% of the item price, or ${pro}% on Pro. Less if you bring your own AI`],
     ["It ships", "Whoever agreed to", "The label at cost. Pickup costs nothing"],
     ["Sales tax, where it applies", "The buyer", "Shown before you approve"],
   ];
@@ -37,7 +37,8 @@ export default async function Pricing() {
     ["When is Pro worth it?", `Once you sell more than ${evens} in a month. Past that, the lower fee saves more than the ${price} it costs.`],
     ["Can I cancel Pro?", "Any time. You keep it until the end of the month you paid for, then go back to Free with everything you've listed."],
     ["Does changing plans affect deals in progress?", "No. A deal keeps the fee it was agreed with."],
-    ["Do I have to pay for the AI?", <>No. Your agent is included. If you&apos;d rather use your own model, you can connect one in settings and pay that provider directly.</>],
+    ["Do I have to pay for the AI?", <>No. Your agent is included. If you&apos;d rather use your own, sign in with OpenRouter or add an API key in settings. You pay that provider directly, and we lower your fee.</>],
+    ["How much do I save with my own AI?", `Your seller fee drops from ${free}% to ${feeBpsForPlan("free", true) / 100}%, or from ${pro}% to ${feeBpsForPlan("pro", true) / 100}% on Pro, for as long as your agent uses your provider. Each deal keeps the fee it was agreed with.`],
   ];
   return (
     <div className="min-h-dvh">
@@ -73,7 +74,7 @@ export default async function Pricing() {
         </section>
 
         <section className="border-y border-line bg-surface">
-          <div className={`${wrap} py-16 sm:py-20`}><h2 className={h2}>Work out what you&apos;d keep</h2><div className="mt-9 rounded-[20px] border border-line bg-paper p-6 sm:p-10"><FeeCalculator freeBps={feeBpsForPlan("free")} proBps={feeBpsForPlan("pro")} proCents={PRO_PRICE_CENTS} /></div></div>
+          <div className={`${wrap} py-16 sm:py-20`}><h2 className={h2}>Work out what you&apos;d keep</h2><div className="mt-9 rounded-[20px] border border-line bg-paper p-6 sm:p-10"><FeeCalculator freeBps={feeBpsForPlan("free")} proBps={feeBpsForPlan("pro")} ownFreeBps={feeBpsForPlan("free", true)} ownProBps={feeBpsForPlan("pro", true)} proCents={PRO_PRICE_CENTS} /></div></div>
         </section>
 
         <section className={`${wrap} py-16 sm:py-20`}>

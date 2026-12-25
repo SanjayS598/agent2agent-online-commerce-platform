@@ -23,8 +23,25 @@ export async function planFor(userId: string): Promise<Plan> {
   const current = !s.current_period_end || new Date(s.current_period_end) > new Date();
   return s.plan === "pro" && s.status !== "canceled" && current ? "pro" : "free";
 }
-export const feeBpsForPlan = (plan: Plan) => (plan === "pro" ? serverEnv.proFeeBps : serverEnv.platformFeeBps);
-export const feeBpsFor = async (userId: string) => feeBpsForPlan(await planFor(userId));
+/** The seller fee. Lower when the person's agent runs on their own AI provider, because we don't pay for it. */
+export function feeBpsForPlan(plan: Plan, ownAi = false) {
+  const base = plan === "pro" ? serverEnv.proFeeBps : serverEnv.platformFeeBps;
+  return ownAi ? Math.min(base, plan === "pro" ? serverEnv.proOwnAiFeeBps : serverEnv.ownAiFeeBps) : base;
+}
+/**
+ * Whether Amidly is off the hook for this person's AI: their own provider is in use and they haven't
+ * allowed ours as a stand-in. A failing key still counts, since the agent then runs on rules, not on our AI.
+ */
+export const isOwnAi = (c: { provider: string; status: string; fallback_authorized: boolean } | null) =>
+  !!c && ["anthropic", "openai", "gemini", "openai_compatible"].includes(c.provider) && ["active", "error"].includes(c.status) && !c.fallback_authorized;
+export async function usesOwnAi(userId: string) {
+  const { data } = await db().from("ai_provider_connections").select("provider, status, fallback_authorized").eq("user_id", userId).eq("is_default", true).maybeSingle();
+  return isOwnAi(data);
+}
+export async function feeBpsFor(userId: string) {
+  const [plan, own] = await Promise.all([planFor(userId), usesOwnAi(userId)]);
+  return feeBpsForPlan(plan, own);
+}
 
 export async function requirePro(userId: string, feature: "bulkSelling" | "recurringUpgrades" | "marketAnalysis", label: string) {
   if (!PLAN_LIMITS[await planFor(userId)][feature]) throw new HttpError(402, "pro_required", `${label} is part of Amidly Pro.`);
@@ -40,7 +57,7 @@ export async function setSubscription(userId: string, s: Partial<Subscription> &
   const before = await planFor(userId);
   must(await db().from("subscriptions").upsert({ user_id: userId, ...s, updated_at: new Date().toISOString() }).select("user_id").single(), "subscription");
   const after = await planFor(userId);
-  if (before !== after) await logActivity({ userId, type: "plan.changed", title: after === "pro" ? "You're on Amidly Pro" : "You're back on the Free plan", detail: `Your seller fee is now ${feeBpsForPlan(after) / 100}%.`, tone: after === "pro" ? "positive" : "neutral" });
+  if (before !== after) await logActivity({ userId, type: "plan.changed", title: after === "pro" ? "You're on Amidly Pro" : "You're back on the Free plan", detail: `Your seller fee is now ${(await feeBpsFor(userId)) / 100}%.`, tone: after === "pro" ? "positive" : "neutral" });
 }
 
 /** Sandbox renewals: extend, or end the plan when the person asked to cancel. Stripe subscriptions renew by webhook. */

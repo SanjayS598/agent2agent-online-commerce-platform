@@ -26,7 +26,7 @@ export interface ProviderAdapter {
 }
 
 export class ProviderError extends Error {
-  constructor(message: string, public kind: "auth" | "rate_limit" | "unavailable" | "refused" | "invalid_output" | "other") {
+  constructor(message: string, public kind: "auth" | "credit" | "no_model" | "rate_limit" | "unavailable" | "refused" | "invalid_output" | "other") {
     super(message);
   }
 }

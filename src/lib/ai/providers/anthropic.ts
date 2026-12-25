@@ -53,7 +53,8 @@ export const anthropicAdapter: ProviderAdapter = {
       if (e instanceof ProviderError) throw e;
       if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) throw new ProviderError(e.message, "auth");
       if (e instanceof Anthropic.RateLimitError) throw new ProviderError(e.message, "rate_limit");
-      if (e instanceof Anthropic.NotFoundError) throw new ProviderError(`Model not found: ${model}`, "other");
+      if (e instanceof Anthropic.NotFoundError) throw new ProviderError(`Model not found: ${model}`, "no_model");
+      if (e instanceof Anthropic.BadRequestError && /credit balance/i.test(e.message)) throw new ProviderError("This account has no credit left.", "credit");
       if (e instanceof Anthropic.APIConnectionError || e instanceof Anthropic.InternalServerError) throw new ProviderError((e as Error).message, "unavailable");
       if (e instanceof SyntaxError) throw new ProviderError("malformed JSON", "invalid_output");
       throw new ProviderError((e as Error).message, "other");

@@ -33,7 +33,7 @@ export default function Privacy() {
       </Section>
       <Section title="How AI is involved">
         <p>When AI is turned on, text your agent needs is sent to an AI provider to write messages and understand requests. That can include your chat messages, the listing, the negotiation so far, your instructions, and <b>your private limit for that deal</b>, so that the agent can negotiate within it. Every offer is checked against your limits by separate rules, and messages are screened before they reach the other side.</p>
-        <p>If you connect your own AI provider in Settings, this goes to that provider under your agreement with it. Your key is encrypted and never shown again.</p>
+        <p>If you connect your own AI provider in Settings, this goes to that provider under your agreement with it. That includes OpenRouter, which passes requests on to the company that runs the model. Your key is encrypted and never shown again.</p>
       </Section>
       <Section title="Companies that help us">
         <p>We share only what each one needs, and only for features that are turned on:</p>

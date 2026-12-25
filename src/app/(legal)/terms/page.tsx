@@ -32,7 +32,7 @@ export default function Terms() {
         <p>Amidly provides the marketplace and the agents. We don&apos;t own, inspect or sell the items listed by other people, and we aren&apos;t a party to the sale.</p>
       </Section>
       <Section title="Fees">
-        <p>Listing is free. When something sells, the seller pays {free}% of the item price, or {pro}% on Pro. Buyers pay no platform fee. Pro costs {usd(PRO_PRICE_CENTS)} a month and renews until you cancel; after canceling, you keep it to the end of the period you paid for. We&apos;ll tell you before we raise a fee, and the change won&apos;t affect deals already agreed. <Link href="/pricing">Work out what you&apos;d keep.</Link></p>
+        <p>Listing is free. When something sells, the seller pays {free}% of the item price, or {pro}% on Pro. If your agent runs on your own AI provider, the fee is {feeBpsForPlan("free", true) / 100}%, or {feeBpsForPlan("pro", true) / 100}% on Pro, and you pay that provider yourself. It goes back up if you disconnect it. Buyers pay no platform fee. Pro costs {usd(PRO_PRICE_CENTS)} a month and renews until you cancel; after canceling, you keep it to the end of the period you paid for. We&apos;ll tell you before we raise a fee, and the change won&apos;t affect deals already agreed. <Link href="/pricing">Work out what you&apos;d keep.</Link></p>
       </Section>
       <Section title="Buying on other marketplaces">
         <p>When nothing on Amidly fits, your agent searches other sites and writes offers for you to send. An offer you send there is yours, under that site&apos;s rules. On some sites it commits you to buy if the seller accepts. You pay and get help there, not here, and people on those sites may not be using an agent.</p>

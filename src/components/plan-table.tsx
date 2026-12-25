@@ -8,6 +8,7 @@ export function PlanTable() {
   const { free, pro } = PLAN_LIMITS;
   const rows: [string, string | boolean, string | boolean][] = [
     ["Seller fee, only when it sells", `${feeBpsForPlan("free") / 100}%`, `${feeBpsForPlan("pro") / 100}%`],
+    ["Seller fee with your own AI", `${feeBpsForPlan("free", true) / 100}%`, `${feeBpsForPlan("pro", true) / 100}%`],
     ["Buyer fee", "None", "None"],
     ["Listings", "No limit", "No limit"],
     ["Posting to other marketplaces", true, true],

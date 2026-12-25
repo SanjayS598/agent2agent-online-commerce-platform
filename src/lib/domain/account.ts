@@ -6,6 +6,7 @@ import { logActivity, notify } from "./activity";
 import { agentFor, setMissionState } from "./missions";
 import { cancelTransaction } from "./transactions";
 import { closeMarketplaces } from "./postings";
+import { syncFloorsFor } from "./selling";
 import { LIVE_MISSION, OPEN_NEGOTIATION } from "./states";
 import { HttpError, conflict } from "@/lib/errors";
 import type { Scope } from "@/lib/server/auth";
@@ -132,6 +133,7 @@ export async function saveAiConnection(userId: string, c: { provider: string; la
     credential_ciphertext: c.apiKey ? encryptSecret(c.apiKey) : null, credential_hint: c.apiKey ? hint(c.apiKey) : "none", status: "active", is_default: c.makeDefault,
     fallback_authorized: c.fallbackAuthorized, monthly_token_budget: c.monthlyTokenBudget ?? null,
   }).select("id, provider, label, model, credential_hint, status, is_default").single(), "connection");
+  await syncFloorsFor(userId); // whose AI the agent uses decides the seller fee
   await logActivity({ userId, type: "ai.connected", title: `Connected ${c.label}`, detail: c.makeDefault ? "Now your agent's default reasoning provider." : undefined });
   return row;
 }
@@ -141,6 +143,12 @@ export async function setDefaultAi(userId: string, connectionId: string) {
   if (!data) throw new HttpError(404, "not_found", "Connection not found");
   await db().from("ai_provider_connections").update({ is_default: false }).eq("user_id", userId);
   await db().from("ai_provider_connections").update({ is_default: true }).eq("id", connectionId);
+  await syncFloorsFor(userId);
+}
+
+/** Signing in again replaces an earlier connection to the same place whose key stopped working. */
+export async function replaceBrokenAi(userId: string, baseUrl: string) {
+  await db().from("ai_provider_connections").delete().eq("user_id", userId).eq("base_url", baseUrl).eq("status", "error").eq("is_default", false);
 }
 
 export async function deleteAiConnection(userId: string, connectionId: string) {
@@ -149,6 +157,7 @@ export async function deleteAiConnection(userId: string, connectionId: string) {
   if (data.provider === "platform") throw new HttpError(400, "cannot_delete", "Platform AI can't be removed (it costs you nothing unless selected).");
   await db().from("ai_provider_connections").delete().eq("id", connectionId);
   if (data.is_default) await db().from("ai_provider_connections").update({ is_default: true }).eq("user_id", userId).eq("provider", "platform");
+  await syncFloorsFor(userId);
 }
 
 // ───────────────────────────── data rights ─────────────────────────────

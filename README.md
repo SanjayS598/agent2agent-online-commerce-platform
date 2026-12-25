@@ -70,6 +70,10 @@ People write their own listings: photos, title, description, condition and price
 
 Sellers pay 8% of the sale, or 4% on Pro ($14.99 a month). Buyers pay no platform fee. `/fees` has a public calculator. Change the rates with `PLATFORM_FEE_BPS` and `PRO_FEE_BPS`.
 
+Members who bring their own AI provider pay 7%, or 3.5% on Pro (`OWN_AI_FEE_BPS`, `PRO_OWN_AI_FEE_BPS`), because Amidly doesn't pay for their agent's thinking. The lower rate applies while their provider is the one in use and Amidly's AI isn't authorised as a stand-in. Each deal keeps the fee it was agreed with, and seller minimums are recalculated whenever the fee changes.
+
+They connect one in Settings, AI provider: **Sign in with OpenRouter** (OAuth with PKCE, nothing to register or configure) or an API key. Without a pinned model, `src/lib/ai/auto.ts` lists the models to try, cheapest first. ChatGPT, Claude and Gemini consumer subscriptions can't be connected.
+
 Migration `0008_product_spec.sql` adds the tables and columns for this, plus wishlists, verification, reports and manual takeover. Run `npm run db:migrate` before deploying this version.
 
 ## Recommendations
