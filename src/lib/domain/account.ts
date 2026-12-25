@@ -173,7 +173,7 @@ const EXPORT_TABLES: [string, string][] = [
   ["user_addresses", "user_id"], ["fulfillment_preferences", "user_id"], ["inventory_items", "user_id"], ["listings", "seller_user_id"],
   ["listing_private", "seller_user_id"], ["missions", "user_id"], ["buying_intents", "user_id"], ["intent_private", "user_id"],
   ["approvals", "user_id"], ["agent_events", "user_id"], ["chat_messages", "user_id"], ["notifications", "user_id"], ["provider_usage", "user_id"],
-  ["wishlist_items", "user_id"], ["external_postings", "user_id"], ["external_talks", "user_id"], ["external_offers", "user_id"], ["upgrade_plans", "user_id"], ["subscriptions", "user_id"], ["ledger_entries", "user_id"], ["reports", "reporter_user_id"],
+  ["wishlist_items", "user_id"], ["upgrade_plans", "user_id"], ["subscriptions", "user_id"], ["ledger_entries", "user_id"], ["reports", "reporter_user_id"],
 ];
 
 export async function exportAccount(userId: string) {
@@ -184,7 +184,6 @@ export async function exportAccount(userId: string) {
   // Never export secrets, even ciphertext.
   out.ai_provider_connections = (await db().from("ai_provider_connections").select("id, provider, label, model, credential_hint, status, is_default, created_at").eq("user_id", userId)).data ?? [];
   out.external_agent_credentials = (await db().from("external_agent_credentials").select("id, name, key_prefix, scopes, created_at, revoked_at").eq("user_id", userId)).data ?? [];
-  out.marketplace_connections = (await db().from("marketplace_connections").select("marketplace, status, account_name, created_at").eq("user_id", userId)).data ?? [];
   out.payment_methods = (await db().from("payment_methods").select("id, kind, brand, last4, exp_month, exp_year, is_default, created_at").eq("user_id", userId)).data ?? [];
   return out;
 }
@@ -202,7 +201,6 @@ export async function deleteAccount(userId: string) {
   await db().from("listings").update({ status: "withdrawn" }).eq("seller_user_id", userId).in("status", ["active", "draft"]);
   await db().from("external_agent_credentials").update({ revoked_at: new Date().toISOString(), revoked_reason: "Account deleted" }).eq("user_id", userId).is("revoked_at", null);
   await db().from("ai_provider_connections").delete().eq("user_id", userId);
-  await db().from("marketplace_connections").delete().eq("user_id", userId); // left from when accounts elsewhere could be connected
   const { error } = await db().auth.admin.deleteUser(userId);
   if (error) {
     // Fall back to anonymisation if hard delete is blocked by retained transaction records.

@@ -191,8 +191,6 @@ Each item is published through the same route as a normal listing, so prohibited
 
 Nothing is taken down on the other site when an item sells here. The seller is told to do that.
 
-The tables from migrations 0009 and 0010 (`marketplace_connections`, `external_*`) are no longer used, except that account export and deletion still cover them.
-
 ## Offer links
 
 Every live listing has a public page at `/offer/<id>` for sellers to send to whoever messages them. A buyer names the most they'd pay, signs up, gives a city and ZIP, and their agent starts negotiating. The price waits in their browser, never in the address. The page shows named columns only and asks search engines not to index it.
