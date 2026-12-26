@@ -4,7 +4,12 @@
  * may *suggest* a different move, but every suggestion is passed through
  * `enforceGuards`, which holds the confidential limits.
  */
-import { roundStep } from "@/lib/money";
+
+/** Offers move in amounts a person would use: a dollar on a $30 item, ten on an $800 one. */
+const stepOf = (askCents: number) => (askCents >= 50000 ? 1000 : askCents >= 20000 ? 500 : askCents >= 5000 ? 200 : 100);
+const snap = (cents: number, askCents: number, dir: "up" | "down") => { const s = stepOf(askCents); return (dir === "up" ? Math.ceil(cents / s) : Math.floor(cents / s)) * s; };
+/** Offers in one talk, both sides together. Seven each leaves room to move several times and still finish in minutes. */
+export const TALK_ROUNDS = 14;
 
 export type Side = "buyer" | "seller";
 export type Strategy = "quick" | "balanced" | "patient" | "max_price" | "deadline" | "aggressive" | "fixed";
@@ -23,6 +28,9 @@ export interface PublicState {
   maxRounds: number;
   myLast: number | null;
   theirLast: number | null;
+  /** What they opened with, and what they said before their last offer. They show whether the other side is moving. */
+  theirFirst?: number | null;
+  theirPrev?: number | null;
   /** best competing offer this side holds in parallel negotiations (price, same units) */
   competingBest?: number | null;
 }
@@ -41,26 +49,48 @@ export function openingPrice(side: Side, lim: PrivateLimits, pub: PublicState, s
   if (side === "seller") return Math.max(pub.askCents, lim.limitCents);
   const anchor = Math.min(lim.targetCents, pub.marketCents ?? lim.targetCents, pub.askCents);
   // Fixed price: one offer at the target, and no haggling after it.
-  if (strategy === "fixed") return Math.min(roundStep(Math.min(lim.targetCents, pub.askCents), "down"), lim.limitCents);
-  const open = roundStep(Math.min(anchor * (strategy === "quick" ? 1 : strategy === "aggressive" ? 0.88 : 0.97), pub.askCents * OPENING[strategy]), "down");
+  if (strategy === "fixed") return Math.min(snap(Math.min(lim.targetCents, pub.askCents), pub.askCents, "down"), lim.limitCents);
+  const open = snap(Math.min(anchor * (strategy === "quick" ? 1 : strategy === "aggressive" ? 0.88 : 0.97), pub.askCents * OPENING[strategy]), pub.askCents, "down");
   return Math.min(open, lim.limitCents);
+}
+
+/** The last round in which this side can still make an offer and get an answer. */
+const lastOffer = (side: Side, maxRounds: number) => { const r = maxRounds - 2; return r % 2 === (side === "buyer" ? 0 : 1) ? r : r - 1; };
+
+/**
+ * How much of the way to its limit a side will go. All the way only for someone who is close and moving too: otherwise
+ * anyone could learn, or get, the other side's limit just by repeating a low offer until the end.
+ */
+function reach(side: Side, lim: PrivateLimits, pub: PublicState): number {
+  if (pub.theirLast === null) return 1;
+  const moved = pub.theirFirst == null || pub.round < 6 || Math.abs(pub.theirLast - pub.theirFirst) >= pub.askCents * 0.015;
+  if (!moved) return 0.5;
+  const short = side === "buyer" ? pub.theirLast - lim.limitCents : lim.limitCents - pub.theirLast;
+  return short > pub.askCents * 0.15 ? 0.6 : 1;
 }
 
 /** Time-dependent concession: how far toward the limit we are willing to be at this round. */
 export function plannedPrice(side: Side, lim: PrivateLimits, pub: PublicState, strategy: Strategy): number {
   const open = openingPrice(side, lim, pub, strategy);
   if (strategy === "fixed") return open;
-  const myRound = Math.floor(pub.round / 2);
-  const totalMine = Math.max(1, Math.floor(pub.maxRounds / 2) - 1);
-  const k = Math.min(1, myRound / totalMine);
-  const e = EXPONENT[strategy];
-  const raw = open + (lim.limitCents - open) * Math.pow(k, e);
-  return roundStep(raw, side === "buyer" ? "down" : "up");
+  // Nobody needs to go past the asking price, however much they could spend.
+  const end = open + ((side === "buyer" ? Math.max(open, Math.min(lim.limitCents, pub.askCents)) : lim.limitCents) - open) * reach(side, lim, pub);
+  const turn = Math.floor(pub.round / 2), turns = Math.max(1, Math.floor(lastOffer(side, pub.maxRounds) / 2)), k = Math.min(1, turn / turns);
+  const dollars = (x: number) => (side === "buyer" ? Math.min(Math.floor(end), Math.max(100, Math.floor(x / 100) * 100)) : Math.ceil(x / 100) * 100);
+  if (k === 1) return dollars(end);
+  const inside = (x: number) => (side === "buyer" ? Math.min(x, Math.floor(end)) : Math.max(x, Math.ceil(end)));
+  let plan = inside(snap(open + (end - open) * Math.pow(k, EXPONENT[strategy]), pub.askCents, side === "buyer" ? "down" : "up"));
+  // Every turn gives a little while there's something left to give. Saying the same price twice stalls a talk.
+  if (pub.myLast !== null) {
+    // Smaller steps when there isn't much left, so it lasts to the end.
+    const step = Math.min(stepOf(pub.askCents), Math.max(100, Math.floor(Math.abs(end - pub.myLast) / (turns - turn + 1) / 100) * 100));
+    plan = side === "buyer" ? Math.max(plan, inside(pub.myLast + step), pub.myLast) : Math.min(plan, inside(pub.myLast - step), pub.myLast);
+  }
+  return plan;
 }
 
 export function decide(side: Side, lim: PrivateLimits, pub: PublicState, strategy: Strategy): Move {
   const theirs = pub.theirLast;
-  const lastChance = pub.round >= pub.maxRounds - 2;
   const better = (a: number, b: number) => (side === "buyer" ? a <= b : a >= b);
   const withinLimit = (x: number) => better(x, lim.limitCents);
 
@@ -77,6 +107,7 @@ export function decide(side: Side, lim: PrivateLimits, pub: PublicState, strateg
     return { action: "offer", priceCents: openingPrice(side, lim, pub, strategy), tactic: "anchor" };
   }
 
+  const last = lastOffer(side, pub.maxRounds), closing = pub.round >= last;
   let plan = plannedPrice(side, lim, pub, strategy);
   // Never move backwards relative to our own last offer.
   if (pub.myLast !== null) plan = side === "buyer" ? Math.max(plan, pub.myLast) : Math.min(plan, pub.myLast);
@@ -89,26 +120,50 @@ export function decide(side: Side, lim: PrivateLimits, pub: PublicState, strateg
     if (withinLimit(theirs) && !beatenByCompetitor) {
       // Their offer already meets or beats what we'd propose next → take it.
       if (better(theirs, plan)) return { action: "accept", priceCents: theirs, tactic: "meets_plan" };
-      const gap = Math.abs(theirs - plan);
-      const smallGap = gap <= Math.max(1000, Math.round(lim.targetCents * 0.015));
-      if (smallGap || lastChance) return { action: "accept", priceCents: theirs, tactic: lastChance ? "deadline_close" : "small_gap" };
-      // Converge: once the gap is moderate, propose splitting the difference.
-      const mid = roundStep((theirs + (pub.myLast ?? plan)) / 2, side === "buyer" ? "down" : "up");
-      if (Math.abs(theirs - (pub.myLast ?? plan)) <= Math.round(lim.targetCents * 0.12) && withinLimit(mid) && better(mid, theirs)) {
+      if (closing) return { action: "accept", priceCents: theirs, tactic: "deadline_close" };
+      if (Math.abs(theirs - plan) <= Math.max(100, Math.round(pub.askCents * 0.0125))) return { action: "accept", priceCents: theirs, tactic: "small_gap" };
+      // Converge: once both have moved and the gap is small, propose splitting the difference.
+      const from = pub.myLast ?? plan, mid = snap((theirs + from) / 2, pub.askCents, side === "buyer" ? "down" : "up");
+      if (pub.round >= 6 && Math.abs(theirs - from) <= Math.round(pub.askCents * 0.06) && withinLimit(mid) && better(mid, theirs)) {
         const next = side === "buyer" ? Math.max(plan, mid) : Math.min(plan, mid);
         if (!better(theirs, next)) return { action: "offer", priceCents: next, tactic: "split_difference" };
       }
     }
-    if (!withinLimit(theirs) && lastChance) {
-      // Final offer at our limit; walk if they were already beyond it at the final round.
-      if (pub.round >= pub.maxRounds - 1) return { action: "reject", tactic: "outside_authorized_range" };
-      return { action: "offer", priceCents: lim.limitCents, tactic: "final_offer" };
+    if (!withinLimit(theirs)) {
+      if (pub.round > last) return { action: "reject", tactic: "outside_authorized_range" };
+      if (closing && plan !== pub.myLast) return { action: "offer", priceCents: plan, tactic: "final_offer" };
+      // Neither side has anywhere left to go, so more of the same helps nobody.
+      if (plan === pub.myLast && (closing || pub.theirPrev === theirs)) return { action: "reject", tactic: "no_further_movement" };
     }
   }
-  if (pub.myLast !== null && plan === pub.myLast && pub.round >= pub.maxRounds - 1) {
+  if (pub.myLast !== null && plan === pub.myLast && pub.round > last) {
     return { action: "reject", tactic: "no_further_movement" };
   }
-  return { action: "offer", priceCents: plan, tactic: "concede" };
+  return { action: "offer", priceCents: plan, tactic: closing ? "final_offer" : "concede" };
+}
+
+/** The prices an AI may choose between this turn, around what the rules would do. */
+export function offerBand(side: Side, lim: PrivateLimits, pub: PublicState, rules: Move): [number, number] | null {
+  if (rules.action !== "offer") return null;
+  const p = rules.priceCents;
+  if (rules.tactic === "final_offer" || rules.tactic === "fixed_price") return [p, p];
+  const end = side === "buyer" ? Math.max(p, Math.min(lim.limitCents, pub.askCents)) : Math.min(p, lim.limitCents);
+  const eager = Math.round(p + (end - p) * 0.2);
+  // On the slow side it still has to move, unless there's nothing left to give.
+  if (pub.myLast === null) return side === "buyer" ? [Math.round(p * 0.95), eager] : [eager, p];
+  const firm = side === "buyer" ? Math.min(p, pub.myLast + 100) : Math.max(p, pub.myLast - 100);
+  return side === "buyer" ? [firm, eager] : [eager, firm];
+}
+
+/**
+ * Keeps an AI patient. It may choose its price inside the band and all of its words, but not leave a talk the rules
+ * would continue, take a price the rules would still haggle over, or give most of its room away in one go.
+ */
+export function steady(side: Side, lim: PrivateLimits, pub: PublicState, rules: Move, ai: Move): Move {
+  if (ai.action === "accept") return rules.action === "accept" || (rules.action === "offer" && pub.theirLast !== null && Math.abs(pub.theirLast - rules.priceCents) <= pub.askCents * 0.02) ? ai : rules;
+  if (ai.action !== "offer") return rules.action === ai.action ? ai : rules;
+  const band = offerBand(side, lim, pub, rules);
+  return band && ai.priceCents >= band[0] && ai.priceCents <= band[1] ? { ...ai, tactic: rules.tactic === "final_offer" ? "final_offer" : ai.tactic } : rules;
 }
 
 /**

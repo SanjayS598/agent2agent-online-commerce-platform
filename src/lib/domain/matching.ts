@@ -105,7 +105,7 @@ export async function matchListing(listingId: string, revive = false) {
     const matchId = await recordMatch(intent, { listing }, ev, revive);
     if (!matchId) continue;
     n++;
-    await emit("match.discovered", { match_id: matchId }, { dedupeKey: `match:${matchId}${revive ? `:${listing.price_cents}` : ""}` });
+    await emit("match.discovered", { match_id: matchId }, { dedupeKey: `match:${matchId}${revive ? `:${listing.price_cents}:${Math.floor(Date.now() / 60000)}` : ""}` });
   }
   if (n > 0) {
     await logActivity({ userId: listing.seller_user_id, agentId: listing.seller_agent_id, type: "match.discovered",

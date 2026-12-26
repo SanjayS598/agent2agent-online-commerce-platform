@@ -5,7 +5,9 @@ import { usd } from "@/lib/money";
 import { log } from "@/lib/log";
 import { interpret, interpretRules, parseDate, type Command } from "@/lib/ai/interpret";
 import { estimateValue } from "@/lib/domain/pricing";
-import { createBuyMission, createUpgradeMission, agentFor } from "@/lib/domain/missions";
+import { createBuyMission, createUpgradeMission, agentFor, setMissionBudget, setMissionState } from "@/lib/domain/missions";
+import { retryTalks, shortfall } from "@/lib/domain/negotiation/engine";
+import type { Listing, Mission } from "@/lib/domain/types";
 import { createTradeMission } from "@/lib/domain/trading";
 import { logActivity } from "@/lib/domain/activity";
 import { LIVE_MISSION, OPEN_NEGOTIATION, STATUS_LABEL } from "@/lib/domain/states";
@@ -20,7 +22,7 @@ export type Card =
   | { type: "suggestions"; items: string[] }
   | { type: "status"; rows: { label: string; value: string; href?: string }[] };
 
-type ChatState = { flow: "buy"; stage: "budget" | "product"; cmd: Command } | null;
+type ChatState = { flow: "buy"; stage: "budget" | "product"; cmd: Command } | { flow: "duplicate"; cmd: Command } | null;
 
 export interface Reply { content: string; cards: Card[]; state: ChatState }
 
@@ -34,7 +36,7 @@ export async function handleChat(userId: string, text: string, attachments: { st
   const state = (last?.state ?? null) as ChatState;
   let reply: Reply;
   try {
-    reply = await route(userId, clean, attachments, state);
+    reply = await route(userId, clean, attachments, state, thread);
   } catch (e) {
     const err = e as Error & { status?: number }, ours = !err.status || err.status >= 500;
     if (ours) log.error("chat failed", { userId, error: err.message });
@@ -44,16 +46,22 @@ export async function handleChat(userId: string, text: string, attachments: { st
   return { ...reply, id: row.id };
 }
 
-async function route(userId: string, text: string, attachments: { storagePath: string; mediaType: string }[], state: ChatState): Promise<Reply> {
+async function route(userId: string, text: string, attachments: { storagePath: string; mediaType: string }[], state: ChatState, thread: string): Promise<Reply> {
   const t = text.toLowerCase().trim();
   if (/^(cancel|never ?mind|stop that|start over)\b/.test(t) && state) return { content: "Dropped. What else can I do?", cards: [], state: null };
-  if (state?.flow === "buy") return continueBuy(userId, text, state.cmd, state.stage);
+  if (state?.flow === "duplicate" && /^(yes|yeah|yep|sure|ok(ay)?|new|another|start|separate|both|second)\b/.test(t)) return launchBuy(userId, state.cmd);
+  if (state?.flow === "duplicate" && /^(no|nope|keep|same|leave|existing)\b/.test(t)) return { content: "Okay, I'll stick with the one you have.", cards: [], state: null };
+  const about = interpretRules(text).intent;
+  // An answer to my question, unless they've moved on to something else.
+  if (state?.flow === "buy" && !["mission", "status"].includes(about) && (state.stage === "product" || /\d/.test(t))) return continueBuy(userId, text, state.cmd, state.stage);
   if (attachments.length && !/\b(find|buy|looking for)\b/.test(t)) return startSell(userId, text);
 
-  const cmd = await interpret(text, userId);
+  const [missions, { data: said }] = await Promise.all([openMissions(userId), db().from("chat_messages").select("role, content").eq("user_id", userId).eq("thread", thread).order("created_at", { ascending: false }).limit(7)]);
+  const cmd = await interpret(text, userId, { missions: missions.map((m) => ({ title: m.title, kind: m.kind, status: m.status, limit: m.budget_cents ? usd(m.budget_cents) : null })), recent: (said ?? []).slice(1).reverse() });
   switch (cmd.intent) {
     case "sell": return startSell(userId, text, cmd);
     case "buy": void recordSignal(userId, "search", { productKey: cmd.product_key ?? null, category: cmd.category ?? null, query: cmd.product ?? text }); return startBuy(userId, cmd);
+    case "mission": return aboutMission(userId, text, cmd, missions);
     case "upgrade": return startUpgrade(userId, cmd);
     case "trade": return startTrade(userId, cmd);
     case "liquidate": return startBulkSale(userId, cmd, text);
@@ -133,7 +141,74 @@ async function startBuy(userId: string, cmd: Command): Promise<Reply> {
     const est = await estimateValue(cmd.product_key, cmd.min_condition ?? "good");
     return { content: `What's the most you'd spend all-in (including shipping and tax)?${est.cents ? ` Used ones typically go for about ${usd(est.cents)}.` : ""}`, cards: est.cents ? [{ type: "estimate", title: cmd.product, cents: est.cents, lowCents: est.lowCents, highCents: est.highCents, confidence: est.confidence, sampleSize: est.sampleSize }] : [], state: { flow: "buy", stage: "budget", cmd } };
   }
+  // Asking for the same thing twice is usually a second thought about the first one.
+  const twin = (await openMissions(userId)).find((m) => m.kind === "buy" && !m.parent_mission_id && sameThing(cmd, m));
+  if (twin) return { content: `You already have a mission for **${twin.title}** with a limit of ${usd(twin.budget_cents)}. Do you want a second one at ${usd(cmd.max_cents)}, or should I keep the one you have?`, cards: [missionCard(twin, "To change its limit, open it"), { type: "suggestions", items: ["Start a second one", "Keep the one I have"] }], state: { flow: "duplicate", cmd } };
   return launchBuy(userId, cmd);
+}
+
+type OpenMission = Pick<Mission, "id" | "title" | "kind" | "status" | "budget_cents" | "params" | "parent_mission_id">;
+/** What they have going, newest activity first. */
+async function openMissions(userId: string): Promise<OpenMission[]> {
+  const { data } = await db().from("missions").select("id, title, kind, status, budget_cents, params, parent_mission_id").eq("user_id", userId).in("status", [...LIVE_MISSION, "PAUSED"]).order("updated_at", { ascending: false }).limit(10);
+  return (data ?? []) as OpenMission[];
+}
+const missionCard = (m: OpenMission, note: string): Card => ({ type: "mission", missionId: m.id, title: m.title, kind: m.kind, budgetCents: m.budget_cents, note });
+export function sameThing(cmd: Pick<Command, "product" | "product_key">, m: { title: string; params: unknown }) {
+  const key = (m.params as { product_key?: string | null } | null)?.product_key ?? null;
+  if (cmd.product_key && key) return cmd.product_key === key;
+  // "MacBook Air" and "MacBook Air 13 M4" are likely the same wish; "MacBook Air case" isn't.
+  const words = (s: string) => new Set(s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !["a", "an", "the", "my", "in", "inch"].includes(w)));
+  const a = words(cmd.product ?? ""), b = words(m.title), extra = [...a].filter((w) => !b.has(w)), missing = [...b].filter((w) => !a.has(w));
+  return a.size > 0 && (!extra.length || !missing.length) && [...extra, ...missing].every((w) => /\d/.test(w));
+}
+/** The missions whose names fit the words best. More than one means it isn't clear which they mean. */
+export function bestNamed<T extends { title: string }>(text: string, missions: T[]): T[] {
+  const said = new Set(text.toLowerCase().split(/[^a-z0-9]+/)), score = (m: T) => new Set(m.title.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1 && said.has(w))).size;
+  const top = Math.max(0, ...missions.map(score));
+  return top ? missions.filter((m) => score(m) === top) : [];
+}
+
+/** Something about a mission they already have. Never starts a new search. */
+async function aboutMission(userId: string, text: string, cmd: Command, missions: OpenMission[]): Promise<Reply> {
+  // Stopping something takes a word that says so, not just a model's reading of the message.
+  const asked = cmd.mission_change ?? "look", change = asked === "cancel" && !/\b(cancel|stop|end|delete|remove|drop|kill|close|forget|scrap|get rid|call off)/i.test(text) ? "look" : asked;
+  if (!missions.length) return { content: "You don't have a mission going right now. Tell me what to find and the most you'd pay, and I'll start one.", cards: [{ type: "suggestions", items: ["Find me a MacBook Air M4 under $800"] }], state: null };
+  if (change === "look") return status(userId, text);
+  const able = change === "retry" || change === "set_limit" ? missions.filter((m) => m.kind === "buy") : missions;
+  const picked = cmd.mission_number ? missions[cmd.mission_number - 1] : undefined, named = askedAbout(text, able);
+  // Trying again is harmless, so the latest will do. Anything else has to be clear about which one.
+  const clear = bestNamed(text, able), unsure = change !== "retry" && clear.length > 1;
+  const m = unsure ? undefined : clear.length === 1 ? clear[0] : picked && able.includes(picked) ? picked : named.length === 1 || change === "retry" ? named[0] : undefined;
+  if (!m) return able.length ? { content: `Which one do you mean? You have ${(unsure ? clear : able).map((x) => `**${x.title}**${x.budget_cents ? ` at ${usd(x.budget_cents)}` : ""}`).join(", ")}.`, cards: (unsure ? clear : able).slice(0, 4).map((x) => missionCard(x, "Open it to change it")), state: null } : { content: "That only works on something you're buying, and you don't have a buying mission right now.", cards: [], state: null };
+
+  if (change === "pause" || change === "resume" || change === "cancel") {
+    await setMissionState(m.id, userId, change);
+    return { content: change === "pause" ? `**${m.title}** is paused. Say resume when you want me back on it.` : change === "resume" ? `I'm back on **${m.title}**.` : `**${m.title}** is canceled.`, cards: change === "cancel" ? [] : [missionCard(m, change === "pause" ? "Paused" : "Active again")], state: null };
+  }
+  if (change === "set_limit") {
+    if (!cmd.max_cents) return { content: `What should the new limit be for **${m.title}**? Right now it's ${usd(m.budget_cents)} all-in. Say it like "change the limit to $750".`, cards: [], state: null };
+    if (cmd.max_cents === m.budget_cents) return { content: `The limit for **${m.title}** is already ${usd(m.budget_cents)}.`, cards: [missionCard(m, "No change")], state: null };
+    // Spending more always takes the owner's password, so it can't happen from a message.
+    if (cmd.max_cents > (m.budget_cents ?? 0)) return { content: `I can't raise my own limit from chat, because that takes your password. Open **${m.title}**, set it to ${usd(cmd.max_cents)}, and I'll go straight back to any seller who said no.`, cards: [{ type: "link", title: `Raise the limit to ${usd(cmd.max_cents)}`, note: `${m.title}, now ${usd(m.budget_cents)}`, href: `/missions/${m.id}` }], state: null };
+    await setMissionBudget(m.id, userId, cmd.max_cents);
+    return { content: `Done. I won't go past ${usd(cmd.max_cents)} all-in for **${m.title}**.`, cards: [missionCard({ ...m, budget_cents: cmd.max_cents }, "New limit")], state: null };
+  }
+  if (m.status === "PAUSED") return { content: `**${m.title}** is paused. Say "resume ${m.title}" and I'll try again.`, cards: [missionCard(m, "Paused")], state: null };
+  const last = await lastTry(m.id), r = await retryTalks(m.id, userId), open = r.live ?? r.started[0];
+  const cards: Card[] = open ? [{ type: "link", title: "Watch the talks", note: m.title, href: `/negotiations/${open}` }] : [missionCard(m, "Still looking")];
+  if (r.live) return { content: `I'm already negotiating for **${m.title}**. You can watch it live.`, cards, state: null };
+  if (!r.started.length) return { content: r.why === "none_fit" ? `There's nobody to go back to for **${m.title}**: nothing listed right now fits. I'll start as soon as something does.` : r.why === "not_started" ? searchLine({ title: m.title, budgetCents: m.budget_cents, started: false, paused: false, talks: [], fits: [], othersListed: 0 }) : r.why === "agent_paused" ? "I'm paused, so I can't negotiate. Resume me first." : `I couldn't reopen talks for **${m.title}** just now. I'll keep looking.`, cards, state: null };
+  const over = last?.gap && last.gap.overCents > 0 ? ` Last time the seller stopped at ${usd(last.theirs)}, about ${usd(last.gap.totalCents)} all-in, and your limit is ${usd(m.budget_cents)}. If they hold there again, you'd need to raise it by ${usd(last.gap.overCents)}.` : "";
+  return { content: `I'm going back in for **${m.title}**${r.started.length > 1 ? ` with ${r.started.length} sellers` : ""}, still inside your ${usd(m.budget_cents)} limit.${over}`, cards, state: null };
+}
+
+/** How the most recent talk that failed ended, in prices both sides said out loud. */
+async function lastTry(missionId: string) {
+  const { data: n } = await db().from("negotiations").select("*").eq("buyer_mission_id", missionId).eq("status", "REJECTED").not("last_seller_cents", "is", null).order("updated_at", { ascending: false }).limit(1).maybeSingle();
+  if (!n) return null;
+  const l = (await db().from("listings").select("*").eq("id", n.listing_id).single()).data as Listing;
+  return l?.status === "active" ? { theirs: n.last_seller_cents as number, mine: n.last_buyer_cents as number | null, gap: await shortfall(n, l) } : null;
 }
 
 async function continueBuy(userId: string, text: string, cmd: Command, stage: string): Promise<Reply> {
@@ -217,13 +292,14 @@ export function askedAbout<T extends { title: string }>(text: string, missions: 
   return hit.length ? hit : missions;
 }
 
-export interface SearchFacts { title: string; budgetCents: number | null; started: boolean; paused: boolean; talks: { theirCents: number | null }[]; fits: { priceCents: number }[]; othersListed: number }
+export interface SearchFacts { title: string; budgetCents: number | null; started: boolean; paused: boolean; talks: { theirCents: number | null }[]; fits: { priceCents: number }[]; othersListed: number; lastTry?: { theirs: number; mine: number | null; gap: { totalCents: number; overCents: number } | null } | null }
 /** One search in plain words, including when there's nothing to show and why. */
 export function searchLine(s: SearchFacts) {
   const goal = `${s.title}${s.budgetCents ? ` under ${usd(s.budgetCents)}` : ""}`, best = (c: (number | null)[]) => { const n = c.filter((x): x is number => !!x); return n.length ? Math.min(...n) : null; };
   if (!s.started) return `My search for **${goal}** never started properly, so it can't find anything. Cancel that mission and ask me again.`;
   const wait = s.paused ? " That mission is paused, so I'm not looking until you resume it." : "";
   if (s.talks.length) { const low = best(s.talks.map((t) => t.theirCents)); return `**${goal}**: I'm negotiating with ${s.talks.length} seller${s.talks.length === 1 ? "" : "s"}.${low ? ` The lowest price ${s.talks.length === 1 ? "they've" : "anyone has"} asked so far is ${usd(low)}.` : ""}${wait}`; }
+  if (s.lastTry) return `**${goal}**: no deal yet. The last seller stopped at ${usd(s.lastTry.theirs)}${s.lastTry.mine ? ` and I stopped at ${usd(s.lastTry.mine)}` : ""}.${s.lastTry.gap && s.lastTry.gap.overCents > 0 ? ` That's about ${usd(s.lastTry.gap.totalCents)} all-in, ${usd(s.lastTry.gap.overCents)} over your limit. Raise it, or tell me to try again.` : " Tell me to try again whenever you like."}${wait}`;
   if (s.fits.length) return `**${goal}**: I found ${s.fits.length} that fit${s.fits.length === 1 ? "s" : ""}, ${s.fits.length === 1 ? "at" : "from"} ${usd(best(s.fits.map((x) => x.priceCents))!)}.${wait}`;
   return `**${goal}**: nothing yet. ${s.othersListed ? `Other people have ${s.othersListed} item${s.othersListed === 1 ? "" : "s"} listed right now, and none of them fit.` : "Nobody else has anything listed on Amidly right now."}${wait || " I'll get to work the moment one is listed."}`;
 }
@@ -244,7 +320,7 @@ async function status(userId: string, text: string): Promise<Reply> {
   for (const m of buys) {
     const intent = intents?.find((i) => i.mission_id === m.id);
     const found = (matches ?? []).filter((x) => x.intent_id === intent?.id).map((x) => x.listings as unknown as Found | null).filter((l): l is Found => l?.status === "active" && !l.flagged);
-    lines.push(searchLine({ title: m.title, budgetCents: m.budget_cents, started: !!intent, paused: m.status === "PAUSED", talks: (negs ?? []).filter((n) => n.buyer_mission_id === m.id).map((n) => ({ theirCents: n.last_seller_cents })), fits: found.map((l) => ({ priceCents: l.price_cents })), othersListed: othersListed ?? 0 }));
+    lines.push(searchLine({ title: m.title, budgetCents: m.budget_cents, started: !!intent, paused: m.status === "PAUSED", talks: (negs ?? []).filter((n) => n.buyer_mission_id === m.id).map((n) => ({ theirCents: n.last_seller_cents })), fits: found.map((l) => ({ priceCents: l.price_cents })), othersListed: othersListed ?? 0, lastTry: await lastTry(m.id) }));
     for (const l of found.slice(0, 3)) cards.push({ type: "listing", listingId: l.id, title: l.title, priceCents: l.price_cents, condition: l.condition, note: `For ${m.title}` });
   }
   const others = missions.length - buys.length, selling = (negs ?? []).filter((n) => n.buyer_user_id !== userId).length;

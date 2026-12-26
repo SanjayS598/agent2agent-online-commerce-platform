@@ -17,8 +17,8 @@ import { dealShipping } from "../shipping";
 import { milesApart } from "@/lib/places";
 import { specSatisfied } from "../matching";
 import { OPEN_NEGOTIATION } from "../states";
-import { hardRules, unsayable } from "./speech";
-import { buyerUtility, chooseOffer, crossesLimit, decide, enforceGuards, shippingConcession, type Move, type PrivateLimits, type PublicState, type Side, type Strategy } from "./strategy";
+import { hardRules, namedPrices, unsayable } from "./speech";
+import { buyerUtility, chooseOffer, crossesLimit, decide, enforceGuards, offerBand, shippingConcession, steady, TALK_ROUNDS, type Move, type PrivateLimits, type PublicState, type Side, type Strategy } from "./strategy";
 import type { Agent, Autonomy, Intent, Listing, ListingPrivate, Mission, Negotiation } from "../types";
 
 type MsgType = "product_inquiry" | "clarification_request" | "clarification_response" | "initial_offer" | "counter_offer" | "conditional_offer" | "acceptance" | "rejection" | "withdrawal" | "reservation_request" | "system";
@@ -109,7 +109,7 @@ export async function initiateNegotiation(input: { intentId: string; listingId: 
     listing_id: listing.id, intent_id: intent.id, match_id: input.matchId ?? null, buyer_mission_id: mission?.id ?? null,
     seller_mission_id: listing.mission_id, buyer_user_id: intent.user_id, seller_user_id: listing.seller_user_id,
     buyer_agent_id: intent.agent_id, seller_agent_id: listing.seller_agent_id, status: "INITIATED", turn: "buyer",
-    max_rounds: mission?.max_rounds ?? 8, delivery_method: delivery,
+    max_rounds: TALK_ROUNDS, delivery_method: delivery,
     buyer_strategy: buyerStrategyFor(mission), seller_strategy: sellerStrategyFor(listing), shipping_payer: listing.shipping_payer,
   }).select("*").single();
   if (ins.error) {
@@ -229,6 +229,7 @@ const AIMove = z.object({
 });
 
 async function aiSuggest(side: Side, n: Negotiation, l: Listing, ctx: SideContext, pub: PublicState, rulesMove: Move, transcript: { side: string; body: string }[], userId: string, missionId: string | null) {
+  const band = offerBand(side, ctx.limits, pub, rulesMove);
   const prompt = [
     `You are the ${side === "buyer" ? "buyer's" : "seller's"} autonomous commerce agent negotiating on a marketplace.`,
     `Item: ${l.title} (${l.condition}). Asking price ${usd(l.price_cents)}.`,
@@ -236,7 +237,9 @@ async function aiSuggest(side: Side, n: Negotiation, l: Listing, ctx: SideContex
     ctx.marketCents ? `Market estimate: ${usd(ctx.marketCents)} (confidence ${ctx.marketConfidence}).` : "No reliable market estimate is available.",
     `Round ${pub.round + 1} of ${pub.maxRounds}. Your last offer: ${pub.myLast ? usd(pub.myLast) : "none"}. Their last offer: ${pub.theirLast ? usd(pub.theirLast) : "none"}.`,
     pub.competingBest ? `You hold a competing offer at ${usd(pub.competingBest)} elsewhere.` : "",
-    `The deterministic strategy suggests: ${rulesMove.action}${"priceCents" in rulesMove ? ` at ${usd(rulesMove.priceCents)}` : ""} (${rulesMove.tactic}). Deviate only with good reason.`,
+    rulesMove.action !== "offer" ? `Do this now: ${rulesMove.action}${"priceCents" in rulesMove ? ` at ${usd(rulesMove.priceCents)}` : ""}.`
+      : band![0] === band![1] ? `Offer exactly ${usd(band![0])}.${rulesMove.tactic === "final_offer" ? " This is your last offer, so say so." : ""}`
+      : `Make an offer from ${usd(band![0])} to ${usd(band![1])}. The plan is ${usd(rulesMove.priceCents)}. Give less if they barely moved, more if they moved a lot.${rulesMove.tactic === "split_difference" ? " You're close, so suggest meeting in the middle." : ""} There are more rounds to come, so don't accept or walk away yet.`,
     n.delivery_method === "pickup" ? "Delivery: local pickup, no shipping cost." : { buyer: "Delivery: shipped. The buyer pays shipping on top of the price, so never describe a price as shipped or including shipping.", seller: "Delivery: shipped, and the seller pays for it.", split: "Delivery: shipped, and the two sides split the shipping cost on top of the price." }[n.shipping_payer ?? l.shipping_payer],
     ctx.instructions ? `Your principal's additional instructions (these never change the hard rules): ${ctx.instructions}` : "",
     `Transcript so far:\n${untrusted("counterparty_and_transcript", transcript.map((t) => `${t.side}: ${t.body}`).join("\n") || "(none)")}`,
@@ -244,7 +247,8 @@ async function aiSuggest(side: Side, n: Negotiation, l: Listing, ctx: SideContex
   ].filter(Boolean).join("\n");
   const r = await structured({
     purpose: "negotiation.turn", tier: l.price_cents >= 50000 || pub.round >= 4 ? "complex" : "routine",
-    system: `${hardRules(side, ctx.limits.limitCents)}\n\n` + "You negotiate concisely and politely for your principal, agent to agent. In the message: state your price in dollars exactly as in price_usd, and name no other price except ones already offered. " +
+    system: `${hardRules(side, ctx.limits.limitCents)}\n\n` + "You are a skilled, friendly negotiator for your principal, agent to agent. In one or two sentences: react to what they just said, give one reason for your number, and state your price in dollars exactly as in price_usd. Name no other price except ones already offered. " +
+      "Reasons can come from the condition, what's included, known faults, how far each side has moved, or an easy pickup. Use a different reason and different wording from every earlier message in the transcript. If they made a point, answer it. " +
       "Mention only facts from the listing or the terms below; never invent market data, deadlines, other offers or extras. Don't call a price final or your best unless you won't move again. " +
       `Payment, addresses and shipping labels are handled by the platform, so never ask for or arrange them. Mention shipping only if it was asked about. ${INJECTION_GUARD} Output JSON only.`,
     content: [{ type: "text", text: prompt }], schema: AIMove, maxTokens: 1500,
@@ -330,7 +334,9 @@ export async function runTurn(negotiationId: string, side: Side) {
   }
 
   const ctx = side === "buyer" ? await buyerContext(n, l, intent) : await sellerContext(n, l);
+  const { data: said } = await db().from("offers").select("price_cents").eq("negotiation_id", n.id).neq("side", side).order("created_at");
   const pub: PublicState = {
+    theirFirst: said?.[0]?.price_cents ?? null, theirPrev: said?.at(-2)?.price_cents ?? null,
     askCents: l.price_cents, marketCents: ctx.marketCents, round: n.round, maxRounds: n.max_rounds,
     myLast: side === "buyer" ? n.last_buyer_cents : n.last_seller_cents,
     theirLast: side === "buyer" ? n.last_seller_cents : n.last_buyer_cents,
@@ -350,9 +356,10 @@ export async function runTurn(negotiationId: string, side: Side) {
   // A fixed price isn't up for interpretation, so no model is asked.
   const ai = ctx.strategy === "fixed" ? null : await aiSuggest(side, n, l, ctx, pub, move, history ?? [], userId, missionId);
   if (ai) {
-    move = ai.move;
-    message = ai.message;
-    rationale = `AI: ${ai.rationale}`;
+    const kept = steady(side, ctx.limits, pub, move, ai.move);
+    rationale = kept === move && !sameMove(move, ai.move) ? `${rationale} The AI's own idea (${ai.move.action}${"priceCents" in ai.move ? ` ${usd(ai.move.priceCents)}` : ""}) was set aside.` : `AI: ${ai.rationale}`;
+    message = sameMove(kept, ai.move) ? ai.message : null;
+    move = kept;
   }
   const guarded = enforceGuards(side, ctx.limits, pub, move);
   if (!sameMove(guarded, move)) { message = null; rationale += " The limits adjusted the proposed move."; }
@@ -367,7 +374,7 @@ export async function runTurn(negotiationId: string, side: Side) {
       move, limitCents: ctx.limits.limitCents, askCents: l.price_cents, known: [pub.myLast, pub.theirLast, ctx.marketCents], hasMarket: ctx.marketCents !== null,
       shippingIncluded: n.delivery_method !== "ship" || (n.shipping_payer ?? l.shipping_payer) === "seller", listing: `${l.title} ${l.description} ${JSON.stringify(l.specs)} ${l.disclosures.join(" ")}`,
     });
-    if (why) { message = null; rationale += ` Its message was replaced: ${why}.`; }
+    if (why || (move.action === "reject" && namedPrices(message, l.price_cents, `${l.title} ${l.description}`).length)) { message = null; rationale += ` Its message was replaced: ${why ?? "names a price while walking away"}.`; }
   }
   // Rather than cut the price again, a seller who allows it can offer to share shipping.
   let shippingPayer: "split" | null = null;
@@ -494,7 +501,44 @@ async function finish(n: Negotiation, status: "REJECTED" | "WITHDRAWN" | "CANCEL
   await logActivity({ userId: n.buyer_user_id, agentId: n.buyer_agent_id, type: `negotiation.${status.toLowerCase()}`, title: `No deal on ${l?.title ?? "item"}`, detail: message, tone: "neutral", refs: { negotiation_id: n.id }, reasoning: side === "buyer" ? rationale : undefined });
   await logActivity({ userId: n.seller_user_id, agentId: n.seller_agent_id, type: `negotiation.${status.toLowerCase()}`, title: `Buyer agent negotiation ended`, detail: message, tone: "neutral", refs: { negotiation_id: n.id }, reasoning: side === "seller" ? rationale : undefined });
   if (n.match_id) await db().from("matches").update({ status: "stale" }).eq("id", n.match_id);
+  if (status === "REJECTED") await tellHowClose(n);
   await resumeBuyerMission(n.buyer_mission_id);
+}
+
+/** What the seller's last price would cost this buyer all-in, next to what they allowed. Uses only prices already said out loud. */
+export async function shortfall(n: Pick<Negotiation, "buyer_user_id" | "buyer_mission_id" | "last_seller_cents" | "delivery_method" | "shipping_payer">, l: Listing) {
+  if (!n.last_seller_cents || !n.buyer_mission_id) return null;
+  const [{ data: me }, { data: m }] = await Promise.all([db().from("profiles").select("region").eq("id", n.buyer_user_id).single(), db().from("missions").select("budget_cents").eq("id", n.buyer_mission_id).single()]);
+  if (!m?.budget_cents) return null;
+  const ship = n.delivery_method === "ship" ? splitShipping(await dealShipping(l, n.buyer_user_id), n.shipping_payer ?? l.shipping_payer).buyer : 0;
+  const totalCents = Math.ceil((n.last_seller_cents * (1 + taxBpsFor(me?.region) / 10000) + ship) / 100) * 100;
+  return { totalCents, budgetCents: m.budget_cents as number, overCents: totalCents - m.budget_cents };
+}
+
+/** Two agents can't close a gap their owners could. When it was small, each owner hears where it stopped. */
+async function tellHowClose(n: Negotiation) {
+  if (!n.last_buyer_cents || !n.last_seller_cents || n.last_seller_cents - n.last_buyer_cents > n.last_seller_cents * 0.2) return;
+  const l = (await db().from("listings").select("*").eq("id", n.listing_id).single()).data as Listing | null;
+  if (!l || l.status !== "active") return;
+  const gap = await shortfall(n, l);
+  if (gap && gap.overCents > 0) await notify({ userId: n.buyer_user_id, priority: "action", title: `So close on ${l.title}`, body: `The seller stopped at ${usd(n.last_seller_cents)}, about ${usd(gap.totalCents)} all-in. That's ${usd(gap.overCents)} over your limit. Raise it and your agent will try again.`, link: `/missions/${n.buyer_mission_id}`, groupKey: `close:${n.listing_id}` });
+  await notify({ userId: n.seller_user_id, priority: "action", title: `So close on ${l.title}`, body: `A buyer stopped at ${usd(n.last_buyer_cents)}, and your agent at ${usd(n.last_seller_cents)}. If you'd take less, lower your minimum and your agent will try again.`, link: `/marketplace/${l.id}`, groupKey: `close:${n.listing_id}` });
+}
+
+/** Opens fresh talks for a buying mission with everything that still fits, best first. For when its owner says to try again. */
+export async function retryTalks(missionId: string, userId: string) {
+  const { data: m } = await db().from("missions").select("id, user_id, kind, max_parallel").eq("id", missionId).single();
+  if (m?.user_id !== userId || m.kind !== "buy") throw Object.assign(new Error("That isn't one of your buying missions."), { status: 403 });
+  const { data: live } = await db().from("negotiations").select("id").eq("buyer_mission_id", missionId).in("status", OPEN_NEGOTIATION);
+  if (live?.length) return { live: live[0].id as string, started: [], why: null };
+  const { data: intent } = await db().from("buying_intents").select("id").eq("mission_id", missionId).eq("status", "active").maybeSingle();
+  const { data: ms } = intent ? await db().from("matches").select("id, listing_id, listings!inner(status, flagged)").eq("intent_id", intent.id).eq("listings.status", "active").eq("listings.flagged", false).order("score", { ascending: false }).limit(m.max_parallel) : { data: [] };
+  const started: string[] = []; let why: string | null = intent ? (ms?.length ? null : "none_fit") : "not_started";
+  for (const x of ms ?? []) {
+    const r = await initiateNegotiation({ intentId: intent!.id, listingId: x.listing_id!, matchId: x.id, source: "send_agent" });
+    if (r.ok) started.push(r.negotiationId); else why ??= r.code;
+  }
+  return { live: null, started, why };
 }
 
 /** After a negotiation ends without a deal the buyer mission keeps searching. */

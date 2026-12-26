@@ -5,7 +5,7 @@ import { structured } from "./gateway";
 
 /** Structured marketplace operation derived from a natural-language instruction. */
 export const Command = z.object({
-  intent: z.enum(["buy", "sell", "upgrade", "trade", "liquidate", "pause_purchasing", "resume", "status", "valuation", "set_autonomy", "help", "smalltalk"]).describe("valuation = the user asks what something they own is worth. status = they ask how things are going, how a search or deal is coming along, or what their agent has found so far, even if they name the product"),
+  intent: z.enum(["buy", "sell", "upgrade", "trade", "liquidate", "pause_purchasing", "resume", "status", "valuation", "set_autonomy", "mission", "help", "smalltalk"]).describe("valuation = the user asks what something they own is worth. status = they ask how things are going, how a search or deal is coming along, or what their agent has found so far, even if they name the product. mission = they want something done about a mission or negotiation they already have: try again, push harder, change its limit, pause, resume or cancel it. buy = only something new that no listed mission covers, or when they plainly ask for another one"),
   product: z.string().nullable().describe("What the user wants to buy or sell, as they named it"),
   product_key: z.string().nullable().describe("Catalog key if confidently known, else null"),
   target_product: z.string().nullable().describe("For upgrades/trades: what they want to get"),
@@ -20,6 +20,8 @@ export const Command = z.object({
   autonomy: z.enum(["scout", "negotiate", "autonomous"]).nullable(),
   pause_until_iso: z.string().nullable(),
   delivery: z.enum(["ship", "pickup", "either"]).nullable(),
+  mission_number: z.number().int().nullable().describe("The number, in the list of their missions, of the one they mean. Use the conversation to work out what 'it' or 'that one' is"),
+  mission_change: z.enum(["retry", "set_limit", "pause", "resume", "cancel", "look"]).nullable().describe("For intent mission. retry = negotiate or search again. set_limit = a new most they'd pay, in max_cents. look = they only named it"),
 });
 export type Command = z.infer<typeof Command>;
 
@@ -73,7 +75,7 @@ export function interpretRules(text: string, now = new Date()): Command {
   const cmd: Command = {
     intent: "smalltalk", product: null, product_key: null, target_product: null, target_product_key: null, category: null,
     max_cents: null, min_cents: null, radius_miles: null, deadline_iso: null, min_condition: null, required_specs: {}, autonomy: null,
-    pause_until_iso: null, delivery: null,
+    pause_until_iso: null, delivery: null, mission_number: null, mission_change: null,
   };
   const maxM = t.match(/(?:under|below|less than|no more than|at most|max(?:imum)?(?: of)?|budget(?: of| is)?|up to|for)\s+\$?\s?[\d,.]+k?/);
   const minM = t.match(/(?:at least|no less than|minimum(?: of)?|min(?:imum)?|not less than|more than)\s+\$?\s?[\d,.]+k?/);
@@ -118,6 +120,10 @@ export function interpretRules(text: string, now = new Date()): Command {
     if (!cmd.deadline_iso) cmd.deadline_iso = new Date(now.getTime() + 14 * 864e5).toISOString();
     return cmd;
   }
+  const fresh = /\b(find|buy|get) me\b|\b(looking for|i need|i want an?|shopping for)\b/.test(t);
+  if (!fresh && /\b(re-?\s?(try|negotiate|start)|(try|negotiate|haggle)( \w+){0,3} again|keep (negotiating|haggling|trying)|push (harder|them|for)|another (try|go|shot))\b/.test(t)) { cmd.intent = "mission"; cmd.mission_change = "retry"; return cmd; }
+  if (!fresh && /\b(raise|increase|lower|change|set|bump|make)\b.*\b(limit|budget)\b/.test(t)) { cmd.intent = "mission"; cmd.mission_change = "set_limit"; cmd.max_cents ??= money(t.match(/\$?\d[\d,.]*k?/)?.[0] ?? ""); return cmd; }
+  if (/^(the |my |that |this )?([\w'"-]+ ){0,5}mission\W*$/.test(t)) { cmd.intent = "mission"; cmd.mission_change = "look"; return cmd; }
   const up = t.match(/upgrade (?:my )?(.+?)(?: to (?:an? |the )?(.+?))?(?: for| under| with| no more| less| at|$)/);
   if (/\bupgrade\b/.test(t) && up) {
     cmd.intent = "upgrade";
@@ -148,12 +154,16 @@ export function typed(text: string, cents: number | null): number | null {
 }
 
 /** LLM interpretation when available, validated and merged with deterministic parsing. */
-export async function interpret(text: string, userId: string): Promise<Command> {
+export interface ChatContext { missions: { title: string; kind: string; status: string; limit: string | null }[]; recent: { role: string; content: string }[] }
+export async function interpret(text: string, userId: string, ctx: ChatContext = { missions: [], recent: [] }): Promise<Command> {
   const rules = interpretRules(text);
   const r = await structured({
     purpose: "interpret.command", tier: "routine",
     system: `Convert a user's instruction to their personal commerce agent into a structured marketplace operation. Today is ${new Date().toISOString().slice(0, 10)}. Amounts in cents. Known catalog keys: ${CATALOG.map((c) => c.key).join(", ")}. Use null when unknown. Never invent budgets. Use intent valuation when they ask what something they own is worth.`,
-    content: [{ type: "text", text }], schema: Command, maxTokens: 1200,
+    content: [{ type: "text", text: [
+      `Their missions:\n${ctx.missions.map((m, i) => `${i + 1}. ${m.title} (${m.kind}, ${m.status.toLowerCase()}${m.limit ? `, limit ${m.limit}` : ""})`).join("\n") || "(none)"}`,
+      ctx.recent.length ? `Conversation so far, oldest first:\n${ctx.recent.map((r) => `${r.role === "user" ? "User" : "Agent"}: ${r.content.slice(0, 300)}`).join("\n")}` : "",
+      `Their new message, the only one to act on:\n${text}`].filter(Boolean).join("\n\n") }], schema: Command, maxTokens: 1200,
   }, { userId });
   if (!r.ok) return rules;
   return reconcile(text, r.data, rules);
@@ -166,9 +176,18 @@ const stated = (text: string, specs: Command["required_specs"]) => Object.fromEn
 
 /** Models word things their own way, so nothing they answer reaches the database without being checked against what exists. */
 export function reconcile(text: string, ai: Command, rules: Command): Command {
+  // "A macbook air" isn't an M4 until someone says so. A model number nobody typed would narrow the search behind their back.
+  const guess = ai.product_key && ai.product_key !== rules.product_key ? CATALOG_BY_KEY[ai.product_key] : undefined;
+  const numbers = guess?.title.toLowerCase().match(/[a-z]*\d+[a-z]*/g) ?? [], typedText = text.toLowerCase().replace(/[^a-z0-9]+/g, " ");
+  if (numbers.length && !numbers.some((x) => typedText.includes(x))) ai = { ...ai, product_key: rules.product_key, product: rules.product ?? ai.product };
   const known = ai.product_key ? CATALOG_BY_KEY[ai.product_key] : undefined;
+  // These words can only be about something that exists, so a new search never comes out of them.
+  const existing = rules.intent === "mission" && ai.intent !== "status";
+  // "Find me one for $750" is a new request. Whoever has one already gets asked, rather than having its limit changed.
+  if (rules.intent === "buy" && ai.intent === "mission" && ai.mission_change !== "retry") ai = { ...ai, intent: "buy", mission_change: null, product: ai.product ?? rules.product };
   return {
     ...ai,
+    intent: existing ? "mission" : ai.intent, mission_change: existing ? (ai.intent === "mission" && ai.mission_change) || rules.mission_change : ai.mission_change,
     category: known?.category ?? rules.category ?? (ai.category && CATEGORY_BY_SLUG[ai.category] ? ai.category : guessCategory(`${ai.product ?? ""} ${ai.category ?? ""}`)),
     required_specs: { ...stated(text, ai.required_specs), ...rules.required_specs },
     radius_miles: rules.radius_miles ?? (ai.radius_miles && ai.radius_miles > 0 ? Math.min(3000, Math.round(ai.radius_miles)) : null),

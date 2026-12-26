@@ -1,10 +1,8 @@
 import { z } from "zod";
-import { usd } from "@/lib/money";
-import { emit } from "@/lib/domain/events";
 import { verifyPassword } from "@/lib/server/stepup";
 import { route, zMoneyCents, zText, notFound, forbidden } from "@/lib/server/http";
 import { db } from "@/lib/supabase/admin";
-import { agentFor, setMissionState } from "@/lib/domain/missions";
+import { agentFor, setMissionBudget, setMissionState } from "@/lib/domain/missions";
 import { logActivity } from "@/lib/domain/activity";
 
 const RANK = { scout: 0, negotiate: 1, autonomous: 2 } as const;
@@ -32,14 +30,7 @@ export const PATCH = route({
   } else if (body.action === "budget") {
     if (m.kind !== "buy" || m.parent_mission_id) throw forbidden("This mission's budget is set by its plan.");
     if (body.maxTotalCents > (m.budget_cents ?? 0)) { if (via === "api_key") throw forbidden("Raise budgets in the app."); await verifyPassword(userId, user!.email, body.password); }
-    await db().from("missions").update({ budget_cents: body.maxTotalCents }).eq("id", m.id);
-    const { data: intent } = await db().from("buying_intents").select("id").eq("mission_id", m.id).maybeSingle();
-    if (intent) {
-      await db().from("intent_private").update({ max_total_cents: body.maxTotalCents }).eq("intent_id", intent.id);
-      await db().from("matches").update({ status: "new" }).eq("intent_id", intent.id).eq("status", "stale");
-      await emit("buying_intent.created", { intent_id: intent.id });
-    }
-    await logActivity({ userId, type: "mission.budget", title: `${m.title}: budget is now ${usd(body.maxTotalCents)}`, refs: { mission_id: m.id } });
+    await setMissionBudget(m.id, userId, body.maxTotalCents);
   } else await setMissionState(m.id, userId, body.action);
   return { ok: true };
 });

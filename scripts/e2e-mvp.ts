@@ -10,7 +10,7 @@ config({ path: ".env.local" });
 process.env.NEGOTIATION_TURN_DELAY_MS = "0";
 process.env.SANDBOX_SHIPPING_STEP_MS = "120";
 process.env.INSPECTION_WINDOW_MS = "120";
-process.env.COMPARE_WINDOW_MS = "4000";
+process.env.COMPARE_WINDOW_MS = "40000"; // about one full talk at real AI speed, as in production; it ends early once nobody is still talking
 process.env.PLATFORM_FEE_BPS = "700";
 process.env.PRO_TRIAL_DAYS = "0"; // so sellers pay the Free fee
 process.env.LOG_LEVEL = "warn";

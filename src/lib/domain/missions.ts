@@ -224,6 +224,19 @@ export async function assertAllowed(text: string, category: string) {
   if (hit) throw Object.assign(new Error(`Listings for "${hit.term}" aren't allowed: ${hit.reason}`), { status: 422 });
 }
 
+/** A buying mission's all-in limit. Whoever calls this has already checked that the owner may raise it. */
+export async function setMissionBudget(missionId: string, userId: string, maxTotalCents: number) {
+  const m = must(await db().from("missions").update({ budget_cents: maxTotalCents }).eq("id", missionId).eq("user_id", userId).select("id, title").single(), "budget");
+  const { data: intent } = await db().from("buying_intents").select("id").eq("mission_id", m.id).maybeSingle();
+  if (intent) {
+    await db().from("intent_private").update({ max_total_cents: maxTotalCents }).eq("intent_id", intent.id);
+    const { data: again } = await db().from("matches").update({ status: "new" }).eq("intent_id", intent.id).eq("status", "stale").select("id");
+    for (const x of again ?? []) await emit("match.discovered", { match_id: x.id }, { dedupeKey: `match:${x.id}:b${maxTotalCents}:${Math.floor(Date.now() / 60000)}` });
+    await emit("buying_intent.created", { intent_id: intent.id });
+  }
+  await logActivity({ userId, type: "mission.budget", title: `${m.title}: budget is now ${usd(maxTotalCents)}`, refs: { mission_id: m.id } });
+}
+
 export async function setMissionState(missionId: string, userId: string, action: "pause" | "resume" | "cancel") {
   const m = must(await db().from("missions").select("*").eq("id", missionId).single(), "mission") as Mission;
   if (m.user_id !== userId) throw Object.assign(new Error("forbidden"), { status: 403 });
