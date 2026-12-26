@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { db } from "@/lib/supabase/admin";
 import { emit, registerKicker } from "@/lib/domain/events";
 import { log } from "@/lib/log";
+import { serverEnv } from "@/lib/env";
 import { HANDLERS } from "./handlers";
 
 const WORKER_ID = `w_${process.pid}_${randomBytes(3).toString("hex")}`;
@@ -37,7 +38,7 @@ let wake: (() => void) | null = null;
 export function startWorker(opts: { pollMs?: number; tickMs?: number } = {}) {
   if (running) return;
   running = true;
-  if (!process.env.ANTHROPIC_API_KEY) log.warn("AI is off: ANTHROPIC_API_KEY is not set, so agents use built-in rules");
+  if (!serverEnv.platformAi) log.warn("AI is off: neither OPENAI_API_KEY nor ANTHROPIC_API_KEY is set, so agents use built-in rules");
   const pollMs = opts.pollMs ?? 1000;
   registerKicker(() => wake?.());
   const loop = async () => {

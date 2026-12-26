@@ -43,7 +43,7 @@ export default function Privacy() {
           <li><b>Supabase</b> for sign-in, the database and file storage.</li>
           <li><b>Stripe</b> for cards, payouts and subscriptions.</li>
           <li><b>EasyPost</b> and the carrier for shipping labels and tracking.</li>
-          <li><b>Anthropic</b>, or the AI provider you connect, for your agent.</li>
+          <li><b>OpenAI or Anthropic</b>, or the AI provider you connect, for your agent.</li>
           <li><b>Resend</b> for email, and your browser&apos;s push service for push notifications.</li>
         </ul>
         <p>They may process data outside your country. We also share information when the law requires it, or to protect someone from harm.</p>

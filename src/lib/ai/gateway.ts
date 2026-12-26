@@ -55,8 +55,8 @@ export type GatewayResult<T> =
 interface Resolved { adapter: ProviderAdapter; apiKey: string; model?: string | null; baseUrl?: string | null; provider: string; connectionId?: string; hadError?: boolean; fallbackAuthorized: boolean }
 
 function platform(): Resolved | null {
-  const key = serverEnv.anthropicKey;
-  return key ? { adapter: anthropicAdapter, apiKey: key, provider: "platform", fallbackAuthorized: false } : null;
+  const ai = serverEnv.platformAi;
+  return ai ? { adapter: ADAPTERS[ai.provider], apiKey: ai.key, provider: "platform", fallbackAuthorized: false } : null;
 }
 
 async function resolve(userId?: string | null): Promise<Resolved | null> {
@@ -134,7 +134,8 @@ export async function structured<T>(req: StructuredRequest<T>, ctx: CallContext 
     const t0 = Date.now();
     try {
       const used: Resolved = r;
-      const auto = r.provider === "platform" ? [] : autoFor(r.provider, r.baseUrl);
+      const chosen = req.tier === "complex" ? serverEnv.modelComplex : serverEnv.modelRoutine;
+      const auto = r.provider !== "platform" ? autoFor(r.provider, r.baseUrl) : r.adapter === openaiAdapter ? [...new Set([chosen, ...autoModels("openai")])] : [chosen];
       const res = await runModels(r.adapter, req, { apiKey: r.apiKey, model: r.model, baseUrl: r.baseUrl }, auto, (m, ms) => record(ctx, used, req.purpose, m, 0, 0, ms, false));
       await record(ctx, r, req.purpose, res.model, res.inputTokens, res.outputTokens, Date.now() - t0, true);
       if (r.hadError && r.connectionId) await db().from("ai_provider_connections").update({ last_error: null }).eq("id", r.connectionId);

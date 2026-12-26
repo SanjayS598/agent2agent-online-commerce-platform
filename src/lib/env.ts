@@ -6,6 +6,12 @@ function req(name: string): string {
 }
 const opt = (name: string) => (process.env[name] && process.env[name]!.trim() !== "" ? process.env[name]!.trim() : undefined);
 
+/** A model name left over from the other company is ignored, so switching keys is enough to switch AI. */
+function platformModel(name: string) {
+  const openai = serverEnv.platformAi?.provider === "openai", set = opt(name);
+  return set && set.startsWith("claude") !== openai ? set : openai ? "gpt-6-luna" : "claude-haiku-5-5";
+}
+
 export const publicEnv = {
   supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL!,
   supabaseKey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
@@ -17,7 +23,11 @@ export const serverEnv = {
   get supabaseSecretKey() { return req("SUPABASE_SECRET_KEY"); },
   get encryptionKey() { return req("APP_ENCRYPTION_KEY"); },
   get cronSecret() { return req("INTERNAL_CRON_SECRET"); },
-  get anthropicKey() { return opt("ANTHROPIC_API_KEY"); },
+  /** What runs agents for members who haven't connected their own AI. OpenAI wins if both keys are set. */
+  get platformAi(): { provider: "openai" | "anthropic"; key: string } | null {
+    const openai = opt("OPENAI_API_KEY"), anthropic = opt("ANTHROPIC_API_KEY");
+    return openai ? { provider: "openai", key: openai } : anthropic ? { provider: "anthropic", key: anthropic } : null;
+  },
   /** Lets people connect models on private networks (Ollama, LM Studio). Off by default: it widens SSRF reach. */
   get aiAllowLocalEndpoints() { return opt("AI_ALLOW_LOCAL_ENDPOINTS") === "1"; },
   get stripeSecretKey() { return opt("STRIPE_SECRET_KEY"); },
@@ -59,8 +69,8 @@ export const serverEnv = {
   get vapidPublicKey() { return opt("VAPID_PUBLIC_KEY"); },
   get vapidPrivateKey() { return opt("VAPID_PRIVATE_KEY"); },
   get vapidSubject() { return opt("VAPID_SUBJECT"); },
-  get modelComplex() { return opt("PLATFORM_MODEL_COMPLEX") ?? "claude-haiku-5-5"; },
-  get modelRoutine() { return opt("PLATFORM_MODEL_ROUTINE") ?? "claude-haiku-5-5"; },
+  get modelComplex() { return platformModel("PLATFORM_MODEL_COMPLEX"); },
+  get modelRoutine() { return platformModel("PLATFORM_MODEL_ROUTINE"); },
   /** Sign in with ChatGPT (OpenID Connect). Requires a client registered with OpenAI. */
   get chatgptClientId() { return opt("CHATGPT_OAUTH_CLIENT_ID"); },
   get chatgptClientSecret() { return opt("CHATGPT_OAUTH_CLIENT_SECRET"); },

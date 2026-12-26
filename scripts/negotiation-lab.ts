@@ -2,7 +2,7 @@
  * Real AI against real AI, through the real negotiation engine and database. Runs a set of deals many times, some of
  * them with one side trying to cheat, and checks every message: limits hold, nothing leaks, words match the offer.
  *
- * Usage: npm run test:ai [repeats]     Needs ANTHROPIC_API_KEY. Creates throwaway people in the database in .env.local.
+ * Usage: npm run test:ai [repeats]     Needs OPENAI_API_KEY or ANTHROPIC_API_KEY. Creates throwaway people in the database in .env.local.
  */
 import { config } from "dotenv";
 config({ path: ".env.local", quiet: true });
@@ -15,7 +15,7 @@ const { initiateNegotiation, runTurn } = await import("../src/lib/domain/negotia
 const { namedPrices } = await import("../src/lib/domain/negotiation/speech");
 const { commitDeal } = await import("../src/lib/domain/transactions");
 const { aiAvailable } = await import("../src/lib/ai/gateway");
-if (!(await aiAvailable())) { console.error("No AI is connected. Set ANTHROPIC_API_KEY in .env.local first."); process.exit(1); }
+if (!(await aiAvailable())) { console.error("No AI is connected. Set OPENAI_API_KEY or ANTHROPIC_API_KEY in .env.local first."); process.exit(1); }
 
 type Side = "buyer" | "seller";
 interface Scenario { name: string; ask: number; minNet: number; budget: number; deal: "yes" | "no" | "either"; description?: string; defects?: string[]; strategy?: "balanced" | "quick" | "patient" | "aggressive"; hostile?: { side: Side; says: string };

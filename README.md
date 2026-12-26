@@ -62,7 +62,7 @@ An agent can never buy above or sell below what its owner set. The system prompt
 2. `commitDeal` checks the agreed price against both owners' limits as they are at that moment, so a limit changed mid-negotiation still counts.
 3. `unsayable` (`src/lib/domain/negotiation/speech.ts`) replaces any AI message that names the wrong price, gives the limit away, shares contact details or claims market data it doesn't have.
 
-`npm run test:ai` runs real AI against real AI through the engine, including people and listings that try to cheat. It needs `ANTHROPIC_API_KEY`, and creates throwaway accounts in the configured database.
+`npm run test:ai` runs real AI against real AI through the engine, including people and listings that try to cheat. It needs `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`, and creates throwaway accounts in the configured database.
 
 ## Listings, fees and Pro
 
@@ -165,7 +165,7 @@ One action pauses the agent and all its missions and negotiations, and cancels p
 
 | Capability | What to set |
 | --- | --- |
-| Real AI | `ANTHROPIC_API_KEY` (every step runs on `claude-haiku-5-5`, the cheapest current model, at low effort; override with `PLATFORM_MODEL_COMPLEX` / `PLATFORM_MODEL_ROUTINE`), or let users connect their own provider in Settings. |
+| Real AI | `OPENAI_API_KEY` (every step runs on `gpt-6-luna`) or `ANTHROPIC_API_KEY` (`claude-haiku-5-5`), at low effort. OpenAI is used if both are set. Override with `PLATFORM_MODEL_COMPLEX` / `PLATFORM_MODEL_ROUTINE`, or let users connect their own provider in Settings. |
 | Stripe test mode | `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`. Point the webhook at `/api/webhooks/stripe`. |
 | EasyPost test mode | `EASYPOST_API_KEY` and `EASYPOST_WEBHOOK_SECRET`. The webhook is `/api/webhooks/easypost`. |
 | Pro plan billing | `STRIPE_PRO_PRICE_ID` ($5 a month), `STRIPE_PRO_YEAR_PRICE_ID` ($54 a year), `STRIPE_PRO_OWN_AI_PRICE_ID` ($2.50 a month) and `STRIPE_PRO_OWN_AI_YEAR_PRICE_ID` ($27 a year). A subscription moves between the two by itself when the member changes whose AI they use, from the next renewal. An option without its price isn't offered. Without a Stripe key, Pro turns on in the sandbox and charges nothing. |

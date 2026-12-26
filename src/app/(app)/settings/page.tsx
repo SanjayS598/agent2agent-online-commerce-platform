@@ -51,7 +51,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       ]);
       const u: Record<string, { tokens: number; micros: number }> = {};
       for (const r of usage ?? []) if (r.connection_id) { const x = (u[r.connection_id] ??= { tokens: 0, micros: 0 }); x.tokens += r.input_tokens + r.output_tokens; x.micros += r.cost_micros; }
-      body = <AiSettings conns={conns ?? []} usage={u} platformAi={!!serverEnv.anthropicKey} localAllowed={serverEnv.aiAllowLocalEndpoints} connect={sp.connect} fees={{ plan: feeForPlan(plan), own: feeForPlan(plan, true), using: ownAi }} />; break;
+      body = <AiSettings conns={conns ?? []} usage={u} platformAi={!!serverEnv.platformAi} localAllowed={serverEnv.aiAllowLocalEndpoints} connect={sp.connect} fees={{ plan: feeForPlan(plan), own: feeForPlan(plan, true), using: ownAi }} />; break;
     }
     case "developer": { const { data } = await db().from("external_agent_credentials").select("id, name, key_prefix, scopes, last_used_at, expires_at, revoked_at, created_at").eq("user_id", user.id).order("created_at", { ascending: false }); body = <DeveloperSettings keys={data ?? []} />; break; }
     case "data": body = <DataSettings agentStopped={agent.status !== "active"} />; break;
