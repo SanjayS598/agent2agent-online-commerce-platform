@@ -60,7 +60,7 @@ async function route(userId: string, text: string, attachments: { storagePath: s
     case "pause_purchasing": return pausePurchasing(userId, cmd);
     case "resume": return resumeAgent(userId);
     case "set_autonomy": return { content: `Changing autonomy affects what I can do with your money, so only you can change it, in Agent settings.`, cards: [{ type: "link", title: "Open agent settings", note: "Autonomy and limits", href: "/settings?tab=agent" }], state: null };
-    case "status": return status(userId);
+    case "status": return status(userId, text);
     case "valuation": return valuation(userId, cmd);
     default: return help();
   }
@@ -210,16 +210,50 @@ async function resumeAgent(userId: string): Promise<Reply> {
   return { content: "I'm back on it. Purchasing and negotiations are active again, within your limits.", cards: [], state: null };
 }
 
-async function status(userId: string): Promise<Reply> {
-  const [{ data: missions }, { data: negs }, { data: approvals }] = await Promise.all([
-    db().from("missions").select("id, title, status").eq("user_id", userId).in("status", LIVE_MISSION).order("updated_at", { ascending: false }).limit(6),
-    db().from("negotiations").select("id, status, last_buyer_cents, last_seller_cents, listings(title)").or(`buyer_user_id.eq.${userId},seller_user_id.eq.${userId}`).in("status", OPEN_NEGOTIATION).limit(6),
+/** The missions a question is about: the ones it names, or all of them. "mac" is enough for a MacBook. */
+export function askedAbout<T extends { title: string }>(text: string, missions: T[]): T[] {
+  const said = text.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !["the", "any", "for", "how", "you", "did", "find", "search", "are", "and", "new", "yet"].includes(w));
+  const hit = missions.filter((m) => m.title.toLowerCase().split(/[^a-z0-9]+/).some((t) => t.length > 2 && said.some((w) => t.startsWith(w) || w.startsWith(t))));
+  return hit.length ? hit : missions;
+}
+
+export interface SearchFacts { title: string; budgetCents: number | null; started: boolean; paused: boolean; talks: { theirCents: number | null }[]; fits: { priceCents: number }[]; othersListed: number }
+/** One search in plain words, including when there's nothing to show and why. */
+export function searchLine(s: SearchFacts) {
+  const goal = `${s.title}${s.budgetCents ? ` under ${usd(s.budgetCents)}` : ""}`, best = (c: (number | null)[]) => { const n = c.filter((x): x is number => !!x); return n.length ? Math.min(...n) : null; };
+  if (!s.started) return `My search for **${goal}** never started properly, so it can't find anything. Cancel that mission and ask me again.`;
+  const wait = s.paused ? " That mission is paused, so I'm not looking until you resume it." : "";
+  if (s.talks.length) { const low = best(s.talks.map((t) => t.theirCents)); return `**${goal}**: I'm negotiating with ${s.talks.length} seller${s.talks.length === 1 ? "" : "s"}.${low ? ` The lowest price ${s.talks.length === 1 ? "they've" : "anyone has"} asked so far is ${usd(low)}.` : ""}${wait}`; }
+  if (s.fits.length) return `**${goal}**: I found ${s.fits.length} that fit${s.fits.length === 1 ? "s" : ""}, ${s.fits.length === 1 ? "at" : "from"} ${usd(best(s.fits.map((x) => x.priceCents))!)}.${wait}`;
+  return `**${goal}**: nothing yet. ${s.othersListed ? `Other people have ${s.othersListed} item${s.othersListed === 1 ? "" : "s"} listed right now, and none of them fit.` : "Nobody else has anything listed on Amidly right now."}${wait || " I'll get to work the moment one is listed."}`;
+}
+
+async function status(userId: string, text: string): Promise<Reply> {
+  const [{ data: all }, { data: negs }, { data: approvals }, { count: othersListed }] = await Promise.all([
+    db().from("missions").select("id, title, status, kind, budget_cents").eq("user_id", userId).in("status", LIVE_MISSION).order("updated_at", { ascending: false }).limit(6),
+    db().from("negotiations").select("id, status, buyer_user_id, buyer_mission_id, last_buyer_cents, last_seller_cents, listings(title)").or(`buyer_user_id.eq.${userId},seller_user_id.eq.${userId}`).in("status", OPEN_NEGOTIATION).limit(20),
     db().from("approvals").select("id, title").eq("user_id", userId).eq("status", "pending").limit(5),
+    db().from("listings").select("id", { count: "exact", head: true }).eq("status", "active").eq("flagged", false).eq("is_seeded", false).neq("seller_user_id", userId),
   ]);
+  const missions = askedAbout(text, all ?? []), buys = missions.filter((m) => m.kind === "buy"), ids = buys.map((m) => m.id);
+  const { data: intents } = ids.length ? await db().from("buying_intents").select("id, mission_id").in("mission_id", ids) : { data: [] };
+  const { data: matches } = intents?.length ? await db().from("matches").select("intent_id, score, listings(id, title, price_cents, condition, status, flagged)").in("intent_id", intents.map((i) => i.id)).not("listing_id", "is", null).order("score", { ascending: false }).limit(60) : { data: [] };
+  type Found = { id: string; title: string; price_cents: number; condition: string; status: string; flagged: boolean };
+  const lines: string[] = [], cards: Card[] = [];
+  if (approvals?.length) lines.push(`${approvals.length} thing${approvals.length === 1 ? " needs" : "s need"} your OK.`);
+  for (const m of buys) {
+    const intent = intents?.find((i) => i.mission_id === m.id);
+    const found = (matches ?? []).filter((x) => x.intent_id === intent?.id).map((x) => x.listings as unknown as Found | null).filter((l): l is Found => l?.status === "active" && !l.flagged);
+    lines.push(searchLine({ title: m.title, budgetCents: m.budget_cents, started: !!intent, paused: m.status === "PAUSED", talks: (negs ?? []).filter((n) => n.buyer_mission_id === m.id).map((n) => ({ theirCents: n.last_seller_cents })), fits: found.map((l) => ({ priceCents: l.price_cents })), othersListed: othersListed ?? 0 }));
+    for (const l of found.slice(0, 3)) cards.push({ type: "listing", listingId: l.id, title: l.title, priceCents: l.price_cents, condition: l.condition, note: `For ${m.title}` });
+  }
+  const others = missions.length - buys.length, selling = (negs ?? []).filter((n) => n.buyer_user_id !== userId).length;
+  if (others) lines.push(`${others} other mission${others === 1 ? " is" : "s are"} under way.`);
+  if (selling && missions.length === (all ?? []).length) lines.push(`${selling} buyer${selling === 1 ? " is" : "s are"} negotiating for things you're selling.`);
   const rows = [
     ...(approvals ?? []).map((a) => ({ label: "Needs you", value: a.title, href: "/" })),
-    ...(negs ?? []).map((n) => ({ label: "Negotiating", value: `${(n.listings as unknown as { title: string })?.title ?? "Item"}, ${usd(n.last_buyer_cents)} ↔ ${usd(n.last_seller_cents)}`, href: `/negotiations/${n.id}` })),
-    ...(missions ?? []).map((m) => ({ label: STATUS_LABEL[m.status] ?? m.status, value: m.title, href: `/missions/${m.id}` })),
+    ...(negs ?? []).slice(0, 6).map((n) => ({ label: "Negotiating", value: `${(n.listings as unknown as { title: string })?.title ?? "Item"}, ${usd(n.last_buyer_cents)} ↔ ${usd(n.last_seller_cents)}`, href: `/negotiations/${n.id}` })),
+    ...missions.map((m) => ({ label: m.kind === "buy" && !intents?.some((i) => i.mission_id === m.id) ? "Not working" : STATUS_LABEL[m.status] ?? m.status, value: m.title, href: `/missions/${m.id}` })),
   ];
-  return { content: rows.length ? `Here's where things stand — ${missions?.length ?? 0} active mission${missions?.length === 1 ? "" : "s"}, ${negs?.length ?? 0} live negotiation${negs?.length === 1 ? "" : "s"}${approvals?.length ? `, and ${approvals.length} thing${approvals.length === 1 ? "" : "s"} waiting on you` : ""}.` : "Nothing is in flight right now. Tell me what you'd like to buy, sell or trade.", cards: rows.length ? [{ type: "status", rows }] : [], state: null };
+  return { content: lines.length ? lines.join("\n\n") : "Nothing is in flight right now. Tell me what you'd like to buy, sell or trade.", cards: rows.length ? [...cards, { type: "status", rows }] : [], state: null };
 }

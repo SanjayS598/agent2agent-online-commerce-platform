@@ -5,7 +5,7 @@ import { structured } from "./gateway";
 
 /** Structured marketplace operation derived from a natural-language instruction. */
 export const Command = z.object({
-  intent: z.enum(["buy", "sell", "upgrade", "trade", "liquidate", "pause_purchasing", "resume", "status", "valuation", "set_autonomy", "help", "smalltalk"]).describe("valuation = the user asks what something they own is worth"),
+  intent: z.enum(["buy", "sell", "upgrade", "trade", "liquidate", "pause_purchasing", "resume", "status", "valuation", "set_autonomy", "help", "smalltalk"]).describe("valuation = the user asks what something they own is worth. status = they ask how things are going, how a search or deal is coming along, or what their agent has found so far, even if they name the product"),
   product: z.string().nullable().describe("What the user wants to buy or sell, as they named it"),
   product_key: z.string().nullable().describe("Catalog key if confidently known, else null"),
   target_product: z.string().nullable().describe("For upgrades/trades: what they want to get"),
