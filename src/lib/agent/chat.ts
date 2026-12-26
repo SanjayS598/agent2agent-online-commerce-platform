@@ -2,6 +2,7 @@ import "server-only";
 import { db, must } from "@/lib/supabase/admin";
 import { CATALOG_BY_KEY, CONDITION_LABEL, identifyProduct, type Condition } from "@/lib/catalog";
 import { usd } from "@/lib/money";
+import { log } from "@/lib/log";
 import { interpret, interpretRules, parseDate, type Command } from "@/lib/ai/interpret";
 import { estimateValue } from "@/lib/domain/pricing";
 import { createBuyMission, createUpgradeMission, agentFor } from "@/lib/domain/missions";
@@ -35,8 +36,9 @@ export async function handleChat(userId: string, text: string, attachments: { st
   try {
     reply = await route(userId, clean, attachments, state);
   } catch (e) {
-    const msg = (e as Error).message;
-    reply = { content: `I couldn't do that: ${msg}`, cards: [], state: null };
+    const err = e as Error & { status?: number }, ours = !err.status || err.status >= 500;
+    if (ours) log.error("chat failed", { userId, error: err.message });
+    reply = { content: ours ? "Something went wrong on our side, so I didn't do that. Try again in a minute." : `I couldn't do that: ${err.message}`, cards: [], state: null };
   }
   const row = must(await db().from("chat_messages").insert({ user_id: userId, thread, role: "agent", content: reply.content, cards: reply.cards, state: reply.state }).select("id").single(), "chat out");
   return { ...reply, id: row.id };
@@ -57,7 +59,7 @@ async function route(userId: string, text: string, attachments: { storagePath: s
     case "liquidate": return startBulkSale(userId, cmd, text);
     case "pause_purchasing": return pausePurchasing(userId, cmd);
     case "resume": return resumeAgent(userId);
-    case "set_autonomy": return { content: `Changing autonomy affects what I can do with your money, so so only you can change it, in Agent settings.`, cards: [{ type: "link", title: "Open agent settings", note: "Autonomy and limits", href: "/settings?tab=agent" }], state: null };
+    case "set_autonomy": return { content: `Changing autonomy affects what I can do with your money, so only you can change it, in Agent settings.`, cards: [{ type: "link", title: "Open agent settings", note: "Autonomy and limits", href: "/settings?tab=agent" }], state: null };
     case "status": return status(userId);
     case "valuation": return valuation(userId, cmd);
     default: return help();

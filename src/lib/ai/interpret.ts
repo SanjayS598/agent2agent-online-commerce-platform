@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { CATALOG, CATALOG_BY_KEY, detectCondition, extractSpecs, guessCategory, identifyProduct, type Condition } from "@/lib/catalog";
+import { CATALOG, CATALOG_BY_KEY, CATEGORIES, CATEGORY_BY_SLUG, detectCondition, extractSpecs, guessCategory, identifyProduct, type Condition } from "@/lib/catalog";
 import { structured } from "./gateway";
 
 /** Structured marketplace operation derived from a natural-language instruction. */
@@ -10,13 +10,13 @@ export const Command = z.object({
   product_key: z.string().nullable().describe("Catalog key if confidently known, else null"),
   target_product: z.string().nullable().describe("For upgrades/trades: what they want to get"),
   target_product_key: z.string().nullable(),
-  category: z.string().nullable(),
+  category: z.string().nullable().describe(`Exactly one of: ${CATEGORIES.map((c) => c.slug).join(", ")}. Null if none fits`),
   max_cents: z.number().int().nullable().describe("Upper bound in cents (budget, 'under', 'no more than')"),
   min_cents: z.number().int().nullable().describe("Lower bound in cents ('at least', minimum sale price)"),
   radius_miles: z.number().nullable(),
   deadline_iso: z.string().nullable().describe("ISO date if a deadline is mentioned"),
   min_condition: z.enum(["new", "like_new", "good", "fair", "poor"]).nullable(),
-  required_specs: z.record(z.string(), z.union([z.string(), z.number()])),
+  required_specs: z.record(z.string(), z.union([z.string(), z.number()])).describe("Only ram_gb, storage_gb and size_in, as numbers, and only if the user stated them"),
   autonomy: z.enum(["scout", "negotiate", "autonomous"]).nullable(),
   pause_until_iso: z.string().nullable(),
   delivery: z.enum(["ship", "pickup", "either"]).nullable(),
@@ -156,15 +156,28 @@ export async function interpret(text: string, userId: string): Promise<Command> 
     content: [{ type: "text", text }], schema: Command, maxTokens: 1200,
   }, { userId });
   if (!r.ok) return rules;
-  const ai = r.data;
-  // Deterministic money/date parsing wins when present (models occasionally mis-scale cents).
+  return reconcile(text, r.data, rules);
+}
+
+/** A date the AI gave, if it is one and hasn't passed. */
+const ahead = (iso: string | null) => { const t = iso ? Date.parse(iso) : NaN; return t > Date.now() ? new Date(t).toISOString() : null; };
+/** Specs rule listings out, so the AI's only count when they're ones listings have and the person typed the number. */
+const stated = (text: string, specs: Command["required_specs"]) => Object.fromEntries(Object.entries(specs).map(([k, v]) => [k, Number(v)] as const).filter(([k, v]) => ["ram_gb", "storage_gb", "size_in"].includes(k) && v > 0 && new RegExp(`(?<![\\d.])${String(v).replace(".", "\\.")}(?![\\d.]*\\d)`).test(text)));
+
+/** Models word things their own way, so nothing they answer reaches the database without being checked against what exists. */
+export function reconcile(text: string, ai: Command, rules: Command): Command {
+  const known = ai.product_key ? CATALOG_BY_KEY[ai.product_key] : undefined;
   return {
     ...ai,
+    category: known?.category ?? rules.category ?? (ai.category && CATEGORY_BY_SLUG[ai.category] ? ai.category : guessCategory(`${ai.product ?? ""} ${ai.category ?? ""}`)),
+    required_specs: { ...stated(text, ai.required_specs), ...rules.required_specs },
+    radius_miles: rules.radius_miles ?? (ai.radius_miles && ai.radius_miles > 0 ? Math.min(3000, Math.round(ai.radius_miles)) : null),
+    // Deterministic money/date parsing wins when present (models occasionally mis-scale cents).
     product_key: ai.product_key && CATALOG_BY_KEY[ai.product_key] ? ai.product_key : rules.product_key,
     target_product_key: ai.target_product_key && CATALOG_BY_KEY[ai.target_product_key] ? ai.target_product_key : rules.target_product_key,
     // A limit has to be a number the person typed. If it isn't, it's left out and they're asked.
     max_cents: rules.max_cents ?? typed(text, ai.max_cents), min_cents: rules.min_cents ?? typed(text, ai.min_cents),
-    deadline_iso: rules.deadline_iso ?? ai.deadline_iso, pause_until_iso: rules.pause_until_iso ?? ai.pause_until_iso,
+    deadline_iso: rules.deadline_iso ?? ahead(ai.deadline_iso), pause_until_iso: rules.pause_until_iso ?? ahead(ai.pause_until_iso),
   };
 }
 

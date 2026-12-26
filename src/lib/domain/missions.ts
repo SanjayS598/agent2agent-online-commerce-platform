@@ -2,7 +2,7 @@ import "server-only";
 import { type Place, pointOf } from "@/lib/places";
 import { type Box, BOX_KEY, boxText, parcelFor, tooBig } from "@/lib/shipping/parcel";
 import { db, must } from "@/lib/supabase/admin";
-import { CATALOG_BY_KEY, CATEGORY_BY_SLUG, identifyProduct, type Condition } from "@/lib/catalog";
+import { CATALOG_BY_KEY, CATEGORY_BY_SLUG, guessCategory, identifyProduct, type Condition } from "@/lib/catalog";
 import { usd } from "@/lib/money";
 import { emit } from "./events";
 import { logActivity, notify } from "./activity";
@@ -57,7 +57,8 @@ export async function createBuyMission(userId: string, s: BuySpec) {
   const spot = s.near ?? profile, at = pointOf(spot);
   const fprefs = (await db().from("fulfillment_preferences").select("*").eq("user_id", userId).maybeSingle()).data;
   const product = s.productKey ? CATALOG_BY_KEY[s.productKey] : undefined;
-  const category = s.category ?? product?.category ?? null;
+  // The AI and agents people connect name categories their own way. An unknown one is dropped, not a reason to fail.
+  const category = s.category && CATEGORY_BY_SLUG[s.category] ? s.category : product?.category ?? guessCategory(s.title) ?? null;
   const alternatives = (s.alternatives ?? []).map((a) => a.trim()).filter(Boolean).slice(0, 6);
   const alternativeKeys = alternatives.map((a) => identifyProduct(a)?.product.key).filter((k): k is string => !!k && k !== s.productKey);
   const { data: perms } = await db().from("agent_permissions").select("min_seller_reputation").eq("user_id", userId).single();
@@ -69,14 +70,21 @@ export async function createBuyMission(userId: string, s: BuySpec) {
     expires_at: s.expiresAt ?? new Date(Date.now() + 30 * 864e5).toISOString(), parent_mission_id: s.parentMissionId ?? null,
     max_parallel: s.maxParallel ?? 3,
   }).select("*").single(), "mission") as Mission;
-  const intent = must(await db().from("buying_intents").insert({
-    user_id: userId, agent_id: agent.id, mission_id: mission.id, title: s.title, query: s.query, category,
-    product_key: s.productKey ?? null, brand: s.brand ?? product?.brand ?? null, required_specs: s.requiredSpecs ?? {}, preferred_specs: s.preferredSpecs ?? {},
-    min_condition: s.minCondition ?? "fair", delivery: s.delivery ?? (fprefs?.local_preference === "local" ? "pickup" : fprefs?.local_preference === "shipped" ? "ship" : "either"),
-    radius_miles: s.radiusMiles ?? fprefs?.pickup_radius_miles ?? 25, lat: at?.[0] ?? null, lng: at?.[1] ?? null, city: spot.city, region: spot.region,
-    expires_at: mission.expires_at, brands: s.brands ?? [], alternatives, alternative_keys: alternativeKeys, min_seller_reputation: minReputation, returns_required: s.returnsRequired ?? false, share_indicative_budget: s.shareIndicativeBudget ?? false,
-  }).select("id").single(), "intent");
-  must(await db().from("intent_private").insert({ intent_id: intent.id, user_id: userId, max_total_cents: s.maxTotalCents, target_cents: s.targetCents ?? null }), "intent private");
+  let intent: { id: string };
+  try {
+    intent = must(await db().from("buying_intents").insert({
+      user_id: userId, agent_id: agent.id, mission_id: mission.id, title: s.title, query: s.query, category,
+      product_key: s.productKey ?? null, brand: s.brand ?? product?.brand ?? null, required_specs: s.requiredSpecs ?? {}, preferred_specs: s.preferredSpecs ?? {},
+      min_condition: s.minCondition ?? "fair", delivery: s.delivery ?? (fprefs?.local_preference === "local" ? "pickup" : fprefs?.local_preference === "shipped" ? "ship" : "either"),
+      radius_miles: s.radiusMiles ?? fprefs?.pickup_radius_miles ?? 25, lat: at?.[0] ?? null, lng: at?.[1] ?? null, city: spot.city, region: spot.region,
+      expires_at: mission.expires_at, brands: s.brands ?? [], alternatives, alternative_keys: alternativeKeys, min_seller_reputation: minReputation, returns_required: s.returnsRequired ?? false, share_indicative_budget: s.shareIndicativeBudget ?? false,
+    }).select("id").single(), "intent");
+    must(await db().from("intent_private").insert({ intent_id: intent.id, user_id: userId, max_total_cents: s.maxTotalCents, target_cents: s.targetCents ?? null }), "intent private");
+  } catch (e) {
+    // Without its search a mission would sit there looking busy and never find anything.
+    await db().from("missions").delete().eq("id", mission.id);
+    throw e;
+  }
   await logActivity({ userId, agentId: agent.id, type: "mission.created", title: `New buying mission: ${s.title}`, detail: `Budget ${usd(s.maxTotalCents)} all-in. Searching listings and publishing demand.`, refs: { mission_id: mission.id } });
   await emit("buying_intent.created", { intent_id: intent.id }, { dedupeKey: `intent:${intent.id}` });
   return { mission, intentId: intent.id as string };
