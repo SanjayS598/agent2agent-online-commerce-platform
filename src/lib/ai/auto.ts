@@ -10,7 +10,7 @@ export interface Recommended { models: string[]; why: string }
 
 const RECOMMENDED: Record<string, Recommended> = {
   anthropic: { models: ["claude-haiku-5-5", "claude-sonnet-5-6"], why: "Anthropic's lowest-priced model." },
-  openai: { models: ["gpt-6-luna", "gpt-5-mini"], why: "OpenAI's lowest-priced current model, with reliable structured answers." },
+  openai: { models: ["gpt-6-luna", "gpt-5.6-luna"], why: "OpenAI's lowest-priced current model, with reliable structured answers." },
   gemini: { models: ["gemini-3.5-flash-lite", "gemini-3.8-flash"], why: "Google's low-cost model that's open to new accounts." },
   openrouter: { models: ["openai/gpt-6-luna", "anthropic/claude-haiku-5.5", "google/gemini-3.5-flash-lite"], why: "Among the lowest-priced models there, with Claude and Gemini as backups on the same key." },
   groq: { models: ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"], why: "The larger of Groq's low-cost open models, with strict structured answers." },

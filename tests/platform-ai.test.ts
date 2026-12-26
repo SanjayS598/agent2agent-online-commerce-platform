@@ -26,7 +26,7 @@ describe("whose AI Amidly runs on", () => {
   });
   it("tries the next model if the account can't use the first", async () => {
     process.env.OPENAI_API_KEY = "sk-x"; const asked = openai((m) => (m === "gpt-6-luna" ? new Response('{"error":{"message":"The model does not exist"}}', { status: 404 }) : yes(m)));
-    expect(await ask()).toMatchObject({ ok: true, model: "gpt-5-mini" }); expect(asked.map((a) => a.model)).toEqual(["gpt-6-luna", "gpt-5-mini"]);
+    expect(await ask()).toMatchObject({ ok: true, model: "gpt-5.6-luna" }); expect(asked.map((a) => a.model)).toEqual(["gpt-6-luna", "gpt-5.6-luna"]);
   });
   it("uses a chosen model for its own kind of step, and ignores one from the other company", async () => {
     Object.assign(process.env, { OPENAI_API_KEY: "sk-x", PLATFORM_MODEL_COMPLEX: "gpt-6-sol", PLATFORM_MODEL_ROUTINE: "claude-haiku-5-5" }); const asked = openai(yes);
